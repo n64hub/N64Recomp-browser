@@ -8,7 +8,7 @@ moves `forks.txt` onto it.
 
 ## Options off on a desktop build
 
-Thirty-two options are off on a desktop build, on with Emscripten, and settable natively, each by the commit that adds it:
+Thirty-three options are off on a desktop build, on with Emscripten, and settable natively, each by the commit that adds it:
 `RT64_FLIPPED_RECT_HIGH_RES` (rt64 fe91344), `RT64_UNEVEN_FRAME_RATES` (rt64 179adb8), `RT64_GAME_FRAME_WORKLOADS` (rt64
 bce5e11), `RT64_INTERPOLATE_CAMERA_EYE` (rt64 2c4230e),
 `RT64_SCISSOR_INSIDE_FRAMEBUFFER` (rt64 cad03e4), `RT64_SKIP_COLLAPSED_MATCHES` (rt64 f6a01be),
@@ -26,6 +26,7 @@ too), `RT64_HASH_FILLED_FRAMEBUFFERS` (rt64 5e192d2, bf5c70d, 1ff931b, which Exc
 `RT64_MOVE_UNPAIRED_WITH_CAMERA` (rt64 7cec4af, e6c18c3, which it turns on too), `RT64_RECT_OWN_PIXEL_GRID` (rt64
 f754c0d, 401c02e, a9ac524, which it turns on too), `RT64_FIX_LR_SPANNING_RECTS` (rt64 4843534),
 `RT64_UPSCALED_RECT_LAST_TEXEL` (rt64 e504e65, 1d833b1, which it turns on too),
+`RT64_DRAW_PAST_SIDES` (rt64 a015de0, which Mario Party 2's desktop build turns on),
 `ULTRAMODERN_LIBULTRA_THREAD_STOP` (N64ModernRuntime 0df8334),
 `ULTRAMODERN_HOLD_BLOCKED_MESSAGES` (N64ModernRuntime 66539ab), `ULTRAMODERN_LOADS_WAIT_FOR_DISPLAY_LISTS`
 (N64ModernRuntime bf96a62), `ULTRAMODERN_RSP_TASKS_COPIED` (N64ModernRuntime 0ec6c51),
@@ -1657,4 +1658,10 @@ rt64 1d833b1           RT64_UPSCALED_RECT_LAST_TEXEL: the last texel's lambda na
                        each upscaled rect was kept to texels outside its own (24..43.06 boxed as 1.004..24), so a
                        Windows build of Excitebike 64 drew its outdoor skies as flat bands, one colour each 8-row
                        strip, and lost its minimap's outline, its place readout and its dust. A page never did
+rt64 a015de0           RT64_DRAW_PAST_SIDES: a triangle wholly beside the scissor, within its width to its left or
+                       right, counts in its pass's drawColorRect as the column at the scissor's edge, so a pass made
+                       only of triangles past 4:3's sides, which a wide picture shows, is still drawn: Mario Party
+                       2's parade runners, drawn in an RSP task of their own, vanished one by one short of a wide
+                       window's edge and left their shadows running on (13 of 109 shots of Pirate Land's parade had
+                       a lone shadow; with this none, and the runners reach the window's edges)
 ```
