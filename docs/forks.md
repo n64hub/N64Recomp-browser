@@ -26,7 +26,7 @@ too), `RT64_HASH_FILLED_FRAMEBUFFERS` (rt64 5e192d2, bf5c70d, 1ff931b, which Exc
 `RT64_MOVE_UNPAIRED_WITH_CAMERA` (rt64 7cec4af, e6c18c3, which it turns on too), `RT64_RECT_OWN_PIXEL_GRID` (rt64
 f754c0d, 401c02e, a9ac524, which it turns on too), `RT64_FIX_LR_SPANNING_RECTS` (rt64 4843534),
 `RT64_UPSCALED_RECT_LAST_TEXEL` (rt64 e504e65, 1d833b1, which it turns on too), `RT64_COPLANAR_OVERLAYS` (rt64
-ed92d38, 1bb9cc0, which it turns on too),
+ed92d38, 1bb9cc0, 347020c, which it turns on too),
 `RT64_DRAW_PAST_SIDES` (rt64 a015de0, 3c9ac88, which Mario Party 2's desktop build turns on),
 `ULTRAMODERN_LIBULTRA_THREAD_STOP` (N64ModernRuntime 0df8334),
 `ULTRAMODERN_HOLD_BLOCKED_MESSAGES` (N64ModernRuntime 66539ab), `ULTRAMODERN_LOADS_WAIT_FOR_DISPLAY_LISTS`
@@ -1684,4 +1684,8 @@ rt64 3c9ac88           RT64_DRAW_PAST_SIDES: its block above the viewport clip r
                        upstream's, so the patch merges onto an rt64 without them (Banjo-Kazooie's 6f1c2d9, Rogue
                        Squadron's): between them, it met that change and left conflict markers. The same rect, so
                        it draws the same. Also the space a015de0 dropped after RT64_KEEP_THIN_RECTS's name
+rt64 347020c           RT64_COPLANAR_OVERLAYS: its code in its own header (rt64_coplanar_overlays.h), two short
+                       hooks in the renderer, off the lines Pokemon Snap's, Beetle Adventure Racing's, Tony Hawk's
+                       Pro Skater 2's, Jet Force Gemini's and Conker's ports' own patches to
+                       rt64_framebuffer_renderer.cpp change (its message names Snap's as Snowboard Kids')
 ```
