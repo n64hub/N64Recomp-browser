@@ -1,4 +1,4 @@
-rt64: /c/Users/Alek/AppData/Local/Temp/hs-scratch/17953283351340000/rt64-full ed92d38a2b6927761afb7a644c959612f337ff96
+rt64: https://github.com/n64hub/rt64-web ed92d38a2b6927761afb7a644c959612f337ff96
 on upstream 5473732a822a4423b5696e7cb18fecc425a59875 (tools/export_patches.sh)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt

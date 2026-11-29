@@ -8,7 +8,7 @@ moves `forks.txt` onto it.
 
 ## Options off on a desktop build
 
-Thirty-two options are off on a desktop build, on with Emscripten, and settable natively, each by the commit that adds it:
+Thirty-three options are off on a desktop build, on with Emscripten, and settable natively, each by the commit that adds it:
 `RT64_FLIPPED_RECT_HIGH_RES` (rt64 fe91344), `RT64_UNEVEN_FRAME_RATES` (rt64 179adb8), `RT64_GAME_FRAME_WORKLOADS` (rt64
 bce5e11), `RT64_INTERPOLATE_CAMERA_EYE` (rt64 2c4230e),
 `RT64_SCISSOR_INSIDE_FRAMEBUFFER` (rt64 cad03e4), `RT64_SKIP_COLLAPSED_MATCHES` (rt64 f6a01be),
@@ -25,7 +25,8 @@ too), `RT64_HASH_FILLED_FRAMEBUFFERS` (rt64 5e192d2, bf5c70d, 1ff931b, which Exc
 `RT64_REJ_WITHOUT_NEAR_CLIP` (rt64 19014a4, which it turns on too),
 `RT64_MOVE_UNPAIRED_WITH_CAMERA` (rt64 7cec4af, e6c18c3, which it turns on too), `RT64_RECT_OWN_PIXEL_GRID` (rt64
 f754c0d, 401c02e, a9ac524, which it turns on too), `RT64_FIX_LR_SPANNING_RECTS` (rt64 4843534),
-`RT64_UPSCALED_RECT_LAST_TEXEL` (rt64 e504e65, 1d833b1, which it turns on too),
+`RT64_UPSCALED_RECT_LAST_TEXEL` (rt64 e504e65, 1d833b1, which it turns on too), `RT64_COPLANAR_OVERLAYS` (rt64
+ed92d38, which it turns on too),
 `ULTRAMODERN_LIBULTRA_THREAD_STOP` (N64ModernRuntime 0df8334),
 `ULTRAMODERN_HOLD_BLOCKED_MESSAGES` (N64ModernRuntime 66539ab), `ULTRAMODERN_LOADS_WAIT_FOR_DISPLAY_LISTS`
 (N64ModernRuntime bf96a62), `ULTRAMODERN_RSP_TASKS_COPIED` (N64ModernRuntime 0ec6c51),
@@ -1657,4 +1658,10 @@ rt64 1d833b1           RT64_UPSCALED_RECT_LAST_TEXEL: the last texel's lambda na
                        each upscaled rect was kept to texels outside its own (24..43.06 boxed as 1.004..24), so a
                        Windows build of Excitebike 64 drew its outdoor skies as flat bands, one colour each 8-row
                        strip, and lost its minimap's outline, its place readout and its dust. A page never did
+rt64 ed92d38           RT64_COPLANAR_OVERLAYS: a call whose triangle shares a corner with one an earlier opaque
+                       depth-writing call drew, and lies over it, is drawn nearer by a render pixel of its depth
+                       slope (its viewport's far end pulled in, a 1024th of the range at most), so a second layer
+                       laid over a surface from the same corners, triangulated another way, covers the first.
+                       Excitebike 64's brick and concrete track walls crawled with a hatch at high resolutions, the
+                       first layer let through by how each triangle rounds the depth they share
 ```
