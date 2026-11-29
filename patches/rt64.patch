@@ -1,4 +1,4 @@
-rt64: https://github.com/n64hub/rt64-web d74f0a26ac2701d459e2d32e311c1381500a3f99
+rt64: https://github.com/n64hub/rt64-web 1a23e544ad550f6cfa835da542fe4fe1c82736ed
 on upstream 5473732a822a4423b5696e7cb18fecc425a59875 (tools/export_patches.sh)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
@@ -11566,7 +11566,7 @@ index 69a82ac..1dd31f7 100644
              dstNorm = builder.addReadWriteStructuredBuffer(9);
              dstVel = builder.addReadWriteStructuredBuffer(10);
 diff --git a/src/render/rt64_framebuffer_renderer.cpp b/src/render/rt64_framebuffer_renderer.cpp
-index 9fae0d4..e6c2dc9 100644
+index 9fae0d4..50678d6 100644
 --- a/src/render/rt64_framebuffer_renderer.cpp
 +++ b/src/render/rt64_framebuffer_renderer.cpp
 @@ -10,6 +10,7 @@
@@ -11811,7 +11811,7 @@ index 9fae0d4..e6c2dc9 100644
 +                }
 +#               endif
 +#               if RT64_COPLANAR_OVERLAYS
-+                if (triangles.overlayDepth > 0.0f) {
++                if ((drawCall.type == InstanceDrawCall::Type::IndexedTriangles) && (triangles.overlayDepth > 0.0f)) {
 +                    viewport.maxDepth = std::max(viewport.minDepth, viewport.maxDepth - triangles.overlayDepth);
 +                }
 +#               endif
@@ -11914,7 +11914,7 @@ index 9fae0d4..e6c2dc9 100644
                          }
                          else {
                              const bool copyMode = (call.shaderDesc.otherMode.cycleType() == G_CYC_COPY);
-@@ -1619,15 +1778,33 @@ namespace RT64 {
+@@ -1619,7 +1778,7 @@ namespace RT64 {
                                  (call.shaderDesc.otherMode.cvgDst() == CVG_DST_WRAP) || (call.shaderDesc.otherMode.cvgDst() == CVG_DST_SAVE));
                          }
                          
@@ -11923,19 +11923,17 @@ index 9fae0d4..e6c2dc9 100644
                          triangles.vertexTestZ = (vertexTestZCallIndex >= 0);
                          triangles.postBlendDitherNoise = false;
  
-                         float invRatioScale = 1.0f / aspectRatioScale;
-                         float horizontalMisalignment = 0.0f;
-+#                   if RT64_COPLANAR_OVERLAYS
-+                        // How much nearer a triangle call draws for lying over an earlier one's corners (rt64_coplanar_overlays.h).
-+                        // The scale sizes that to a render pixel. It leaves out a screen cover's stretch (RT64_STRETCH_SCREEN_COVERS,
-+                        // below), set in the switch, so the cover's slope is measured as if unstretched.
-+                        const bool overlayTriangles = (proj.type == Projection::Type::Perspective) || (proj.type == Projection::Type::Orthographic);
-+                        triangles.overlayDepth = !overlayTriangles ? 0.0f : coplanarOverlays.draw(drawData, call, triangles.vertexTestZ || p.drawsNothing,
-+                            p.resolutionScale.x * triangles.screenScale.x, p.resolutionScale.y * triangles.screenScale.y);
-+#                   endif
+@@ -1628,6 +1787,23 @@ namespace RT64 {
                          switch (proj.type) {
                          case Projection::Type::Perspective:
                          case Projection::Type::Orthographic: {
++#                       if RT64_COPLANAR_OVERLAYS
++                            // How much nearer this call draws for lying over an earlier one's corners (rt64_coplanar_overlays.h),
++                            // read only for indexed triangles. The scale sizes it to a render pixel, before a screen cover's
++                            // stretch (RT64_STRETCH_SCREEN_COVERS, below), so the cover's slope is measured as if unstretched.
++                            triangles.overlayDepth = coplanarOverlays.draw(drawData, call, triangles.vertexTestZ || p.drawsNothing,
++                                p.resolutionScale.x * triangles.screenScale.x, p.resolutionScale.y * triangles.screenScale.y);
++#                       endif
 +#                       if RT64_STRETCH_SCREEN_COVERS
 +                            // A screen cover (RSP::drawIndexedTri) in a perspective viewport widened to the picture (its
 +                            // projInvRatioScale 1 in a picture wider than 4:3, drawn at a screen scale of 1) is stretched
@@ -11949,7 +11947,7 @@ index 9fae0d4..e6c2dc9 100644
                              instanceDrawCall.type = InstanceDrawCall::Type::IndexedTriangles;
                              triangles.indexStart = triangles.vertexTestZ ? vertexTestZFaceIndicesStart : call.meshDesc.faceIndicesStart;
                              invRatioScale = projInvRatioScale;
-@@ -1656,6 +1833,110 @@ namespace RT64 {
+@@ -1656,6 +1832,110 @@ namespace RT64 {
                              triangles.screenScale = { viewportRect.width / framebuffer.viewport.width, viewportRect.height / framebuffer.viewport.height };
                              triangles.screenOffset.x = halfPixelOffset.x + ((viewportRect.x + viewportRect.width / 2.0f) - halfViewportSize.x) / halfViewportSize.x;
                              triangles.screenOffset.y = halfPixelOffset.y + (halfViewportSize.y - (viewportRect.y + viewportRect.height / 2.0f)) / halfViewportSize.y;
@@ -12060,7 +12058,7 @@ index 9fae0d4..e6c2dc9 100644
  
                              if (p.postBlendNoise) {
                                  // Indicate if post blend dither noise should be applied.
-@@ -1683,6 +1964,17 @@ namespace RT64 {
+@@ -1683,6 +1963,17 @@ namespace RT64 {
                              triangles.scissor = viewportScissorIntersection(viewportClip, triangles.scissor);
                          }
                          
@@ -12078,7 +12076,7 @@ index 9fae0d4..e6c2dc9 100644
                          if (triangles.vertexTestZ && usesViewport) {
                              instanceDrawCallVector[vertexTestZCallIndex].vertexTestZ.indexCount += call.callDesc.triangleCount * 3;
                              vertexTestZFaceIndicesStart += call.callDesc.triangleCount * 3;
-@@ -1749,6 +2041,16 @@ namespace RT64 {
+@@ -1749,6 +2040,16 @@ namespace RT64 {
                      rasterScene.instanceIndices.push_back(instanceIndex);
                  }
  
@@ -12095,7 +12093,7 @@ index 9fae0d4..e6c2dc9 100644
                  instanceDrawCallVector.push_back(instanceDrawCall);
                  globalCallIndex++;
              }
-@@ -1760,7 +2062,215 @@ namespace RT64 {
+@@ -1760,7 +2061,215 @@ namespace RT64 {
          checkRasterScene(rasterScene);
      }
  
@@ -12312,7 +12310,7 @@ index 9fae0d4..e6c2dc9 100644
          bool shaderViewRtEnabled = false;
          std::vector<BufferUploader::Upload> shaderUploads = {
              { renderIndicesVector.data(), { 0, renderIndicesVector.size() }, sizeof(interop::RenderIndices), RenderBufferFlag::STORAGE, { }, &renderIndicesBuffer},
-@@ -1816,8 +2326,16 @@ namespace RT64 {
+@@ -1816,8 +2325,16 @@ namespace RT64 {
          }
  #   endif
  
@@ -12405,7 +12403,7 @@ index 3add9c3..26238a2 100644
          void recordFramebuffer(RenderWorker *worker, uint32_t framebufferIndex);
          void waitForUploaders();
 diff --git a/src/render/rt64_framebuffer_renderer_call.h b/src/render/rt64_framebuffer_renderer_call.h
-index f2eee70..54b186b 100644
+index f2eee70..ff08a7d 100644
 --- a/src/render/rt64_framebuffer_renderer_call.h
 +++ b/src/render/rt64_framebuffer_renderer_call.h
 @@ -9,6 +9,10 @@
@@ -12434,7 +12432,7 @@ index f2eee70..54b186b 100644
 +#           endif
 +#           if RT64_COPLANAR_OVERLAYS
 +                // How much nearer than its own depths a call that lays triangles over an earlier call's corners draws
-+                // (RT64_COPLANAR_OVERLAYS), in the depth range's units, or 0.
++                // (RT64_COPLANAR_OVERLAYS), in the depth range's units, or 0. Set and read only for indexed triangles.
 +                float overlayDepth;
 +#           endif
                  uint32_t indexStart;
