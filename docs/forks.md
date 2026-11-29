@@ -18,7 +18,7 @@ bce5e11), `RT64_INTERPOLATE_CAMERA_EYE` (rt64 2c4230e),
 eda3964, 8314128, 21ed4b9, which it turns on too), `RT64_INTERPOLATE_RECT_SCROLLS` (rt64 566092b, c7a0ac4, 54e47fb,
 2d2db0c, d798d28, a17b46a, 952d327, 1ac724a, 0571b69, 55cb360, c8742c7, 8868f0d,
 55f42a3, e102336, 602dcd2, 9a1d37a, cf8bba7, ea78fc1, 12aa560, 84d36bd, 1d1a0ee, 3a0fdea,
-53ce431, fbf407f, a75df38, 1a688aa, db68b9d, 28e2fca, 690a188, which it turns on too),
+53ce431, fbf407f, a75df38, 1a688aa, db68b9d, 28e2fca, 690a188, 7b31af4, which it turns on too),
 `RT64_EXPAND_SCREEN_VERTICES` (rt64 91a3cca, e81b6e4, 1682468, which it turns on too), `RT64_INTERPOLATE_SCREEN_VERTICES`
 (rt64 9ef2024, a86c053, ff78e32, which it turns on too), `RT64_TILE_COPY_TMEM_FALLBACK` (rt64 5e93849, which it turns on
 too), `RT64_HASH_FILLED_FRAMEBUFFERS` (rt64 5e192d2, bf5c70d, 1ff931b, which Excitebike 64's desktop build turns on),
@@ -1657,4 +1657,11 @@ rt64 1d833b1           RT64_UPSCALED_RECT_LAST_TEXEL: the last texel's lambda na
                        each upscaled rect was kept to texels outside its own (24..43.06 boxed as 1.004..24), so a
                        Windows build of Excitebike 64 drew its outdoor skies as flat bands, one colour each 8-row
                        strip, and lost its minimap's outline, its place readout and its dust. A page never did
+rt64 7b31af4           RT64_INTERPOLATE_RECT_SCROLLS: a textured rect left unpaired that meets rects of its scale
+                       along the whole of an edge, each having moved that edge by the same amount (a paired one that
+                       stayed by none), moves with them, and passes the move on to an unpaired rect it meets; its edge
+                       on the scissor's stays. Mario Party's Crazy Cutters shakes its quadrants a pixel or two each
+                       game frame as it reveals the cut, each drawn as ten strips 12 rows high, and the strips the
+                       crack had just been drawn into paired with nothing: at 120 Hz a dark line half a row high
+                       crossed a quadrant at their joins in 2 of each reveal's ~150 captures, none of 454 with this
 ```
