@@ -26,7 +26,7 @@ too), `RT64_HASH_FILLED_FRAMEBUFFERS` (rt64 5e192d2, bf5c70d, 1ff931b, which Exc
 `RT64_MOVE_UNPAIRED_WITH_CAMERA` (rt64 7cec4af, e6c18c3, which it turns on too), `RT64_RECT_OWN_PIXEL_GRID` (rt64
 f754c0d, 401c02e, a9ac524, which it turns on too), `RT64_FIX_LR_SPANNING_RECTS` (rt64 4843534),
 `RT64_UPSCALED_RECT_LAST_TEXEL` (rt64 e504e65, 1d833b1, which it turns on too), `RT64_COPLANAR_OVERLAYS` (rt64
-ed92d38, 1bb9cc0, 1a23e54, which it turns on too),
+ed92d38, 1bb9cc0, 347020c, which it turns on too),
 `ULTRAMODERN_LIBULTRA_THREAD_STOP` (N64ModernRuntime 0df8334),
 `ULTRAMODERN_HOLD_BLOCKED_MESSAGES` (N64ModernRuntime 66539ab), `ULTRAMODERN_LOADS_WAIT_FOR_DISPLAY_LISTS`
 (N64ModernRuntime bf96a62), `ULTRAMODERN_RSP_TASKS_COPIED` (N64ModernRuntime 0ec6c51),
@@ -1666,6 +1666,8 @@ rt64 ed92d38           RT64_COPLANAR_OVERLAYS: a call whose triangle shares a co
                        first layer let through by how each triangle rounds the depth they share
 rt64 1bb9cc0           RT64_COPLANAR_OVERLAYS: its includes beside the file's own header's, off the lines Wave Race
                        64's web port adds its own includes to with a plain git apply
-rt64 1a23e54           RT64_COPLANAR_OVERLAYS: its code in its own header (rt64_coplanar_overlays.h), two short hooks
-                       in the renderer, off the lines game ports' own patches to rt64_framebuffer_renderer.cpp touch
+rt64 347020c           RT64_COPLANAR_OVERLAYS: its code in its own header (rt64_coplanar_overlays.h), two short hooks
+                       in the renderer, off the lines Pokémon Snap's, Beetle Adventure Racing's, Tony Hawk's Pro
+                       Skater 2's, Jet Force Gemini's and Conker's ports' own patches to rt64_framebuffer_renderer.cpp
+                       change (its message calls Snap's port Snowboard Kids')
 ```

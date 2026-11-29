@@ -1,8 +1,8 @@
-rt64: https://github.com/n64hub/rt64-web 1a23e544ad550f6cfa835da542fe4fe1c82736ed
+rt64: https://github.com/n64hub/rt64-web 347020c7d64b1eadb9b3aca27d6d797f7e03397d
 on upstream 5473732a822a4423b5696e7cb18fecc425a59875 (tools/export_patches.sh)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 79dfc38..ef1fffd 100644
+index 79dfc38..2ffe811 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -11,7 +11,41 @@ endif()
@@ -25,7 +25,7 @@ index 79dfc38..ef1fffd 100644
 +option(RT64_PARTIAL_SCREEN_PAIRS "Judge a framebuffer pair that draws only part of a framebuffer the VI shows (a view of a split screen the game sends in an RSP task of its own) by the whole screen, so its views and rects are kept at 4:3 in a wide window as they are beside the rest of the screen in one task (always on with Emscripten)" OFF)
 +option(RT64_STRETCH_SCREEN_COVERS "Stretch a call of a few triangles in front of a perspective camera that covers its whole viewport (a plate or a fade a game draws in 3D, sized to the 4:3 screen) across a picture RT64 draws wider than 4:3, as a rect that spans the scissor's width is, so it still covers the picture (always on with Emscripten)" OFF)
 +option(RT64_DRAW_PAST_SIDES "Count a triangle drawn wholly beside the scissor, within its width to its left or right, as the column at the scissor's edge in the area a framebuffer pair drew in, so that a pass of only such triangles, which a picture RT64 draws wider than 4:3 shows past 4:3's sides, is still drawn (always on with Emscripten)" OFF)
-+option(RT64_KEEP_THIN_RECTS"Leave a rect one pixel tall or wide as the game drew it when Fix LR with Scissor would stretch it to the scissor's edge, so a game that copies a framebuffer back a row at a time draws no row twice, the second from texels it never loaded (always on with Emscripten)" OFF)
++option(RT64_KEEP_THIN_RECTS "Leave a rect one pixel tall or wide as the game drew it when Fix LR with Scissor would stretch it to the scissor's edge, so a game that copies a framebuffer back a row at a time draws no row twice, the second from texels it never loaded (always on with Emscripten)" OFF)
 +option(RT64_FIX_LR_SPANNING_RECTS "Let Fix LR with Scissor move a rect's right edge onto the scissor's only when the rect spans the scissor's height, and its bottom edge only when it spans the scissor's width, as a rect a pixel short of filling the screen does, so a small rect that ends a pixel above or left of the scissor's edge (a glyph of a HUD at the scissor's bottom) is drawn as the game drew it, not a row or column longer from texels past its own (always on with Emscripten)" OFF)
 +option(RT64_HASH_FILLED_FRAMEBUFFERS "Without Render to RAM, take a framebuffer a display list filled across its whole width and height to hold what RDRAM holds when the list ends, so the screen's check of RAM puts over the picture only what the CPU writes after the fill, not what it wrote before that the fill covered on the console (a game's scratch in its spare framebuffer) (always on with Emscripten)" OFF)
 +option(RT64_EXACT_PRIM_DEPTH "Draw a G_ZS_PRIM triangle through a perspective or orthographic projection at exactly its prim depth, by a viewport depth range of no height, not at the vertex shader's z = primDepth * w, which the perspective divide leaves an ulp off on some vertices, so that under a strict depth test only the first of its triangles to cover a pixel draws there, as on the console (always on with Emscripten)" OFF)
@@ -3822,7 +3822,7 @@ index 5c3c4d2..cba893c 100644
  
          uint32_t rdramUsed;
 diff --git a/src/hle/rt64_game_frame.cpp b/src/hle/rt64_game_frame.cpp
-index 87392d0..20056d5 100644
+index 87392d0..b691b26 100644
 --- a/src/hle/rt64_game_frame.cpp
 +++ b/src/hle/rt64_game_frame.cpp
 @@ -2,6 +2,9 @@
@@ -3913,7 +3913,7 @@ index 87392d0..20056d5 100644
          bool valid = false;
  
          float computeDifference() const {
-@@ -207,50 +267,1814 @@ namespace RT64 {
+@@ -207,50 +267,1923 @@ namespace RT64 {
                  totalDiff += orientationDifference * OrientationDiffScale;
              }
  
@@ -4380,8 +4380,9 @@ index 87392d0..20056d5 100644
 +    // drew them, before the enhancement that moves an edge within a pixel of the scissor's onto it (rect.fixRectLR): it
 +    // grows or shrinks a rect by a pixel in the frames its edge passes the scissor's, and a glyph that changed size
 +    // there paired with its shadow, the same glyph drawn a pixel aside, so the frames between drew the line a pixel to
-+    // the side. Last, a strip still unpaired that the frame before drew nothing of slides with the strip of its
-+    // panorama it adjoins (below). A rect's edge that came onto the scissor's from inside it, where the game cuts it as
++    // the side. One still unpaired that meets rects of its picture which moved alike moves with them, and last, a
++    // strip still unpaired that the frame before drew nothing of slides with the strip of its panorama it adjoins
++    // (both below). A rect's edge that came onto the scissor's from inside it, where the game cuts it as
 +    // the panorama moves on, is held there in the frames between, its texels moving with its other edge, as at an edge
 +    // that stayed: the strip of Mario Golf's hills under one that has just left the picture over the top as the camera
 +    // pitches down, drawn between where its top was and the scissor, showed the clear color's dark blue in the
@@ -5620,6 +5621,114 @@ index 87392d0..20056d5 100644
 +            tileInterpolationUsed = true;
 +        }
 +
++        // A textured rect left unpaired that meets a rect of its scale along the whole of an edge, each rect it meets
++        // so that has a move (paired, or given one here) having moved that edge by the same amount, and itself the
++        // same amount along it, is a part of the same picture that the game redrew in its place, a hash of its own,
++        // and moves with the rest: left where the game put it, the frames between drew the rects it meets part of a
++        // step from it, and what lies behind showed in the gap. Mario Party's Crazy Cutters shakes its four quadrants
++        // a pixel or two each game frame as it reveals the cut, each quadrant ten strips 12 rows high, and the strips
++        // the crack had just been drawn into paired with nothing, so at 120 Hz a dark line half a row high showed at
++        // their joins. A rect it meets that paired and stayed counts as one that moved by nothing; amounts that differ,
++        // a rect it meets that moved its other edges along that one by another amount, or none that moved, leave it
++        // where the game put it. A rect given a move passes it on to an unpaired one it meets. Its edge on the
++        // scissor's stays there.
++        if (anyMoved && anyUnpaired) {
++            auto moveOfCall = [&](const DrawCall &call) {
++                return (call.callIndex < workloadMap.rectMoves.size()) ? workloadMap.rectMoves[call.callIndex] : hlslpp::float4(0.0f, 0.0f, 0.0f, 0.0f);
++            };
++
++            thread_local std::vector<bool> curFollows;
++            curFollows.assign(curRects.size(), false);
++            auto hasMove = [&](size_t q) {
++                return (curFound[q] < prevRects.size()) || curFollows[q] || (curInRow[q] && (curRowMove[q] != 0));
++            };
++
++            // How q meets r: 0 not at all, 1 below it, 2 above it, 3 to its right, 4 to its left.
++            auto meets = [](const DrawCall &r, const DrawCall &q) {
++                if ((r.rectDsdx != q.rectDsdx) || (r.rectDtdy != q.rectDtdy)) {
++                    return 0;
++                }
++
++                if ((r.gameRect.ulx == q.gameRect.ulx) && (r.gameRect.lrx == q.gameRect.lrx)) {
++                    if (abs(q.gameRect.uly - r.gameRect.lry) <= 4) {
++                        return 1;
++                    }
++
++                    if (abs(q.gameRect.lry - r.gameRect.uly) <= 4) {
++                        return 2;
++                    }
++                }
++
++                if ((r.gameRect.uly == q.gameRect.uly) && (r.gameRect.lry == q.gameRect.lry)) {
++                    if (abs(q.gameRect.ulx - r.gameRect.lrx) <= 4) {
++                        return 3;
++                    }
++
++                    if (abs(q.gameRect.lrx - r.gameRect.ulx) <= 4) {
++                        return 4;
++                    }
++                }
++
++                return 0;
++            };
++
++            bool followed = true;
++            while (followed) {
++                followed = false;
++                for (size_t r = 0; r < curRects.size(); r++) {
++                    const DrawCall &curCall = *curRects[r].call;
++                    if (hasMove(r) || (curCall.rect.lrx <= curCall.rect.ulx) || (curCall.rect.lry <= curCall.rect.uly)) {
++                        continue;
++                    }
++
++                    bool agree = true;
++                    size_t votes = 0;
++                    float voteX = 0.0f, voteY = 0.0f;
++                    for (size_t q = 0; (q < curRects.size()) && agree; q++) {
++                        const int side = (q == r) ? 0 : meets(curCall, *curRects[q].call);
++                        if ((side == 0) || !hasMove(q)) {
++                            continue;
++                        }
++
++                        const hlslpp::float4 m = moveOfCall(*curRects[q].call);
++                        const bool vertical = (side <= 2);
++                        float x, y;
++                        if (vertical) {
++                            agree = (float(m.x) == float(m.z));
++                            x = float(m.x);
++                            y = (side == 1) ? float(m.y) : float(m.w);
++                        }
++                        else {
++                            agree = (float(m.y) == float(m.w));
++                            x = (side == 3) ? float(m.x) : float(m.z);
++                            y = float(m.y);
++                        }
++
++                        agree = agree && ((votes == 0) || ((x == voteX) && (y == voteY)));
++                        voteX = x;
++                        voteY = y;
++                        votes++;
++                    }
++
++                    if (!agree || (votes == 0) || ((voteX == 0.0f) && (voteY == 0.0f))) {
++                        continue;
++                    }
++
++                    const FixedRect &rect = curCall.rect;
++                    const FixedRect &scissor = curCall.scissorRect;
++                    if (workloadMap.rectMoves.size() <= curCall.callIndex) {
++                        workloadMap.rectMoves.resize(curCall.callIndex + 1, hlslpp::float4(0.0f, 0.0f, 0.0f, 0.0f));
++                    }
++
++                    workloadMap.rectMoves[curCall.callIndex] = hlslpp::float4(
++                        (rect.ulx <= (scissor.ulx + 4)) ? 0.0f : voteX, (rect.uly <= (scissor.uly + 4)) ? 0.0f : voteY,
++                        (rect.lrx >= (scissor.lrx - 4)) ? 0.0f : voteX, (rect.lry >= (scissor.lry - 4)) ? 0.0f : voteY);
++                    curFollows[r] = true;
++                    followed = true;
++                }
++            }
++        }
++
 +        // A strip of a panorama that the frame before drew nothing of, lying wholly past the screen's edge, has no rect
 +        // there to pair with: the game cut it to an empty rect, which the RDP drops. It is the one that has just come
 +        // in, cut at the edge as the panorama moves on to it, and left unslid it showed this frame's texels while the
@@ -5762,7 +5871,7 @@ index 87392d0..20056d5 100644
  
      void GameFrame::match(RenderWorker *worker, WorkloadQueue &workloadQueue, const GameFrame &prevFrame, BufferUploader *velocityUploader, bool &velocityUploaderUsed, bool &tileInterpolationUsed, bool &lookAtInterpolationUsed) {
          tileInterpolationUsed = false;
-@@ -260,17 +2084,50 @@ namespace RT64 {
+@@ -260,17 +2193,50 @@ namespace RT64 {
          thread_local std::unordered_map<uint32_t, ModifiedBuffers> workloadsModified;
          workloadsModified.clear();
  
@@ -5819,7 +5928,7 @@ index 87392d0..20056d5 100644
              const Workload &prevWorkload = workloadQueue.workloads[workloadMap.prevWorkloadIndex];
              workloadMap.viewProjections.clear();
              workloadMap.viewProjections.resize(curWorkload.drawData.viewProjTransforms.size());
-@@ -290,7 +2147,7 @@ namespace RT64 {
+@@ -290,7 +2256,7 @@ namespace RT64 {
              buildTransformIdMap(curWorkload, curWorkload.transformIdMap, curWorkload.transformIgnoredIds);
  
              // Retrieve the matching maps for the current and previous workload.
@@ -5828,7 +5937,7 @@ index 87392d0..20056d5 100644
              const GameFrameMap::WorkloadMap *prevWorkloadMap = nullptr;
              if (prevFrame.matched && prevFrame.frameMap.workloads[workloadMap.prevWorkloadIndex].mapped) {
                  prevWorkloadMap = &prevFrame.frameMap.workloads[workloadMap.prevWorkloadIndex];
-@@ -316,7 +2173,7 @@ namespace RT64 {
+@@ -316,7 +2282,7 @@ namespace RT64 {
              }
  
              if (!modifiedBuffers.empty()) {
@@ -5837,7 +5946,7 @@ index 87392d0..20056d5 100644
              }
  
              // Any transforms tagged with the empty ID will be instantly marked as used and skipped.
-@@ -343,6 +2200,14 @@ namespace RT64 {
+@@ -343,6 +2309,14 @@ namespace RT64 {
                  const hlslpp::float4x4 &curProjTransform = curWorkload.drawData.projTransforms[curProj.transformsIndex];
                  for (uint32_t j = 0; j < prevScenes.size(); j++) {
                      const GameIndices::Projection prevFirstProj = prevScenes[j].projections[0];
@@ -5852,7 +5961,7 @@ index 87392d0..20056d5 100644
                      const Workload &prevWorkload = workloadQueue.workloads[prevFirstProj.workloadIndex];
                      const FramebufferPair &prevFbPair = prevWorkload.fbPairs[prevFirstProj.fbPairIndex];
                      const Projection &prevProj = prevFbPair.projections[prevFirstProj.projectionIndex];
-@@ -356,6 +2221,40 @@ namespace RT64 {
+@@ -356,6 +2330,40 @@ namespace RT64 {
              prevScenesMatched.clear();
              curScenesMatched.resize(curScenes.size());
              prevScenesMatched.resize(prevScenes.size());
@@ -5893,7 +6002,7 @@ index 87392d0..20056d5 100644
              std::stable_sort(matchCandidates.begin(), matchCandidates.end());
              for (const MatchCandidate &candidate : matchCandidates) {
                  if (curScenesMatched[candidate.curIndex]) {
-@@ -396,6 +2295,20 @@ namespace RT64 {
+@@ -396,6 +2404,20 @@ namespace RT64 {
          else {
              velocityUploaderUsed = false;
          }
@@ -5914,7 +6023,7 @@ index 87392d0..20056d5 100644
      }
  
      void GameFrame::matchScene(WorkloadQueue &workloadQueue, const GameFrame &prevFrame, const GameScene &curScene, const GameScene &prevScene, std::unordered_map<uint32_t, ModifiedBuffers> &workloadsModified, bool &tileInterpolationUsed, bool &lookAtInterpolationUsed) {
-@@ -403,8 +2316,10 @@ namespace RT64 {
+@@ -403,8 +2425,10 @@ namespace RT64 {
              return;
          }
  
@@ -5927,7 +6036,7 @@ index 87392d0..20056d5 100644
          curCallHashMap.clear();
          prevCallHashMap.clear();
  
-@@ -423,6 +2338,11 @@ namespace RT64 {
+@@ -423,6 +2447,11 @@ namespace RT64 {
              firstPrevWorkloadMap = &prevFrame.frameMap.workloads[firstPrevProjIndices.workloadIndex];
          }
  
@@ -5939,7 +6048,7 @@ index 87392d0..20056d5 100644
          // Build a multimap with all potential compatibilities between draw calls in the projections.
          uint32_t mappedViewProjIndex = UINT32_MAX;
          for (uint32_t p = 0; p < curScene.projections.size(); p++) {
-@@ -478,6 +2398,39 @@ namespace RT64 {
+@@ -478,6 +2507,39 @@ namespace RT64 {
                  }
                  else {
                      viewProjMap.mapped = (curProjGroup.matrixId == G_EX_ID_AUTO);
@@ -5979,7 +6088,7 @@ index 87392d0..20056d5 100644
                  }
  
                  if (viewProjMap.mapped) {
-@@ -509,69 +2462,163 @@ namespace RT64 {
+@@ -509,69 +2571,163 @@ namespace RT64 {
              buildCallHashMap(p, prevWorkload, prevProj, prevCallHashMap);
          }
  
@@ -6189,7 +6298,7 @@ index 87392d0..20056d5 100644
          }
  
          // Compute all the differences between transforms and insert them into a vector that will be sorted according to the differences.
-@@ -592,6 +2639,79 @@ namespace RT64 {
+@@ -592,6 +2748,79 @@ namespace RT64 {
              }
          }
  
@@ -6269,7 +6378,7 @@ index 87392d0..20056d5 100644
          ModifiedBuffers modifiedBuffers;
          std::stable_sort(matchCandidates.begin(), matchCandidates.end());
          for (const MatchCandidate candidate : matchCandidates) {
-@@ -606,6 +2726,243 @@ namespace RT64 {
+@@ -606,6 +2835,243 @@ namespace RT64 {
              matchTransform(firstCurWorkload, firstPrevWorkload, firstCurWorkloadMap, firstPrevWorkloadMap, candidate.curIndex, candidate.prevIndex, modifiedBuffers);
          }
  
@@ -6513,7 +6622,7 @@ index 87392d0..20056d5 100644
          if (!modifiedBuffers.empty()) {
              workloadsModified[firstCurProjIndices.workloadIndex].merge(modifiedBuffers);
          }
-@@ -669,17 +3026,160 @@ namespace RT64 {
+@@ -669,17 +3135,160 @@ namespace RT64 {
              const bool wrappedUlt = (curTile.cmt == G_TX_WRAP) && (modulo(integerUlt, curTile.maskt * 4) == modulo(expectedUlt, curTile.maskt * 4));
              const bool wrappedLrs = (curTile.cms == G_TX_WRAP) && (modulo(integerLrs, curTile.masks * 4) == modulo(expectedLrs, curTile.masks * 4));
              const bool wrappedLrt = (curTile.cmt == G_TX_WRAP) && (modulo(integerLrt, curTile.maskt * 4) == modulo(expectedLrt, curTile.maskt * 4));
@@ -6679,7 +6788,7 @@ index 87392d0..20056d5 100644
          }
  
          // Check for look at matches.
-@@ -727,6 +3227,18 @@ namespace RT64 {
+@@ -727,6 +3336,18 @@ namespace RT64 {
          curTransformMap.mapped = true;
          curWorkloadMap.prevTransformsMapped[prevTransformIndex] = true;
  
@@ -6698,7 +6807,7 @@ index 87392d0..20056d5 100644
          uint64_t curVertexHash = 0;
          uint64_t prevVertexHash = 0;
          uint32_t curVertexIndex = curWorkload.drawData.worldTransformVertexIndices[curTransformIndex];
-@@ -782,9 +3294,78 @@ namespace RT64 {
+@@ -782,9 +3403,78 @@ namespace RT64 {
  
              modifiedBuffers.texcoordVelocity = true;
          }
@@ -6778,7 +6887,7 @@ index 87392d0..20056d5 100644
          for (uint32_t c = 0; c < proj.gameCallCount; c++) {
              const GameCall &call = proj.gameCalls[c];
              uint32_t matrixIdHash = 0;
-@@ -802,7 +3383,7 @@ namespace RT64 {
+@@ -802,7 +3492,7 @@ namespace RT64 {
                  doTileMatching = doTileMatching || (group.tileInterpolation == G_EX_COMPONENT_AUTO);
              }
  
@@ -7910,7 +8019,7 @@ index 6051f4e..f719325 100644
          // Dump memory contents into a file if the process is active.
          if (!state->dumpingTexturesDirectory.empty()) {
 diff --git a/src/hle/rt64_rsp.cpp b/src/hle/rt64_rsp.cpp
-index 1da2550..9bc4ee3 100644
+index 1da2550..588f359 100644
 --- a/src/hle/rt64_rsp.cpp
 +++ b/src/hle/rt64_rsp.cpp
 @@ -1128,9 +1128,92 @@ namespace RT64 {
@@ -8008,7 +8117,7 @@ index 1da2550..9bc4ee3 100644
              const hlslpp::float3 U = posScreen[globalIndices[1]] - posScreen[globalIndices[0]];
              const hlslpp::float3 V = posScreen[globalIndices[2]] - posScreen[globalIndices[0]];
              const hlslpp::float3 N = hlslpp::cross(V, U);
-@@ -1138,20 +1221,67 @@ namespace RT64 {
+@@ -1138,17 +1221,64 @@ namespace RT64 {
          }
  
          const FixedRect &scissorRect = state->rdp->scissorRectStack[state->rdp->scissorStackSize - 1];
@@ -8057,9 +8166,6 @@ index 1da2550..9bc4ee3 100644
 +                drawRect.lrx = std::max(drawRect.lrx, int32_t(hlslpp::ceil(hlslpp::float1(x)).x * 4.0f));
 +                drawRect.lry = std::max(drawRect.lry, int32_t(hlslpp::ceil(hlslpp::float1(y)).x * 4.0f));
              }
- 
-             const interop::RSPViewport &viewport = viewportStack[viewportStackSize - 1];
-             const FixedRect viewportClipRect = viewport.rect(clipRatios.data());
 +#       if RT64_DRAW_PAST_SIDES
 +            // RT64_DRAW_PAST_SIDES: a triangle wholly beside the scissor, left or right of it within its own width and
 +            // across its rows, counts as the column at the scissor's edge nearest it. The box is the game's 4:3 one,
@@ -8068,7 +8174,7 @@ index 1da2550..9bc4ee3 100644
 +            // opening parade, drawn in an RSP task of their own with their shadows in another, vanished one by one
 +            // as each passed wholly out of 4:3, short of the window's edge, and left their shadows running on.
 +            if (!unprojectable) {
-+                const FixedRect inside = viewportClipRect.intersection(scissorRect);
++                const FixedRect inside = viewportStack[viewportStackSize - 1].rect(clipRatios.data()).intersection(scissorRect);
 +                const int32_t insideWidth = inside.lrx - inside.ulx;
 +                if (!inside.isNull() && (insideWidth > 0) && (drawRect.uly < inside.lry) && (drawRect.lry > inside.uly)) {
 +                    if ((drawRect.lrx <= inside.ulx) && (drawRect.lrx > (inside.ulx - insideWidth))) {
@@ -8082,9 +8188,9 @@ index 1da2550..9bc4ee3 100644
 +                }
 +            }
 +#       endif
-             drawRect = viewportClipRect.intersection(scissorRect.intersection(drawRect));
-             if (!drawRect.isNull()) {
-                 fbPair.drawColorRect.merge(drawRect);
+ 
+             const interop::RSPViewport &viewport = viewportStack[viewportStackSize - 1];
+             const FixedRect viewportClipRect = viewport.rect(clipRatios.data());
 @@ -1296,7 +1426,16 @@ namespace RT64 {
      }
  
