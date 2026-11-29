@@ -1,8 +1,8 @@
-rt64: https://github.com/n64hub/rt64-web a015de0c25b5b828702c146f00d8dbd5edd20273
+rt64: https://github.com/n64hub/rt64-web b1148f34626ec876995be91394aa9956ca4cfff4
 on upstream 5473732a822a4423b5696e7cb18fecc425a59875 (tools/export_patches.sh)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 79dfc38..f80033d 100644
+index 79dfc38..28bf040 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -11,7 +11,40 @@ endif()
@@ -25,7 +25,7 @@ index 79dfc38..f80033d 100644
 +option(RT64_PARTIAL_SCREEN_PAIRS "Judge a framebuffer pair that draws only part of a framebuffer the VI shows (a view of a split screen the game sends in an RSP task of its own) by the whole screen, so its views and rects are kept at 4:3 in a wide window as they are beside the rest of the screen in one task (always on with Emscripten)" OFF)
 +option(RT64_STRETCH_SCREEN_COVERS "Stretch a call of a few triangles in front of a perspective camera that covers its whole viewport (a plate or a fade a game draws in 3D, sized to the 4:3 screen) across a picture RT64 draws wider than 4:3, as a rect that spans the scissor's width is, so it still covers the picture (always on with Emscripten)" OFF)
 +option(RT64_DRAW_PAST_SIDES "Count a triangle drawn wholly beside the scissor, within its width to its left or right, as the column at the scissor's edge in the area a framebuffer pair drew in, so that a pass of only such triangles, which a picture RT64 draws wider than 4:3 shows past 4:3's sides, is still drawn (always on with Emscripten)" OFF)
-+option(RT64_KEEP_THIN_RECTS"Leave a rect one pixel tall or wide as the game drew it when Fix LR with Scissor would stretch it to the scissor's edge, so a game that copies a framebuffer back a row at a time draws no row twice, the second from texels it never loaded (always on with Emscripten)" OFF)
++option(RT64_KEEP_THIN_RECTS "Leave a rect one pixel tall or wide as the game drew it when Fix LR with Scissor would stretch it to the scissor's edge, so a game that copies a framebuffer back a row at a time draws no row twice, the second from texels it never loaded (always on with Emscripten)" OFF)
 +option(RT64_FIX_LR_SPANNING_RECTS "Let Fix LR with Scissor move a rect's right edge onto the scissor's only when the rect spans the scissor's height, and its bottom edge only when it spans the scissor's width, as a rect a pixel short of filling the screen does, so a small rect that ends a pixel above or left of the scissor's edge (a glyph of a HUD at the scissor's bottom) is drawn as the game drew it, not a row or column longer from texels past its own (always on with Emscripten)" OFF)
 +option(RT64_HASH_FILLED_FRAMEBUFFERS "Without Render to RAM, take a framebuffer a display list filled across its whole width and height to hold what RDRAM holds when the list ends, so the screen's check of RAM puts over the picture only what the CPU writes after the fill, not what it wrote before that the fill covered on the console (a game's scratch in its spare framebuffer) (always on with Emscripten)" OFF)
 +option(RT64_EXACT_PRIM_DEPTH "Draw a G_ZS_PRIM triangle through a perspective or orthographic projection at exactly its prim depth, by a viewport depth range of no height, not at the vertex shader's z = primDepth * w, which the perspective divide leaves an ulp off on some vertices, so that under a strict depth test only the first of its triangles to cover a pixel draws there, as on the console (always on with Emscripten)" OFF)
@@ -7906,7 +7906,7 @@ index 6051f4e..f719325 100644
          // Dump memory contents into a file if the process is active.
          if (!state->dumpingTexturesDirectory.empty()) {
 diff --git a/src/hle/rt64_rsp.cpp b/src/hle/rt64_rsp.cpp
-index 1da2550..9bc4ee3 100644
+index 1da2550..588f359 100644
 --- a/src/hle/rt64_rsp.cpp
 +++ b/src/hle/rt64_rsp.cpp
 @@ -1128,9 +1128,92 @@ namespace RT64 {
@@ -8004,7 +8004,7 @@ index 1da2550..9bc4ee3 100644
              const hlslpp::float3 U = posScreen[globalIndices[1]] - posScreen[globalIndices[0]];
              const hlslpp::float3 V = posScreen[globalIndices[2]] - posScreen[globalIndices[0]];
              const hlslpp::float3 N = hlslpp::cross(V, U);
-@@ -1138,20 +1221,67 @@ namespace RT64 {
+@@ -1138,17 +1221,64 @@ namespace RT64 {
          }
  
          const FixedRect &scissorRect = state->rdp->scissorRectStack[state->rdp->scissorStackSize - 1];
@@ -8053,9 +8053,6 @@ index 1da2550..9bc4ee3 100644
 +                drawRect.lrx = std::max(drawRect.lrx, int32_t(hlslpp::ceil(hlslpp::float1(x)).x * 4.0f));
 +                drawRect.lry = std::max(drawRect.lry, int32_t(hlslpp::ceil(hlslpp::float1(y)).x * 4.0f));
              }
- 
-             const interop::RSPViewport &viewport = viewportStack[viewportStackSize - 1];
-             const FixedRect viewportClipRect = viewport.rect(clipRatios.data());
 +#       if RT64_DRAW_PAST_SIDES
 +            // RT64_DRAW_PAST_SIDES: a triangle wholly beside the scissor, left or right of it within its own width and
 +            // across its rows, counts as the column at the scissor's edge nearest it. The box is the game's 4:3 one,
@@ -8064,7 +8061,7 @@ index 1da2550..9bc4ee3 100644
 +            // opening parade, drawn in an RSP task of their own with their shadows in another, vanished one by one
 +            // as each passed wholly out of 4:3, short of the window's edge, and left their shadows running on.
 +            if (!unprojectable) {
-+                const FixedRect inside = viewportClipRect.intersection(scissorRect);
++                const FixedRect inside = viewportStack[viewportStackSize - 1].rect(clipRatios.data()).intersection(scissorRect);
 +                const int32_t insideWidth = inside.lrx - inside.ulx;
 +                if (!inside.isNull() && (insideWidth > 0) && (drawRect.uly < inside.lry) && (drawRect.lry > inside.uly)) {
 +                    if ((drawRect.lrx <= inside.ulx) && (drawRect.lrx > (inside.ulx - insideWidth))) {
@@ -8078,9 +8075,9 @@ index 1da2550..9bc4ee3 100644
 +                }
 +            }
 +#       endif
-             drawRect = viewportClipRect.intersection(scissorRect.intersection(drawRect));
-             if (!drawRect.isNull()) {
-                 fbPair.drawColorRect.merge(drawRect);
+ 
+             const interop::RSPViewport &viewport = viewportStack[viewportStackSize - 1];
+             const FixedRect viewportClipRect = viewport.rect(clipRatios.data());
 @@ -1296,7 +1426,16 @@ namespace RT64 {
      }
  
