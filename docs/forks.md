@@ -18,7 +18,7 @@ bce5e11), `RT64_INTERPOLATE_CAMERA_EYE` (rt64 2c4230e),
 eda3964, 8314128, 21ed4b9, which it turns on too), `RT64_INTERPOLATE_RECT_SCROLLS` (rt64 566092b, c7a0ac4, 54e47fb,
 2d2db0c, d798d28, a17b46a, 952d327, 1ac724a, 0571b69, 55cb360, c8742c7, 8868f0d,
 55f42a3, e102336, 602dcd2, 9a1d37a, cf8bba7, ea78fc1, 12aa560, 84d36bd, 1d1a0ee, 3a0fdea,
-53ce431, fbf407f, a75df38, 1a688aa, db68b9d, 28e2fca, 690a188, 7b31af4, fccca93, which it turns on too, as
+53ce431, fbf407f, a75df38, 1a688aa, db68b9d, 28e2fca, 690a188, 7b31af4, fccca93, 547f3ed, which it turns on too, as
 Mario Party 2's desktop build does),
 `RT64_EXPAND_SCREEN_VERTICES` (rt64 91a3cca, e81b6e4, 1682468, which it turns on too), `RT64_INTERPOLATE_SCREEN_VERTICES`
 (rt64 9ef2024, a86c053, ff78e32, which it turns on too), `RT64_TILE_COPY_TMEM_FALLBACK` (rt64 5e93849, which it turns on
@@ -1703,4 +1703,12 @@ rt64 fccca93           RT64_INTERPOLATE_RECT_SCROLLS: a textured rect farther th
                        to 64 pixels a game frame as the view turns: each was held in the frames between and stepped
                        once a game frame (0 then 81 to 90 pixels a present at 60, the leaves 33 to 49 each); now 36
                        to 41 against the leaves' 41 to 45, from the turn's first game frame to the last but two
+rt64 547f3ed           RT64_INTERPOLATE_RECT_SCROLLS: three or more unpaired textured rects of the same textures,
+                       size and scale pair by the move most of them share (less than their side, the most of them
+                       taken onto a look-alike of the frame before within an eighth of it or a pixel), each with its
+                       own where the move takes it there, else the nearest. Excitebike 64 draws a campfire's smoke as
+                       a column of 14 to 18 puffs, a new one in the slot of one gone, and its own or the nearest
+                       look-alike was a puff beside it for up to 8 a game frame, held as the rest glided: 430 of 1921
+                       puffs where the column moved 2 pixels or more, now 17 of 733. Sprites moved farther than their
+                       side have no such move and pair as before
 ```
