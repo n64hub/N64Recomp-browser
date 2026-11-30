@@ -8,7 +8,7 @@ moves `forks.txt` onto it.
 
 ## Options off on a desktop build
 
-Thirty-two options are off on a desktop build, on with Emscripten, and settable natively, each by the commit that adds it:
+Thirty-four options are off on a desktop build, on with Emscripten, and settable natively, each by the commit that adds it:
 `RT64_FLIPPED_RECT_HIGH_RES` (rt64 fe91344), `RT64_UNEVEN_FRAME_RATES` (rt64 179adb8), `RT64_GAME_FRAME_WORKLOADS` (rt64
 bce5e11), `RT64_INTERPOLATE_CAMERA_EYE` (rt64 2c4230e),
 `RT64_SCISSOR_INSIDE_FRAMEBUFFER` (rt64 cad03e4), `RT64_SKIP_COLLAPSED_MATCHES` (rt64 f6a01be),
@@ -18,14 +18,16 @@ bce5e11), `RT64_INTERPOLATE_CAMERA_EYE` (rt64 2c4230e),
 eda3964, 8314128, 21ed4b9, which it turns on too), `RT64_INTERPOLATE_RECT_SCROLLS` (rt64 566092b, c7a0ac4, 54e47fb,
 2d2db0c, d798d28, a17b46a, 952d327, 1ac724a, 0571b69, 55cb360, c8742c7, 8868f0d,
 55f42a3, e102336, 602dcd2, 9a1d37a, cf8bba7, ea78fc1, 12aa560, 84d36bd, 1d1a0ee, 3a0fdea,
-53ce431, fbf407f, a75df38, 1a688aa, db68b9d, 28e2fca, 690a188, which it turns on too),
+53ce431, fbf407f, a75df38, 1a688aa, db68b9d, 28e2fca, 690a188, 7b31af4, which it turns on too),
 `RT64_EXPAND_SCREEN_VERTICES` (rt64 91a3cca, e81b6e4, 1682468, which it turns on too), `RT64_INTERPOLATE_SCREEN_VERTICES`
 (rt64 9ef2024, a86c053, ff78e32, which it turns on too), `RT64_TILE_COPY_TMEM_FALLBACK` (rt64 5e93849, which it turns on
 too), `RT64_HASH_FILLED_FRAMEBUFFERS` (rt64 5e192d2, bf5c70d, 1ff931b, which Excitebike 64's desktop build turns on),
 `RT64_REJ_WITHOUT_NEAR_CLIP` (rt64 19014a4, which it turns on too),
 `RT64_MOVE_UNPAIRED_WITH_CAMERA` (rt64 7cec4af, e6c18c3, which it turns on too), `RT64_RECT_OWN_PIXEL_GRID` (rt64
 f754c0d, 401c02e, a9ac524, which it turns on too), `RT64_FIX_LR_SPANNING_RECTS` (rt64 4843534),
-`RT64_UPSCALED_RECT_LAST_TEXEL` (rt64 e504e65, 1d833b1, which it turns on too),
+`RT64_UPSCALED_RECT_LAST_TEXEL` (rt64 e504e65, 1d833b1, which it turns on too), `RT64_COPLANAR_OVERLAYS` (rt64
+ed92d38, 1bb9cc0, 347020c, 9b3355b, which it turns on too),
+`RT64_DRAW_PAST_SIDES` (rt64 a015de0, 3c9ac88, which Mario Party 2's desktop build turns on),
 `ULTRAMODERN_LIBULTRA_THREAD_STOP` (N64ModernRuntime 0df8334),
 `ULTRAMODERN_HOLD_BLOCKED_MESSAGES` (N64ModernRuntime 66539ab), `ULTRAMODERN_LOADS_WAIT_FOR_DISPLAY_LISTS`
 (N64ModernRuntime bf96a62), `ULTRAMODERN_RSP_TASKS_COPIED` (N64ModernRuntime 0ec6c51),
@@ -1657,4 +1659,36 @@ rt64 1d833b1           RT64_UPSCALED_RECT_LAST_TEXEL: the last texel's lambda na
                        each upscaled rect was kept to texels outside its own (24..43.06 boxed as 1.004..24), so a
                        Windows build of Excitebike 64 drew its outdoor skies as flat bands, one colour each 8-row
                        strip, and lost its minimap's outline, its place readout and its dust. A page never did
+rt64 a015de0           RT64_DRAW_PAST_SIDES: a triangle wholly beside the scissor, within its width to its left or
+                       right, counts in its pass's drawColorRect as the column at the scissor's edge, so a pass made
+                       only of triangles past 4:3's sides, which a wide picture shows, is still drawn: Mario Party
+                       2's parade runners, drawn in an RSP task of their own, vanished one by one short of a wide
+                       window's edge and left their shadows running on (13 of 109 shots of Pirate Land's parade had
+                       a lone shadow; with this none, and the runners reach the window's edges)
+rt64 ed92d38           RT64_COPLANAR_OVERLAYS: a call whose triangle shares a corner with one an earlier opaque
+                       depth-writing call drew, and lies over it, is drawn nearer by a render pixel of its depth
+                       slope (its viewport's far end pulled in, a 1024th of the range at most), so a second layer
+                       laid over a surface from the same corners, triangulated another way, covers the first.
+                       Excitebike 64's brick and concrete track walls crawled with a hatch at high resolutions, the
+                       first layer let through by how each triangle rounds the depth they share
+rt64 1bb9cc0           RT64_COPLANAR_OVERLAYS: its includes beside the file's own header's, off the lines Wave Race
+                       64's web port adds its own includes to with a plain git apply
+rt64 7b31af4           RT64_INTERPOLATE_RECT_SCROLLS: a textured rect left unpaired that meets rects of its scale
+                       along the whole of an edge, each having moved that edge by the same amount (a paired one that
+                       stayed by none), moves with them, and passes the move on to an unpaired rect it meets; its edge
+                       on the scissor's stays. Mario Party's Crazy Cutters shakes its quadrants a pixel or two each
+                       game frame as it reveals the cut, each drawn as ten strips 12 rows high, and the strips the
+                       crack had just been drawn into paired with nothing: at 120 Hz a dark line half a row high
+                       crossed a quadrant at their joins in 2 of each reveal's ~150 captures, none of 454 with this
+rt64 3c9ac88           RT64_DRAW_PAST_SIDES: its block above the viewport clip rect's lines, past a blank line of
+                       upstream's, so the patch merges onto an rt64 without them (Banjo-Kazooie's 6f1c2d9, Rogue
+                       Squadron's): between them, it met that change and left conflict markers. The same rect, so
+                       it draws the same. Also the space a015de0 dropped after RT64_KEEP_THIN_RECTS's name
+rt64 347020c           RT64_COPLANAR_OVERLAYS: its code in its own header (rt64_coplanar_overlays.h), two short
+                       hooks in the renderer, off the lines Pokemon Snap's, Beetle Adventure Racing's, Tony Hawk's
+                       Pro Skater 2's, Jet Force Gemini's and Conker's ports' own patches to
+                       rt64_framebuffer_renderer.cpp change (its message names Snap's as Snowboard Kids')
+rt64 9b3355b           RT64_COPLANAR_OVERLAYS: an overlay's shortened depth range set in drawCallTriangles, which
+                       sets back the loop's range after it, so the draw loop's viewport block is upstream's again:
+                       Rush 2's port moves that loop body out an indent level, and its patch met 347020c's lines there
 ```
