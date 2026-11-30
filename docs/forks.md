@@ -1718,4 +1718,11 @@ rt64 6e3123b           RT64_SKIP_CAMERA_CUTS: a workload cuts to another shot, i
                        1-10: the Desert's campfire smoke was drawn without the frames between there and jumped a game
                        frame's move in one present. Those scenes draw 3-10% of the calls judged; its cuts before the
                        race all of them, and they still cut
+rt64 7dbd5d4           RT64_COPLANAR_OVERLAYS: a call's own triangles laid over each other on one plane are drawn in
+                       layers. A triangle that shares a corner with an earlier one of its call, lies over it and is on
+                       its plane (within two render pixels of its slope) is a layer over it, and the call is drawn in
+                       runs of one layer's triangles, each layer the call's slope nearer, a 1024th at most in all.
+                       Excitebike 64 draws a brick wall's quad with both diagonals in one call: what ed92d38 left on the
+                       walls was these, not the frames between game frames. On Houston's first turn at 3840x2160, frames
+                       with over 300 hatch dots went from 8 of 1193 to none of 1136, the most from 936 to 142
 ```
