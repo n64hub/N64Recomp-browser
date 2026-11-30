@@ -1711,4 +1711,11 @@ rt64 547f3ed           RT64_INTERPOLATE_RECT_SCROLLS: three or more unpaired tex
                        look-alike was a puff beside it for up to 8 a game frame, held as the rest glided: 430 of 1921
                        puffs where the column moved 2 pixels or more, now 17 of 733. Sprites moved farther than their
                        side have no such move and pair as before
+rt64 6e3123b           RT64_SKIP_CAMERA_CUTS: a workload cuts to another shot, its rects paired with none of the frame
+                       before, where the scenes whose camera cut draw more than half of the calls of those judged, not
+                       where any one does. Excitebike 64 draws each rider under a projection of its own, and a few
+                       times a race one or two riders' cameras jump 30-72 near plane distances where the rest go on at
+                       1-10: the Desert's campfire smoke was drawn without the frames between there and jumped a game
+                       frame's move in one present. Those scenes draw 3-10% of the calls judged; its cuts before the
+                       race all of them, and they still cut
 ```
