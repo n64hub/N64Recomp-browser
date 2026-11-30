@@ -26,7 +26,7 @@ too), `RT64_HASH_FILLED_FRAMEBUFFERS` (rt64 5e192d2, bf5c70d, 1ff931b, which Exc
 `RT64_MOVE_UNPAIRED_WITH_CAMERA` (rt64 7cec4af, e6c18c3, which it turns on too), `RT64_RECT_OWN_PIXEL_GRID` (rt64
 f754c0d, 401c02e, a9ac524, which it turns on too), `RT64_FIX_LR_SPANNING_RECTS` (rt64 4843534),
 `RT64_UPSCALED_RECT_LAST_TEXEL` (rt64 e504e65, 1d833b1, which it turns on too), `RT64_COPLANAR_OVERLAYS` (rt64
-ed92d38, 1bb9cc0, 347020c, which it turns on too),
+ed92d38, 1bb9cc0, 347020c, 9b3355b, which it turns on too),
 `ULTRAMODERN_LIBULTRA_THREAD_STOP` (N64ModernRuntime 0df8334),
 `ULTRAMODERN_HOLD_BLOCKED_MESSAGES` (N64ModernRuntime 66539ab), `ULTRAMODERN_LOADS_WAIT_FOR_DISPLAY_LISTS`
 (N64ModernRuntime bf96a62), `ULTRAMODERN_RSP_TASKS_COPIED` (N64ModernRuntime 0ec6c51),
@@ -1670,4 +1670,7 @@ rt64 347020c           RT64_COPLANAR_OVERLAYS: its code in its own header (rt64_
                        in the renderer, off the lines Pokémon Snap's, Beetle Adventure Racing's, Tony Hawk's Pro
                        Skater 2's, Jet Force Gemini's and Conker's ports' own patches to rt64_framebuffer_renderer.cpp
                        change (its message calls Snap's port Snowboard Kids')
+rt64 9b3355b           RT64_COPLANAR_OVERLAYS: an overlay's shortened depth range set in drawCallTriangles, which
+                       sets back the loop's range after it, so the draw loop's viewport block is upstream's again:
+                       Rush 2's port moves that loop body out an indent level, and its patch met 347020c's lines there
 ```

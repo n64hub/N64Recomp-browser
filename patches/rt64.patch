@@ -1,4 +1,4 @@
-rt64: https://github.com/n64hub/rt64-web 347020c7d64b1eadb9b3aca27d6d797f7e03397d
+rt64: https://github.com/n64hub/rt64-web 9b3355b76080908ade338c4ed30c1933016c91ae
 on upstream 5473732a822a4423b5696e7cb18fecc425a59875 (tools/export_patches.sh)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
@@ -11672,7 +11672,7 @@ index 69a82ac..1dd31f7 100644
              dstNorm = builder.addReadWriteStructuredBuffer(9);
              dstVel = builder.addReadWriteStructuredBuffer(10);
 diff --git a/src/render/rt64_framebuffer_renderer.cpp b/src/render/rt64_framebuffer_renderer.cpp
-index 9fae0d4..50678d6 100644
+index 9fae0d4..7bdfb87 100644
 --- a/src/render/rt64_framebuffer_renderer.cpp
 +++ b/src/render/rt64_framebuffer_renderer.cpp
 @@ -10,6 +10,7 @@
@@ -11815,14 +11815,13 @@ index 9fae0d4..50678d6 100644
  
          // Make sure the versions vector matches the texture cache size.
          descriptorTextureVersions.resize(textureCacheSize, 0);
-@@ -473,16 +527,32 @@ namespace RT64 {
+@@ -473,16 +527,30 @@ namespace RT64 {
          interop::RasterParams rasterParams;
          RenderDescriptorSet *descRealFbSet = framebuffer.descRealFbSet->get();
          RenderDescriptorSet *descDummyFbSet = framebuffer.descDummyFbSet->get();
 +        const RenderDescriptorSet *previousDrawTextureSet = nullptr;
-+#   if RT64_EXACT_PRIM_DEPTH || RT64_COPLANAR_OVERLAYS
-+        float previousMinDepth = -1.0f;
-+        float previousMaxDepth = -1.0f;
++#   if RT64_EXACT_PRIM_DEPTH
++        float previousPrimDepth = -1.0f;
 +#   endif
  
          auto switchToGraphicsPipeline = [&]() {
@@ -11830,9 +11829,8 @@ index 9fae0d4..50678d6 100644
              previousVertexTestZ = false;
              previousPipeline = nullptr;
              previousScissor = RenderRect();
-+#       if RT64_EXACT_PRIM_DEPTH || RT64_COPLANAR_OVERLAYS
-+            previousMinDepth = -1.0f;
-+            previousMaxDepth = -1.0f;
++#       if RT64_EXACT_PRIM_DEPTH
++            previousPrimDepth = -1.0f;
 +#       endif
              worker->commandList->setGraphicsPipelineLayout(rendererPipelineLayout);
              worker->commandList->setGraphicsDescriptorSet(descCommonSet->get(), 0);
@@ -11850,12 +11848,32 @@ index 9fae0d4..50678d6 100644
              worker->commandList->setGraphicsDescriptorSet(depthState ? descRealFbSet : descDummyFbSet, 3);
              worker->commandList->setViewports(framebuffer.viewport);
          };
-@@ -499,12 +569,13 @@ namespace RT64 {
+@@ -499,12 +567,33 @@ namespace RT64 {
              }
          };
  
 +        uint32_t firstInstance = 0;
          auto drawCallTriangles = [&](const InstanceDrawCall &drawCall) {
++#       if RT64_COPLANAR_OVERLAYS
++            // A coplanar overlay's depth range ends its overlay depth short of the one the loop below set, so it draws
++            // that much nearer at the far end and less the nearer the camera (RT64_COPLANAR_OVERLAYS), and that range is
++            // set back after it. Here rather than in the loop, whose lines game ports' own patches change.
++            if ((drawCall.type == InstanceDrawCall::Type::IndexedTriangles) && (drawCall.triangles.overlayDepth > 0.0f)) {
++                RenderViewport viewport = framebuffer.viewport;
++#           if RT64_EXACT_PRIM_DEPTH
++                if (drawCall.triangles.primDepth >= 0.0f) {
++                    viewport.minDepth = drawCall.triangles.primDepth;
++                    viewport.maxDepth = drawCall.triangles.primDepth;
++                }
++#           endif
++                RenderViewport overlayViewport = viewport;
++                overlayViewport.maxDepth = std::max(viewport.minDepth, viewport.maxDepth - drawCall.triangles.overlayDepth);
++                worker->commandList->setViewports(overlayViewport);
++                worker->commandList->drawIndexedInstanced(drawCall.triangles.faceCount * 3, 1, drawCall.triangles.indexStart, 0, firstInstance);
++                worker->commandList->setViewports(viewport);
++                return;
++            }
++#       endif
              if (drawCall.type == InstanceDrawCall::Type::IndexedTriangles) {
 -                worker->commandList->drawIndexedInstanced(drawCall.triangles.faceCount * 3, 1, drawCall.triangles.indexStart, 0, 0);
 +                worker->commandList->drawIndexedInstanced(drawCall.triangles.faceCount * 3, 1, drawCall.triangles.indexStart, 0, firstInstance);
@@ -11866,7 +11884,7 @@ index 9fae0d4..50678d6 100644
              }
          };
  
-@@ -551,13 +622,14 @@ namespace RT64 {
+@@ -551,13 +640,14 @@ namespace RT64 {
                  }
  
                  // A new pass must be started if decals are required and something wrote to the depth buffer before this call.
@@ -11883,7 +11901,7 @@ index 9fae0d4..50678d6 100644
                      switchToDepthWrite();
                  }
  
-@@ -570,10 +642,58 @@ namespace RT64 {
+@@ -570,10 +660,49 @@ namespace RT64 {
                      worker->commandList->setPipeline(triangles.pipeline);
                      previousPipeline = triangles.pipeline;
                  }
@@ -11905,26 +11923,17 @@ index 9fae0d4..50678d6 100644
 +                firstInstance = i;
 +#           endif
 +
-+#           if RT64_EXACT_PRIM_DEPTH || RT64_COPLANAR_OVERLAYS
-+                // A G_ZS_PRIM draw's depth range has no height (RT64_EXACT_PRIM_DEPTH), a coplanar overlay's ends its
-+                // overlay depth short of the framebuffer's, so it draws that much nearer at the far end and less the
-+                // nearer the camera (RT64_COPLANAR_OVERLAYS), and every other draw's is the framebuffer's whole range.
-+                RenderViewport viewport = framebuffer.viewport;
-+#               if RT64_EXACT_PRIM_DEPTH
-+                if (triangles.primDepth >= 0.0f) {
-+                    viewport.minDepth = triangles.primDepth;
-+                    viewport.maxDepth = triangles.primDepth;
-+                }
-+#               endif
-+#               if RT64_COPLANAR_OVERLAYS
-+                if ((drawCall.type == InstanceDrawCall::Type::IndexedTriangles) && (triangles.overlayDepth > 0.0f)) {
-+                    viewport.maxDepth = std::max(viewport.minDepth, viewport.maxDepth - triangles.overlayDepth);
-+                }
-+#               endif
-+                if ((previousMinDepth != viewport.minDepth) || (previousMaxDepth != viewport.maxDepth)) {
++#           if RT64_EXACT_PRIM_DEPTH
++                // A G_ZS_PRIM draw's depth range has no height, every other draw's is the framebuffer's whole range.
++                if (previousPrimDepth != triangles.primDepth) {
++                    RenderViewport viewport = framebuffer.viewport;
++                    if (triangles.primDepth >= 0.0f) {
++                        viewport.minDepth = triangles.primDepth;
++                        viewport.maxDepth = triangles.primDepth;
++                    }
++
 +                    worker->commandList->setViewports(viewport);
-+                    previousMinDepth = viewport.minDepth;
-+                    previousMaxDepth = viewport.maxDepth;
++                    previousPrimDepth = triangles.primDepth;
 +                }
 +#           endif
 +
@@ -11942,7 +11951,7 @@ index 9fae0d4..50678d6 100644
                  worker->commandList->setGraphicsPushConstants(0, &rasterParams);
  
                  drawCallTriangles(drawCall);
-@@ -618,7 +738,12 @@ namespace RT64 {
+@@ -618,7 +747,12 @@ namespace RT64 {
                  const interop::RSPVertexTestZCB &testZCB = drawCall.vertexTestZ;
                  switchToDepthRead();
  
@@ -11955,7 +11964,7 @@ index 9fae0d4..50678d6 100644
                  const auto &rspVertexTestZ = useMSAA ? shaderLibrary->rspVertexTestZMS : shaderLibrary->rspVertexTestZ;
                  worker->commandList->barriers(RenderBarrierStage::COMPUTE, RenderBufferBarrier(testZIndexBuffer, RenderBufferAccess::WRITE));
                  worker->commandList->setPipeline(rspVertexTestZ.pipeline.get());
-@@ -1335,12 +1460,22 @@ namespace RT64 {
+@@ -1335,12 +1469,22 @@ namespace RT64 {
          }
  
          Framebuffer &framebuffer = framebufferVector[framebufferCount - 1];
@@ -11980,7 +11989,7 @@ index 9fae0d4..50678d6 100644
          framebuffer.descRealFbSet->setBuffer(framebuffer.descRealFbSet->FbParams, framebuffer.paramsBuffer.get(), sizeof(interop::FramebufferParams));
          framebuffer.descRealFbSet->setTexture(framebuffer.descRealFbSet->gBackgroundColor, backgroundColorTexture, RenderTextureLayout::SHADER_READ, backgroundColorTextureView);
          framebuffer.descRealFbSet->setTexture(framebuffer.descRealFbSet->gBackgroundDepth, p.fbStorage->depthTarget->texture.get(), RenderTextureLayout::DEPTH_READ, p.fbStorage->depthTarget->textureView.get());
-@@ -1447,6 +1582,10 @@ namespace RT64 {
+@@ -1447,6 +1591,10 @@ namespace RT64 {
          const interop::float2 halfPixelOffset = { 1.0f / framebuffer.viewport.width, -1.0f / framebuffer.viewport.height };
          const float middleViewport = (wideWidth / 2.0f) - (originalWidth / 2.0f);
          const float extOriginPercentage = p.extAspectPercentage;
@@ -11991,7 +12000,7 @@ index 9fae0d4..50678d6 100644
          uint32_t vertexTestZFaceIndicesStart = 0;
          int32_t vertexTestZCallIndex = -1;
          RenderViewport viewportClip;
-@@ -1608,8 +1747,28 @@ namespace RT64 {
+@@ -1608,8 +1756,28 @@ namespace RT64 {
                          triangles.shaderDesc = call.shaderDesc;
  
                          RasterShader *gpuShader = p.ubershadersOnly ? nullptr : p.rasterShaderCache->getGPUShader(call.shaderDesc);
@@ -12020,7 +12029,7 @@ index 9fae0d4..50678d6 100644
                          }
                          else {
                              const bool copyMode = (call.shaderDesc.otherMode.cycleType() == G_CYC_COPY);
-@@ -1619,7 +1778,7 @@ namespace RT64 {
+@@ -1619,7 +1787,7 @@ namespace RT64 {
                                  (call.shaderDesc.otherMode.cvgDst() == CVG_DST_WRAP) || (call.shaderDesc.otherMode.cvgDst() == CVG_DST_SAVE));
                          }
                          
@@ -12029,7 +12038,7 @@ index 9fae0d4..50678d6 100644
                          triangles.vertexTestZ = (vertexTestZCallIndex >= 0);
                          triangles.postBlendDitherNoise = false;
  
-@@ -1628,6 +1787,23 @@ namespace RT64 {
+@@ -1628,6 +1796,23 @@ namespace RT64 {
                          switch (proj.type) {
                          case Projection::Type::Perspective:
                          case Projection::Type::Orthographic: {
@@ -12053,7 +12062,7 @@ index 9fae0d4..50678d6 100644
                              instanceDrawCall.type = InstanceDrawCall::Type::IndexedTriangles;
                              triangles.indexStart = triangles.vertexTestZ ? vertexTestZFaceIndicesStart : call.meshDesc.faceIndicesStart;
                              invRatioScale = projInvRatioScale;
-@@ -1656,6 +1832,110 @@ namespace RT64 {
+@@ -1656,6 +1841,110 @@ namespace RT64 {
                              triangles.screenScale = { viewportRect.width / framebuffer.viewport.width, viewportRect.height / framebuffer.viewport.height };
                              triangles.screenOffset.x = halfPixelOffset.x + ((viewportRect.x + viewportRect.width / 2.0f) - halfViewportSize.x) / halfViewportSize.x;
                              triangles.screenOffset.y = halfPixelOffset.y + (halfViewportSize.y - (viewportRect.y + viewportRect.height / 2.0f)) / halfViewportSize.y;
@@ -12164,7 +12173,7 @@ index 9fae0d4..50678d6 100644
  
                              if (p.postBlendNoise) {
                                  // Indicate if post blend dither noise should be applied.
-@@ -1683,6 +1963,17 @@ namespace RT64 {
+@@ -1683,6 +1972,17 @@ namespace RT64 {
                              triangles.scissor = viewportScissorIntersection(viewportClip, triangles.scissor);
                          }
                          
@@ -12182,7 +12191,7 @@ index 9fae0d4..50678d6 100644
                          if (triangles.vertexTestZ && usesViewport) {
                              instanceDrawCallVector[vertexTestZCallIndex].vertexTestZ.indexCount += call.callDesc.triangleCount * 3;
                              vertexTestZFaceIndicesStart += call.callDesc.triangleCount * 3;
-@@ -1749,6 +2040,16 @@ namespace RT64 {
+@@ -1749,6 +2049,16 @@ namespace RT64 {
                      rasterScene.instanceIndices.push_back(instanceIndex);
                  }
  
@@ -12199,7 +12208,7 @@ index 9fae0d4..50678d6 100644
                  instanceDrawCallVector.push_back(instanceDrawCall);
                  globalCallIndex++;
              }
-@@ -1760,7 +2061,215 @@ namespace RT64 {
+@@ -1760,7 +2070,215 @@ namespace RT64 {
          checkRasterScene(rasterScene);
      }
  
@@ -12416,7 +12425,7 @@ index 9fae0d4..50678d6 100644
          bool shaderViewRtEnabled = false;
          std::vector<BufferUploader::Upload> shaderUploads = {
              { renderIndicesVector.data(), { 0, renderIndicesVector.size() }, sizeof(interop::RenderIndices), RenderBufferFlag::STORAGE, { }, &renderIndicesBuffer},
-@@ -1816,8 +2325,16 @@ namespace RT64 {
+@@ -1816,8 +2334,16 @@ namespace RT64 {
          }
  #   endif
  
