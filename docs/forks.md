@@ -18,7 +18,8 @@ bce5e11), `RT64_INTERPOLATE_CAMERA_EYE` (rt64 2c4230e),
 eda3964, 8314128, 21ed4b9, which it turns on too), `RT64_INTERPOLATE_RECT_SCROLLS` (rt64 566092b, c7a0ac4, 54e47fb,
 2d2db0c, d798d28, a17b46a, 952d327, 1ac724a, 0571b69, 55cb360, c8742c7, 8868f0d,
 55f42a3, e102336, 602dcd2, 9a1d37a, cf8bba7, ea78fc1, 12aa560, 84d36bd, 1d1a0ee, 3a0fdea,
-53ce431, fbf407f, a75df38, 1a688aa, db68b9d, 28e2fca, 690a188, 7b31af4, which it turns on too),
+53ce431, fbf407f, a75df38, 1a688aa, db68b9d, 28e2fca, 690a188, 7b31af4, fccca93, which it turns on too, as
+Mario Party 2's desktop build does),
 `RT64_EXPAND_SCREEN_VERTICES` (rt64 91a3cca, e81b6e4, 1682468, which it turns on too), `RT64_INTERPOLATE_SCREEN_VERTICES`
 (rt64 9ef2024, a86c053, ff78e32, which it turns on too), `RT64_TILE_COPY_TMEM_FALLBACK` (rt64 5e93849, which it turns on
 too), `RT64_HASH_FILLED_FRAMEBUFFERS` (rt64 5e192d2, bf5c70d, 1ff931b, which Excitebike 64's desktop build turns on),
@@ -1691,4 +1692,15 @@ rt64 347020c           RT64_COPLANAR_OVERLAYS: its code in its own header (rt64_
 rt64 9b3355b           RT64_COPLANAR_OVERLAYS: an overlay's shortened depth range set in drawCallTriangles, which
                        sets back the loop's range after it, so the draw loop's viewport block is upstream's again:
                        Rush 2's port moves that loop body out an indent level, and its patch met 347020c's lines there
+rt64 fccca93           RT64_INTERPOLATE_RECT_SCROLLS: a textured rect farther than its longer side from its own (by
+                       the two frames' order), less than four of its sides each way, pairs with it where it drew the
+                       same picture and the rect of its size and scale nearest it, paired by order with its own picture
+                       too, moved alike (within 3/8 of its side, or a quarter of the move, as a turn in perspective
+                       moves what is nearer the edge farther); the pass leaving a run's strays unpaired counts one
+                       that moved farther than its side alike with the nearest alike rect as alike too, a slower one
+                       judged by the middle move alone as before. Mario Party 2's tree room draws a tree's apples as
+                       sprites 24 by 26 in no order of where they hang, some the only one of their picture, moving 26
+                       to 64 pixels a game frame as the view turns: each was held in the frames between and stepped
+                       once a game frame (0 then 81 to 90 pixels a present at 60, the leaves 33 to 49 each); now 36
+                       to 41 against the leaves' 41 to 45, from the turn's first game frame to the last but two
 ```
