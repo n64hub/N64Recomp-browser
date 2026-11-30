@@ -1725,4 +1725,7 @@ rt64 7dbd5d4           RT64_COPLANAR_OVERLAYS: a call's own triangles laid over 
                        Excitebike 64 draws a brick wall's quad with both diagonals in one call: what ed92d38 left on the
                        walls was these, not the frames between game frames. On Houston's first turn at 3840x2160, frames
                        with over 300 hatch dots went from 8 of 1193 to none of 1136, the most from 936 to 142
+rt64 70432dd           RT64_COPLANAR_OVERLAYS: the layered calls' runs cleared where a frame's first framebuffer pair
+                       starts, and declared after the descriptor texture members, off the lines Jet Force Gemini's, Wave
+                       Race 64's and Rush 2's own rt64 patches change (resetFramebuffers and the members above)
 ```
