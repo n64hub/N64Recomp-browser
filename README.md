@@ -421,7 +421,9 @@ n64hub/RecompFrontend-web           N64Recomp/RecompFrontend recompui on WebGPU,
                                                                   assigned, or with RECOMPINPUT_PADS_IN_ORDER,
                                                                   an option it turns on, each pad its own port,
                                                                   kept while it is plugged in; a pad plugged
-                                                                  in again goes back to its player
+                                                                  in again goes back to its player; the
+                                                                  Graphics tab's Texture LOD, Sharp or the
+                                                                  console's Original mip-map levels
 n64hub/hlslpp-web                   redorav/hlslpp           fixes to the WebAssembly SIMD backend RT64's
                                                                   CPU-side matrices use with -msimd128
 ```
@@ -433,7 +435,8 @@ of the forks is the upstream one, but for the declarations N64Recomp-web adds to
 `RenderSwapChain::isWaitReady()` (always true but on WebGPU) and `waitOnCaller()` (always false but on WebGPU), which
 change nothing there, fixes to bugs a desktop build has too (a crash, a hang, a wrong frame), which docs/forks.md
 says are "on every build", and `RT64_STRETCH_CPU_CHANGES` and `RT64_SUBPIXEL_TEXRECTS`, off on every build until a game
-turns them on. Each commit's message says what it does and why.
+turns them on, and the Graphics tab's Texture LOD (RecompFrontend 08b3685), on every build, whose default, Sharp, is
+what upstream always does. Each commit's message says what it does and why.
 
 `patches/` holds each fork as one patch, everything its `main` adds to the upstream commit it is on, so a recomp can
 take the web support without moving its submodules to the forks (Using it in a recomp).
