@@ -56,7 +56,7 @@ jobs:
           echo "$files"
           code=false
           # game_speed.mjs judges a game's speed from a plan's reads: nothing here builds or runs it.
-          if grep -qvE '\.md$|^tools/(page_driver\.mjs|play_page\.mjs|play_phone\.mjs|record_shaders\.mjs|wasm_offset\.mjs|game_speed\.mjs|[a-z_]+_probe\.js)$' <<< "$files"
+          if grep -qvE '\.md$|^tools/(page_driver\.mjs|play_page\.mjs|play_job\.mjs|compare_runs\.mjs|play_phone\.mjs|record_shaders\.mjs|wasm_offset\.mjs|game_speed\.mjs|[a-z_]+_probe\.js)$' <<< "$files"
           then code=true
           elif [[ "$GITHUB_EVENT_NAME" == push ]]; then
             # The same newest tag as the tag job's, and a tag that can't be found or fetched builds everything.
