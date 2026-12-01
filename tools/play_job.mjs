@@ -24,11 +24,15 @@
 // Where the command records a run (play_page's --record <file>) and gives no --host-reading, the line it appended is
 // given one from the queue's account of the job once it ends: gpuOthers, the jobs that ran on the GPU beside it, and
 // building, true where a job that asked no GPU memory (a build, a check on the CPU) did. play_page.mjs then compares
-// later runs only with runs that had neither. The command's exit code is this one's.
+// later runs only with runs that had neither. The command's exit code is this one's, but for a play that shared the
+// GPU and was flagged as a regression (3): it is judged again with its reading (tools/compare_runs.mjs), which leaves
+// its presents a second and gaps between presents out, and exits 0, or 4 where a fault didn't come through, when
+// nothing else was flagged.
 import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import { pathToFileURL } from 'node:url';
+import { compare, sharedGpu } from './compare_runs.mjs';
 
 const args = process.argv.slice(2);
 const split = args.indexOf('--');
@@ -150,5 +154,13 @@ if (recordFile && job?.run && fs.existsSync(recordFile)) {
     try { lines[i] = JSON.stringify({ ...JSON.parse(lines[i]), hostReading }); } catch { /* not a run */ }
   }
   fs.writeFileSync(recordFile, lines.join('\n') + '\n');
+  // play_page.mjs judged the run before anybody knew what ran beside it: judged again with that, against the same lines.
+  if (code === 3 && sharedGpu({ hostReading }) && lines.length > linesBefore) {
+    const run = JSON.parse(lines.at(-1));
+    const found = compare(run, lines.slice(0, linesBefore).join('\n'));
+    for (const r of found) console.log(`regression: ${r}`);
+    code = found.length ? 3 : (run.faults ?? []).some((f) => !f.recovered) ? 4 : 0;
+    console.log(`play_job: judged again with what shared the GPU, ${found.length ? `still ${found.length} regression${found.length > 1 ? 's' : ''}` : 'no regression'}, exit ${code}`);
+  }
 }
 process.exit(code);
