@@ -1,4 +1,4 @@
-rt64: https://github.com/n64hub/rt64-web b86e90b0a67fa131a81229ec12f1e5e8f9a37cf3
+rt64: https://github.com/n64hub/rt64-web 967b8e609370a76e1c2ace28ba320d001a79c06e
 on upstream 5473732a822a4423b5696e7cb18fecc425a59875 (tools/export_patches.sh)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
@@ -17868,7 +17868,7 @@ index 205dc4c..2aeed21 100644
      dstNorm[vertexOffsetIndex] = worldNorm;
      dstVel[vertexOffsetIndex] = worldPos - prevWorldPos;
 diff --git a/src/shaders/RasterPS.hlsl b/src/shaders/RasterPS.hlsl
-index e7895c3..2de423b 100644
+index e7895c3..1e19557 100644
 --- a/src/shaders/RasterPS.hlsl
 +++ b/src/shaders/RasterPS.hlsl
 @@ -5,6 +5,7 @@
@@ -17986,7 +17986,7 @@ index e7895c3..2de423b 100644
      const float4 vertexColor = renderFlagSmoothShade(rp.flags) ? vertexSmoothColor : float4(vertexFlatColor.rgb, vertexSmoothColor.a);
      const ColorCombiner colorCombiner = { rp.ccL, rp.ccH };
      const bool depthClampNear = renderFlagNoN(rp.flags);
-@@ -89,37 +178,94 @@ LIBRARY_EXPORT bool RasterPS(const RenderParams rp, float4 vertexPosition, float
+@@ -89,37 +178,93 @@ LIBRARY_EXPORT bool RasterPS(const RenderParams rp, float4 vertexPosition, float
      }
  
      if (depthDecal) {
@@ -18006,7 +18006,6 @@ index e7895c3..2de423b 100644
          }
  
 +        const float pixelDepth = select(depthClampNear, max(vertexPosition.z, 0.0f), vertexPosition.z);
-+        const bool decalFront = (instanceRDPParams[instanceIndex].decalFront != 0);
 +#if RDP_DECAL_TOLERANCE
 +        if (!zSourcePrim) {
 +            dz = rdpDecalTolerance(dz, pixelDepth);
@@ -18016,7 +18015,7 @@ index e7895c3..2de423b 100644
 +        // The depth tests do the check (decalDepthBound()).
 +        // gEXSetDecalFront: the surface may be nearer than the pixel by the depth's precision alone (the bands' tolerance).
 +        const bool highBound = (gConstants.padding0 != 0);
-+        decalDepth = decalDepthBound(pixelDepth, (decalFront && !highBound) ? 0.0f : dz, highBound);
++        decalDepth = decalDepthBound(pixelDepth, ((instanceRDPParams[instanceIndex].decalFront != 0) && !highBound) ? 0.0f : dz, highBound);
 +#else
 +        // Sample the depth buffer for this pixel to compare for the decal check.
 +        int2 pixelPos = floor(vertexPosition.xy);
@@ -18027,7 +18026,7 @@ index e7895c3..2de423b 100644
          const float DepthTolerance = max(CoplanarDepthTolerance(surfaceDepth), dz);
 -        const float pixelDepth = select(depthClampNear, max(vertexPosition.z, 0.0f), vertexPosition.z);
 -        if (abs(pixelDepth - surfaceDepth) > DepthTolerance) {
-+        const float BehindTolerance = decalFront ? CoplanarDepthTolerance(surfaceDepth) : DepthTolerance;
++        const float BehindTolerance = (instanceRDPParams[instanceIndex].decalFront != 0) ? CoplanarDepthTolerance(surfaceDepth) : DepthTolerance;
 +        if ((surfaceDepth - pixelDepth > DepthTolerance) || (pixelDepth - surfaceDepth > BehindTolerance)) {
              return false;
          }
@@ -18092,7 +18091,7 @@ index e7895c3..2de423b 100644
      int tileIndex0 = 0;
      int tileIndex1 = 1;
      float lodFraction;
-@@ -128,12 +274,46 @@ LIBRARY_EXPORT bool RasterPS(const RenderParams rp, float4 vertexPosition, float
+@@ -128,12 +273,46 @@ LIBRARY_EXPORT bool RasterPS(const RenderParams rp, float4 vertexPosition, float
          lodScale = FbParams.resolutionScale.y;
      }
      
@@ -18141,7 +18140,7 @@ index e7895c3..2de423b 100644
          RDPTile rdpTile = RDPTiles[globalTileIndex];
          if (!renderFlagDynamicTiles(rp.flags)) {
              rdpTile.cms = renderCMS0(rp.flags);
-@@ -141,14 +321,15 @@ LIBRARY_EXPORT bool RasterPS(const RenderParams rp, float4 vertexPosition, float
+@@ -141,14 +320,15 @@ LIBRARY_EXPORT bool RasterPS(const RenderParams rp, float4 vertexPosition, float
              rdpTile.nativeSampler = renderFlagNativeSampler0(rp.flags);
          }
          
@@ -18160,7 +18159,7 @@ index e7895c3..2de423b 100644
          RDPTile rdpTile = RDPTiles[globalTileIndex];
          if (!renderFlagDynamicTiles(rp.flags)) {
              rdpTile.cms = oneCycleHardwareBug ? renderCMS0(rp.flags) : renderCMS1(rp.flags);
-@@ -156,12 +337,13 @@ LIBRARY_EXPORT bool RasterPS(const RenderParams rp, float4 vertexPosition, float
+@@ -156,12 +336,13 @@ LIBRARY_EXPORT bool RasterPS(const RenderParams rp, float4 vertexPosition, float
              rdpTile.nativeSampler = oneCycleHardwareBug ? renderFlagNativeSampler0(rp.flags) : renderFlagNativeSampler1(rp.flags);
          }
          
@@ -18177,7 +18176,7 @@ index e7895c3..2de423b 100644
      // Color combiner.
      float4 shadeColor = vertexColor;
      float4 combinerColor;
-@@ -254,8 +436,16 @@ LIBRARY_EXPORT bool RasterPS(const RenderParams rp, float4 vertexPosition, float
+@@ -254,8 +435,16 @@ LIBRARY_EXPORT bool RasterPS(const RenderParams rp, float4 vertexPosition, float
          resultColor.a = resultCvg;
      }
      
@@ -18195,7 +18194,7 @@ index e7895c3..2de423b 100644
      if (highlightColorUint > 0) {
          float4 highlightColor = RGBA32ToFloat4(highlightColorUint);
          resultColor = lerp(resultColor, highlightColor, highlightColor.a);
-@@ -272,7 +462,7 @@ LIBRARY_EXPORT bool RasterPS(const RenderParams rp, float4 vertexPosition, float
+@@ -272,7 +461,7 @@ LIBRARY_EXPORT bool RasterPS(const RenderParams rp, float4 vertexPosition, float
  
  #if defined(DYNAMIC_RENDER_PARAMS)
  RenderParams getRenderParams() {
@@ -18204,7 +18203,7 @@ index e7895c3..2de423b 100644
      return DynamicRenderParams[instanceIndex];
  }
  #elif defined(SPEC_CONSTANT_RENDER_PARAMS)
-@@ -287,13 +477,26 @@ void PSMain(
+@@ -287,13 +476,26 @@ void PSMain(
  #if defined(DYNAMIC_RENDER_PARAMS) || defined(VERTEX_FLAT_COLOR)
      , nointerpolation in float4 vertexFlatColor : COLOR1
  #endif
@@ -18231,7 +18230,7 @@ index e7895c3..2de423b 100644
  #if !defined(DYNAMIC_RENDER_PARAMS)
  #if !defined(VERTEX_FLAT_COLOR)
      float4 vertexFlatColor = 0.0f;
-@@ -308,6 +511,11 @@ void PSMain(
+@@ -308,6 +510,11 @@ void PSMain(
      }
  
      pixelColor = resultColor;
@@ -19021,24 +19020,23 @@ index 0a5c332..84fb312 100644
  #endif
 \ No newline at end of file
 diff --git a/src/shared/rt64_rdp_params.h b/src/shared/rt64_rdp_params.h
-index 56e0301..7d2b97a 100644
+index 56e0301..488327a 100644
 --- a/src/shared/rt64_rdp_params.h
 +++ b/src/shared/rt64_rdp_params.h
-@@ -16,10 +16,21 @@ namespace interop {
+@@ -16,10 +16,20 @@ namespace interop {
          float4 envColor;
          float4 fogColor;
          float4 blendColor;
 +        // Every float3 starts on 16 bytes and the struct is a multiple of 16 long, so the D3D packing dxc gives a
 +        // StructuredBuffer (-fvk-use-dx-layout) is also the layout WGSL gives a storage buffer (vec3 aligns to 16).
          float3 keyCenter;
-+        float keyCenterPad;
-         float3 keyScale;
-+        float keyScalePad;
-         int convertK[6];
-+        // The web's own (RDP::extended.web): gEXSetDecalFront for the pixel shader, 1 or 0, and the gEXPushDepth group
-+        // the draw is in for the framebuffer renderer, 0 for none.
++        // The web's own (RDP::extended.web), in the float3s' padding: gEXSetDecalFront for the pixel shader, 1 or 0, and
++        // the gEXPushDepth group the draw is in for the framebuffer renderer, 0 for none.
 +        int decalFront;
+         float3 keyScale;
 +        int depthGroup;
+         int convertK[6];
++        int convertKPad[2];
      };
 +#ifdef HLSL_CPU
 +    static_assert(sizeof(RDPParams) == 144, "RDPParams must keep the layout WGSL gives it.");
