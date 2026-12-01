@@ -18,7 +18,7 @@ bce5e11), `RT64_INTERPOLATE_CAMERA_EYE` (rt64 2c4230e),
 eda3964, 8314128, 21ed4b9, which it turns on too), `RT64_INTERPOLATE_RECT_SCROLLS` (rt64 566092b, c7a0ac4, 54e47fb,
 2d2db0c, d798d28, a17b46a, 952d327, 1ac724a, 0571b69, 55cb360, c8742c7, 8868f0d,
 55f42a3, e102336, 602dcd2, 9a1d37a, cf8bba7, ea78fc1, 12aa560, 84d36bd, 1d1a0ee, 3a0fdea,
-53ce431, fbf407f, a75df38, 1a688aa, db68b9d, 28e2fca, 690a188, 7b31af4, fccca93, 547f3ed, bf04670, which it turns on
+53ce431, fbf407f, a75df38, 1a688aa, db68b9d, 28e2fca, 690a188, 7b31af4, fccca93, 547f3ed, bf04670, 97c5521, which it turns on
 too, as Mario Party 2's desktop build does),
 `RT64_EXPAND_SCREEN_VERTICES` (rt64 91a3cca, e81b6e4, 1682468, which it turns on too), `RT64_INTERPOLATE_SCREEN_VERTICES`
 (rt64 9ef2024, a86c053, ff78e32, which it turns on too), `RT64_TILE_COPY_TMEM_FALLBACK` (rt64 5e93849, which it turns on
@@ -1780,4 +1780,10 @@ rt64 f959b2e           RT64_SKIP_CAMERA_CUTS: with RT64_PAIR_SCENES_BY_ID, a cam
                        dump of its first track had no cut verdicts, a shot change in the race drawn partway from one
                        shot to the other in the frames between (frame_check's PARTWAY) and 4 frames unlike both
                        neighbours; with this, 3 verdicts, each a real shot change, none partway, 1 frame unlike both
+rt64 97c5521           RT64_INTERPOLATE_RECT_SCROLLS: a texrect at the scissor's edge (or the color image's left, under
+                       a scissor reaching past it) takes tile entries of its own, and so does the call after it: one the
+                       game cuts there as its picture moves on asks for a slide of its own, and sharing an entry
+                       (1713fee) it got none. Mario Party 3's Vine With Me cuts the leftmost piece of its canopy at the
+                       screen's left, and in 60 Hz dumps it was drawn out of step with the rest in 248 of 290 frames
+                       between the game's own while the canopy moved; with this, 12, and pace finds no place off
 ```
