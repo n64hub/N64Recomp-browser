@@ -25,7 +25,7 @@ too, as Mario Party 2's desktop build does),
 too), `RT64_HASH_FILLED_FRAMEBUFFERS` (rt64 5e192d2, bf5c70d, 1ff931b, which Excitebike 64's desktop build turns on),
 `RT64_REJ_WITHOUT_NEAR_CLIP` (rt64 19014a4, which it turns on too),
 `RT64_MOVE_UNPAIRED_WITH_CAMERA` (rt64 7cec4af, e6c18c3, which it turns on too), `RT64_RECT_OWN_PIXEL_GRID` (rt64
-f754c0d, 401c02e, a9ac524, 2360a36, which it turns on too), `RT64_FIX_LR_SPANNING_RECTS` (rt64 4843534),
+f754c0d, 401c02e, a9ac524, which it turns on too), `RT64_FIX_LR_SPANNING_RECTS` (rt64 4843534),
 `RT64_UPSCALED_RECT_LAST_TEXEL` (rt64 e504e65, 1d833b1, which it turns on too), `RT64_COPLANAR_OVERLAYS` (rt64
 ed92d38, 1bb9cc0, 347020c, 9b3355b, which it turns on too), `RT64_PAIR_SCENES_BY_ID` (rt64 9ea5d17, which it turns
 on too),
@@ -1773,11 +1773,4 @@ rt64 967b8e6           b8d463b's lines moved off those the games' forks change, 
                        RDP::extended.web, the decal front and the draw's depth group in RDPParams' float3 padding (not
                        convertKPad, after which Pokemon Snap adds its own), RasterPS reading the decal front where it
                        uses it, and the depth copies added as a scene is submitted rather than in the call loop
-rt64 2360a36           RT64_RECT_OWN_PIXEL_GRID: a rect's or scissor's side placed from a side of the window
-                       (gEXSetRectAlign, gEXSetScissor) stays where its origin puts it, on the nearest pixel, not
-                       snapped onto the centered 4:3 picture's grid of native pixels, down on the left half and up on
-                       the right: a rect steps its texels from its own edges, so it needs no grid. Paper Mario's HUD
-                       bar, its left box placed from the left and its right box from the right, met with a pixel to
-                       spare at 1280x720, and the snaps pulled them 4 pixels apart: the scene showed through a native
-                       pixel's gap behind FP's last digit. The window's own edges stay covered
 ```
