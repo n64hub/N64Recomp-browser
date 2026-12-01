@@ -1,4 +1,4 @@
-RecompFrontend: https://github.com/n64hub/RecompFrontend-web 08b3685ad5533806cb2aea421fdbe4d3b01564a4
+RecompFrontend: https://github.com/n64hub/RecompFrontend-web b98912c12fc35f934fdeeb2dfad206413e4787a2
 on upstream b2c5c18d73054416c844486611fd2c2b9d8a4927 (tools/export_patches.sh)
 
 diff --git a/recompinput/CMakeLists.txt b/recompinput/CMakeLists.txt
@@ -1184,14 +1184,17 @@ index e99229a..d732a2b 100644
  #include "RmlUi/Core/StreamMemory.h"
  #include "RmlUi/../../Source/Core/DocumentHeader.h"
 diff --git a/recompui/src/renderer/rt64_render_context.cpp b/recompui/src/renderer/rt64_render_context.cpp
-index a7954c7..4d3ba4e 100644
+index a7954c7..60a632d 100644
 --- a/recompui/src/renderer/rt64_render_context.cpp
 +++ b/recompui/src/renderer/rt64_render_context.cpp
-@@ -1,3 +1,4 @@
-+#include <atomic>
- #include <memory>
+@@ -2,6 +2,7 @@
  #include <cstring>
  #include <variant>
+ #include <algorithm>
++#include <atomic>
+ 
+ #include "hle/rt64_application.h"
+ #include "rt64_render_hooks.h"
 @@ -20,6 +21,11 @@ using namespace recompui;
  static RT64::UserConfiguration::Antialiasing device_max_msaa = RT64::UserConfiguration::Antialiasing::None;
  static bool sample_positions_supported = false;
