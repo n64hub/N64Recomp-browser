@@ -1,4 +1,4 @@
-plume: https://github.com/n64hub/plume-web 0f9947853554f675fc5c58db1c450c339300a094
+plume: https://github.com/n64hub/plume-web 0fa4d48421f4164568bcd8a8e3301be85957e798
 on upstream d890ac899e505fb30040e037a4037cdeca68f033 (tools/export_patches.sh)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
@@ -3937,10 +3937,10 @@ index 0000000..23df721
 +#endif
 diff --git a/plume_webgpu.cpp b/plume_webgpu.cpp
 new file mode 100644
-index 0000000..388236a
+index 0000000..44f3910
 --- /dev/null
 +++ b/plume_webgpu.cpp
-@@ -0,0 +1,3913 @@
+@@ -0,0 +1,3915 @@
 +//
 +// plume
 +//
@@ -4622,7 +4622,9 @@ index 0000000..388236a
 +        textureDesc.mipLevelCount = std::max(desc.mipLevels, 1U);
 +        textureDesc.sampleCount = std::max(desc.multisampling.sampleCount, 1U);
 +        textureDesc.usage = WGPUTextureUsage_TextureBinding;
-+        if (!multisampled) {
++        // A multisampled texture is copied only whole and to one of its own sample count: RT64 copies a depth target so
++        // (RenderTarget::saveDepth), so a multisampled depth target may be copied too.
++        if (!multisampled || (desc.flags & RenderTextureFlag::DEPTH_TARGET)) {
 +            textureDesc.usage |= WGPUTextureUsage_CopySrc | WGPUTextureUsage_CopyDst;
 +        }
 +

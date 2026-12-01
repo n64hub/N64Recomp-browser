@@ -1760,4 +1760,12 @@ rt64 bf04670           RT64_INTERPOLATE_RECT_SCROLLS: 7b31af4's pass counts a re
                        the left one, its bottom edge held on the scissor's, vetoed the right one's move, which stayed
                        while the strip above it slid: the dark line under the crack again, in 1 of 909 captures at
                        120 Hz, none of 521 with this
+plume 0fa4d48          WebGPU: a multisampled depth target is made with COPY_SRC and COPY_DST too, so it can be copied
+                       whole (RT64's gEXPushDepth, rt64 b8d463b)
+rt64 b8d463b           gEXPushDepth and gEXPopDepth, extended GBI: what is drawn between them tests and writes depth
+                       among itself, and the depth buffer after is what it was before (a copy of the whole target, at
+                       its own sample count, aside and back). gEXSetDecalFront: a decal behind the surface under it
+                       passes only within the depth's precision, not its slope too. Mario Party 2 draws a faded model
+                       as a depth pass and then its colour where that depth is the nearest, one blend a pixel, and
+                       Crane Game's light wash over the pipe off the inside of its far wall: the white lines over both
 ```
