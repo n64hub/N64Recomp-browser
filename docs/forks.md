@@ -8,7 +8,7 @@ moves `forks.txt` onto it.
 
 ## Options off on a desktop build
 
-Thirty-four options are off on a desktop build, on with Emscripten, and settable natively, each by the commit that adds it:
+Thirty-five options are off on a desktop build, on with Emscripten, and settable natively, each by the commit that adds it:
 `RT64_FLIPPED_RECT_HIGH_RES` (rt64 fe91344), `RT64_UNEVEN_FRAME_RATES` (rt64 179adb8), `RT64_GAME_FRAME_WORKLOADS` (rt64
 bce5e11), `RT64_INTERPOLATE_CAMERA_EYE` (rt64 2c4230e),
 `RT64_SCISSOR_INSIDE_FRAMEBUFFER` (rt64 cad03e4), `RT64_SKIP_COLLAPSED_MATCHES` (rt64 f6a01be),
@@ -27,7 +27,8 @@ too), `RT64_HASH_FILLED_FRAMEBUFFERS` (rt64 5e192d2, bf5c70d, 1ff931b, which Exc
 `RT64_MOVE_UNPAIRED_WITH_CAMERA` (rt64 7cec4af, e6c18c3, which it turns on too), `RT64_RECT_OWN_PIXEL_GRID` (rt64
 f754c0d, 401c02e, a9ac524, which it turns on too), `RT64_FIX_LR_SPANNING_RECTS` (rt64 4843534),
 `RT64_UPSCALED_RECT_LAST_TEXEL` (rt64 e504e65, 1d833b1, which it turns on too), `RT64_COPLANAR_OVERLAYS` (rt64
-ed92d38, 1bb9cc0, 347020c, 9b3355b, which it turns on too),
+ed92d38, 1bb9cc0, 347020c, 9b3355b, which it turns on too), `RT64_PAIR_SCENES_BY_ID` (rt64 9ea5d17, which it turns
+on too),
 `RT64_DRAW_PAST_SIDES` (rt64 a015de0, 3c9ac88, which Mario Party 2's desktop build turns on),
 `ULTRAMODERN_LIBULTRA_THREAD_STOP` (N64ModernRuntime 0df8334),
 `ULTRAMODERN_HOLD_BLOCKED_MESSAGES` (N64ModernRuntime 66539ab), `ULTRAMODERN_LOADS_WAIT_FOR_DISPLAY_LISTS`
@@ -1734,4 +1735,12 @@ rt64 0f25555           RT64_COPLANAR_OVERLAYS: kept per workload, the overlays w
                        out at every present with hash maps, they were 37.5% of a page's render thread in Chrome: in
                        Excitebike 64's races, uncapped on a 360 Hz display, 54-64 presents a second (233-246 before
                        the overlays), 252 with this. Its desktop build, which turns them on, fell from 60 to 55 at 60 Hz
+rt64 9ea5d17           RT64_PAIR_SCENES_BY_ID: a scene of the game frame before pairs with one of this frame only where
+                       their first projections' matrix groups have the same ID, a group with no ID of its own (auto or
+                       ignored) only with another such; a game that gives its projections no IDs pairs as before.
+                       Excitebike 64 loads each rider's camera times its bike's matrix as a projection of its own, a
+                       scene each, and paired a rider with another's scene or the world's: in 120 Hz dumps of Goldmine
+                       Rush the riders in the distance were drawn between game frames at another's place, merged with
+                       one, or not at all, and the place marker over the rider ahead slid off it by more than 5 pixels
+                       in 14% of them (1% with this and each rider's projection in a group of its own)
 ```
