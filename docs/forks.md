@@ -1728,4 +1728,10 @@ rt64 7dbd5d4           RT64_COPLANAR_OVERLAYS: a call's own triangles laid over 
 rt64 70432dd           RT64_COPLANAR_OVERLAYS: the layered calls' runs cleared where a frame's first framebuffer pair
                        starts, and declared after the descriptor texture members, off the lines Jet Force Gemini's, Wave
                        Race 64's and Rush 2's own rt64 patches change (resetFramebuffers and the members above)
+rt64 0f25555           RT64_COPLANAR_OVERLAYS: kept per workload, the overlays worked out at a workload's first present
+                       and given again at the presents after it while each call, its scales and drawsNothing match (a
+                       workload still being recorded is always worked out), and the corners in flat multimaps. Worked
+                       out at every present with hash maps, they were 37.5% of a page's render thread in Chrome: in
+                       Excitebike 64's races, uncapped on a 360 Hz display, 54-64 presents a second (233-246 before
+                       the overlays), 252 with this. Its desktop build, which turns them on, fell from 60 to 55 at 60 Hz
 ```
