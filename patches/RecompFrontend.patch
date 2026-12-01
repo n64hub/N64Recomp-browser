@@ -1,4 +1,4 @@
-RecompFrontend: https://github.com/n64hub/RecompFrontend-web ed4a1565a46bbd03495587d85286e8d81facc91f
+RecompFrontend: https://github.com/n64hub/RecompFrontend-web e03cd7c8a9c5f85d566ed258cc880f984b13992d
 on upstream b2c5c18d73054416c844486611fd2c2b9d8a4927 (tools/export_patches.sh)
 
 diff --git a/recompinput/CMakeLists.txt b/recompinput/CMakeLists.txt
@@ -834,17 +834,17 @@ index 4dce8e0..dd78891 100644
  
  target_compile_options(recompui PRIVATE
 diff --git a/recompui/include/recompui/config.h b/recompui/include/recompui/config.h
-index 38b84f5..c7f6939 100644
+index 38b84f5..dad3565 100644
 --- a/recompui/include/recompui/config.h
 +++ b/recompui/include/recompui/config.h
-@@ -61,6 +61,7 @@ namespace recompui {
-                 inline const std::string hpfb_option = "hpfb_option";
-                 inline const std::string rr_manual_value = "rr_manual_value";
-                 inline const std::string ds_option = "ds_option";
+@@ -55,6 +55,7 @@ namespace recompui {
+                 inline const std::string wm_option = "wm_option";
+                 inline const std::string hr_option = "hr_option";
+                 inline const std::string api_option = "api_option";
 +                inline const std::string tl_option = "tl_option";
-             }
-     
-             void update_msaa_supported(bool supported);
+                 inline const std::string ar_option = "ar_option";
+                 inline const std::string msaa_option = "msaa_option";
+                 inline const std::string rr_option = "rr_option";
 diff --git a/recompui/include/recompui/renderer.h b/recompui/include/recompui/renderer.h
 index 33f79ab..8f80235 100644
 --- a/recompui/include/recompui/renderer.h

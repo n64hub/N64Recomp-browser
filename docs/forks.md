@@ -1751,4 +1751,6 @@ RecompFrontend b98912c Texture LOD's <atomic> included after <algorithm>, below 
                        add at the file's top, where the web patch's merge stopped
 RecompFrontend ed4a156 Texture LOD's <atomic> included after the file's project headers: after <algorithm> it was in
                        the context of Rush 2049's and Super Mario 64's builtin texture packs, which then didn't apply
+RecompFrontend e03cd7c Texture LOD's option id beside api_option: after ds_option, the last of upstream's, it met the
+                       ids WWF No Mercy's own fork adds there, and the web patch stopped applying to it
 ```
