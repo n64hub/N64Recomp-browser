@@ -1768,4 +1768,8 @@ rt64 b8d463b           gEXPushDepth and gEXPopDepth, extended GBI: what is drawn
                        passes only within the depth's precision, not its slope too. Mario Party 2 draws a faded model
                        as a depth pass and then its colour where that depth is the nearest, one blend a pixel, and
                        Crane Game's light wash over the pipe off the inside of its far wall: the white lines over both
+rt64 b86e90b           b8d463b's lines moved off those the games' forks change, so their CI merges it: the three commands
+                       numbered from G_EX_WEB_FIRST (0x100) and dispatched apart from Map, their state in
+                       RDP::extended.web, the draw's depth group in RDPParams, and the depth copies added as a scene
+                       is submitted rather than in the call loop
 ```
