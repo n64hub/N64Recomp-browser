@@ -1773,4 +1773,11 @@ rt64 967b8e6           b8d463b's lines moved off those the games' forks change, 
                        RDP::extended.web, the decal front and the draw's depth group in RDPParams' float3 padding (not
                        convertKPad, after which Pokemon Snap adds its own), RasterPS reading the decal front where it
                        uses it, and the depth copies added as a scene is submitted rather than in the call loop
+rt64 f959b2e           RT64_SKIP_CAMERA_CUTS: with RT64_PAIR_SCENES_BY_ID, a camera in a matrix group with an ID of its
+                       own is judged for a cut too: there it pairs only with its own camera of the game frame before,
+                       never another object's, which is what kept such cameras out. Excitebike 64 draws each rider
+                       under a projection in a group of its own, and judges its cuts through them: unjudged, a 120 Hz
+                       dump of its first track had no cut verdicts, a shot change in the race drawn partway from one
+                       shot to the other in the frames between (frame_check's PARTWAY) and 4 frames unlike both
+                       neighbours; with this, 3 verdicts, each a real shot change, none partway, 1 frame unlike both
 ```

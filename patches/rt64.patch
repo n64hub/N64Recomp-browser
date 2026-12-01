@@ -1,8 +1,8 @@
-rt64: https://github.com/n64hub/rt64-web 967b8e609370a76e1c2ace28ba320d001a79c06e
+rt64: https://github.com/n64hub/rt64-web f959b2edf70cc6e3901abe6d8f550867a91798dd
 on upstream 5473732a822a4423b5696e7cb18fecc425a59875 (tools/export_patches.sh)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 79dfc38..6392ef0 100644
+index 79dfc38..1d6c119 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -11,7 +11,42 @@ endif()
@@ -30,7 +30,7 @@ index 79dfc38..6392ef0 100644
 +option(RT64_HASH_FILLED_FRAMEBUFFERS "Without Render to RAM, take a framebuffer a display list filled across its whole width and height to hold what RDRAM holds when the list ends, so the screen's check of RAM puts over the picture only what the CPU writes after the fill, not what it wrote before that the fill covered on the console (a game's scratch in its spare framebuffer) (always on with Emscripten)" OFF)
 +option(RT64_EXACT_PRIM_DEPTH "Draw a G_ZS_PRIM triangle through a perspective or orthographic projection at exactly its prim depth, by a viewport depth range of no height, not at the vertex shader's z = primDepth * w, which the perspective divide leaves an ulp off on some vertices, so that under a strict depth test only the first of its triangles to cover a pixel draws there, as on the console (always on with Emscripten)" OFF)
 +option(RT64_COPLANAR_OVERLAYS "Draw an opaque call that lays triangles over an earlier opaque call's that wrote depth, from the same corners (a second layer over a surface, triangulated another way), nearer by a render pixel of its depth slope, so the first layer does not show through it in a fine hatch that crawls as the camera moves where their depths differ only by rounding, which the console's own resolution hides (always on with Emscripten)" OFF)
-+option(RT64_SKIP_CAMERA_CUTS "Pair nothing across a camera the game gives no matrix group of its own that cut to another shot between two game frames (it turned more than 45 degrees, or its eye jumped more than 8 near plane distances and 4 times its last step, an eye the game leaves at the origin read from what the world matrices moved by), nor anything its scene draws, so the frames between draw the new shot as it is, not the world halfway between two places (always on with Emscripten)" OFF)
++option(RT64_SKIP_CAMERA_CUTS "Pair nothing across a camera the game gives no matrix group of its own (with RT64_PAIR_SCENES_BY_ID, one in a group of its own too) that cut to another shot between two game frames (it turned more than 45 degrees, or its eye jumped more than 8 near plane distances and 4 times its last step, an eye the game leaves at the origin read from what the world matrices moved by), nor anything its scene draws, so the frames between draw the new shot as it is, not the world halfway between two places (always on with Emscripten)" OFF)
 +option(RT64_PAIR_SCENES_BY_ID "Pair a scene of the game frame before with one of this frame only when the matrix groups of their first projections have the same ID, a group with no ID of its own (G_EX_ID_AUTO, G_EX_ID_IGNORE) only with another such, so that a game that loads a projection of its own for each object it draws (each racer of a race) and gives each its own group pairs each with its own, not with whichever other camera differs least from it, which in the frames between drew the object at another's place or not at all (always on with Emscripten)" OFF)
 +option(RT64_MOVE_UNPAIRED_WITH_CAMERA "Draw a transform the game frame before has no pair for as holding still in the world in the frames between, moved back from its matrix by the step that most of its scene's paired transforms agree on, so that in a game that puts its camera in each object's matrix an object it draws with another call as it nears, or that comes into view, moves with its neighbours instead of standing at its own place in the frames between, with the gaps between them open; nothing is moved where that step is more than 4 times the frame before's, a cut too small for RT64_SKIP_CAMERA_CUTS (always on with Emscripten)" OFF)
 +option(RT64_DRAW_LINES "Draw the line microcode's lines (G_LINE3D, L3DEX2's and F3DEX2's opcode for it), which RT64 leaves out, as quads 1.5 pixels wide and half a pixel more for each step of their width between their ends' places on the screen, as the RSP draws them: Mario Party 3's fishing line in Hand Line and Sinker and the rings round M.P.I.Q.'s mushroom stalks. Off unless a game turns it on, on the desktop and with Emscripten alike" OFF)
@@ -3926,7 +3926,7 @@ index 5c3c4d2..cba893c 100644
  
          uint32_t rdramUsed;
 diff --git a/src/hle/rt64_game_frame.cpp b/src/hle/rt64_game_frame.cpp
-index 87392d0..4abd294 100644
+index 87392d0..30db4a5 100644
 --- a/src/hle/rt64_game_frame.cpp
 +++ b/src/hle/rt64_game_frame.cpp
 @@ -2,6 +2,9 @@
@@ -4017,13 +4017,18 @@ index 87392d0..4abd294 100644
          bool valid = false;
  
          float computeDifference() const {
-@@ -212,45 +272,2197 @@ namespace RT64 {
-                 totalDiff += screenSpaceDifference * ScreenSpaceDiffScale;
+@@ -207,50 +267,2202 @@ namespace RT64 {
+                 totalDiff += orientationDifference * OrientationDiffScale;
              }
  
--            return totalDiff;
--        }
--    };
+-            const float ScreenSpaceDiffScale = 1.0f;
+-            if (screenSpaceDifference < FLT_MAX) {
+-                totalDiff += screenSpaceDifference * ScreenSpaceDiffScale;
++            const float ScreenSpaceDiffScale = 1.0f;
++            if (screenSpaceDifference < FLT_MAX) {
++                totalDiff += screenSpaceDifference * ScreenSpaceDiffScale;
++            }
++
 +            const float ScaleDiffScale = 1.0f;
 +            if (scaleDifference < FLT_MAX) {
 +                totalDiff += scaleDifference * ScaleDiffScale;
@@ -6162,9 +6167,7 @@ index 87392d0..4abd294 100644
 +                    if (!vertical && !(slide.slid && (slide.dt != 0.0f) && adjoins(curRects[r], curRects[q], false))) {
 +                        continue;
 +                    }
- 
--    TransformMatchResult computeTransformMatch(const hlslpp::float4x4 &curTransform, const hlslpp::float4x4 &curViewProj, const hlslpp::float4x4 &prevTransform, const hlslpp::float4x4 &prevViewProj, const RigidBody *prevRigidBody) {
--        TransformMatchResult matchResult;
++
 +                    for (uint32_t t = 0; t < curCall.tileCount; t++) {
 +                        const uint32_t tileIndex = curCall.tileIndex + t;
 +                        const interop::RDPTile &tile = curData.rdpTiles[tileIndex];
@@ -6172,60 +6175,50 @@ index 87392d0..4abd294 100644
 +                        const float moveT = vertical ? 0.0f : insidePeriod(slide.dt * tile.shiftt, tile.maskt, tile.cmt);
 +                        askSlide(tileIndex, moveS, moveT, 1.0f, 1.0f, false);
 +                    }
- 
--        // Do not accept a match between these transforms if the determinant is different, which indicates they're mirrored from each other.
--        const float m0det = hlslpp::determinant(extract3x3(prevTransform));
--        const float m1det = hlslpp::determinant(extract3x3(curTransform));
--        if ((m0det * m1det) < 0.0f) {
--            return matchResult;
++
 +                    curSlides[r] = { vertical ? slide.ds : 0.0f, vertical ? 0.0f : slide.dt, true };
 +                    passedOn = true;
 +                    tileInterpolationUsed = true;
 +                    break;
 +                }
 +            }
-         }
- 
--        // Compute the difference between the translation components of the 4x4 matrices.
--        const hlslpp::float3 curPos = curTransform[3].xyz;
--        hlslpp::float3 prevPos = prevTransform[3].xyz;
--        if (prevRigidBody != nullptr) {
--            prevPos += prevRigidBody->linearVelocity;
--        }
++        }
++
 +        for (size_t r = 0; r < curRects.size(); r++) {
 +            const DrawCall &curCall = *curRects[r].call;
 +            if (curFound[r] >= prevRects.size()) {
 +                continue;
-+            }
+             }
  
--        matchResult.positionDifference = hlslpp::length(curPos - prevPos);
+-            return totalDiff;
 +            for (uint32_t t = 0; t < curCall.tileCount; t++) {
 +                if ((curCall.tileIndex + t) < tileUsers.size()) {
 +                    tileUsers[curCall.tileIndex + t]++;
 +                }
 +            }
-+        }
+         }
+-    };
+-
+-    TransformMatchResult computeTransformMatch(const hlslpp::float4x4 &curTransform, const hlslpp::float4x4 &curViewProj, const hlslpp::float4x4 &prevTransform, const hlslpp::float4x4 &prevViewProj, const RigidBody *prevRigidBody) {
+-        TransformMatchResult matchResult;
  
--        // Compute the dot product difference between the normalized XYZ vectors of the 3x3 matrices.
--        matchResult.orientationDifference =
--            (1.0f - hlslpp::dot(hlslpp::normalize(curTransform[0].xyz), hlslpp::normalize(prevTransform[0].xyz))) +
--            (1.0f - hlslpp::dot(hlslpp::normalize(curTransform[1].xyz), hlslpp::normalize(prevTransform[1].xyz))) +
--            (1.0f - hlslpp::dot(hlslpp::normalize(curTransform[2].xyz), hlslpp::normalize(prevTransform[2].xyz)));
+-        // Do not accept a match between these transforms if the determinant is different, which indicates they're mirrored from each other.
+-        const float m0det = hlslpp::determinant(extract3x3(prevTransform));
+-        const float m1det = hlslpp::determinant(extract3x3(curTransform));
+-        if ((m0det * m1det) < 0.0f) {
+-            return matchResult;
+-        }
 +        // A tile's corners are in quarter texels, and the shader subtracts them from the texcoords it scaled.
 +        for (uint32_t tileIndex : tilesAsked) {
 +            if (tileDiffers[tileIndex] || (tileAsks[tileIndex] < tileUsers[tileIndex])) {
 +                continue;
 +            }
  
--        // Compute the difference between the screen-space position of both transforms on their respective projections.
--        hlslpp::float4 prevScreenPos = hlslpp::mul(prevTransform[3], prevViewProj);
--        hlslpp::float4 curScreenPos = hlslpp::mul(curTransform[3], curViewProj);
--        prevScreenPos = (fabs(prevScreenPos.w) < 1e-6f) ? prevScreenPos : prevScreenPos / prevScreenPos.w;
--        curScreenPos = (fabs(curScreenPos.w) < 1e-6f) ? curScreenPos : curScreenPos / curScreenPos.w;
--        matchResult.screenSpaceDifference = hlslpp::length(curScreenPos.xyz - prevScreenPos.xyz);
--        
--        matchResult.valid = true;
--        return matchResult;
+-        // Compute the difference between the translation components of the 4x4 matrices.
+-        const hlslpp::float3 curPos = curTransform[3].xyz;
+-        hlslpp::float3 prevPos = prevTransform[3].xyz;
+-        if (prevRigidBody != nullptr) {
+-            prevPos += prevRigidBody->linearVelocity;
 +            const TileSlide &slide = tileSlides[tileIndex];
 +            const interop::RDPTile &tile = curData.rdpTiles[tileIndex];
 +            GameFrameMap::TileMap &tileMap = workloadMap.tiles[tileIndex];
@@ -6240,7 +6233,25 @@ index 87392d0..4abd294 100644
 +            tileMap.prevShiftsScale = slide.scaleS;
 +            tileMap.prevShifttScale = slide.scaleT;
 +            tileMap.mapped = true;
-+        }
+         }
+-
+-        matchResult.positionDifference = hlslpp::length(curPos - prevPos);
+-
+-        // Compute the dot product difference between the normalized XYZ vectors of the 3x3 matrices.
+-        matchResult.orientationDifference =
+-            (1.0f - hlslpp::dot(hlslpp::normalize(curTransform[0].xyz), hlslpp::normalize(prevTransform[0].xyz))) +
+-            (1.0f - hlslpp::dot(hlslpp::normalize(curTransform[1].xyz), hlslpp::normalize(prevTransform[1].xyz))) +
+-            (1.0f - hlslpp::dot(hlslpp::normalize(curTransform[2].xyz), hlslpp::normalize(prevTransform[2].xyz)));
+-
+-        // Compute the difference between the screen-space position of both transforms on their respective projections.
+-        hlslpp::float4 prevScreenPos = hlslpp::mul(prevTransform[3], prevViewProj);
+-        hlslpp::float4 curScreenPos = hlslpp::mul(curTransform[3], curViewProj);
+-        prevScreenPos = (fabs(prevScreenPos.w) < 1e-6f) ? prevScreenPos : prevScreenPos / prevScreenPos.w;
+-        curScreenPos = (fabs(curScreenPos.w) < 1e-6f) ? curScreenPos : curScreenPos / curScreenPos.w;
+-        matchResult.screenSpaceDifference = hlslpp::length(curScreenPos.xyz - prevScreenPos.xyz);
+-        
+-        matchResult.valid = true;
+-        return matchResult;
      }
 +#endif
  
@@ -6474,15 +6485,25 @@ index 87392d0..4abd294 100644
          // Build a multimap with all potential compatibilities between draw calls in the projections.
          uint32_t mappedViewProjIndex = UINT32_MAX;
          for (uint32_t p = 0; p < curScene.projections.size(); p++) {
-@@ -478,6 +2830,44 @@ namespace RT64 {
-                 }
-                 else {
+@@ -480,6 +2832,56 @@ namespace RT64 {
                      viewProjMap.mapped = (curProjGroup.matrixId == G_EX_ID_AUTO);
-+#               if RT64_SKIP_CAMERA_CUTS
-+                    // A camera the game gives no matrix group of its own that cut to another shot pairs with nothing,
-+                    // and neither does anything its scene draws: the frames between draw the new frame as it is, where
-+                    // a cut drawn halfway put the world between two places (isCameraCut()).
-+                    if (viewProjMap.mapped && (curProj.type == Projection::Type::Perspective) && (prevProj.type == Projection::Type::Perspective)) {
+                 }
+ 
++#if RT64_SKIP_CAMERA_CUTS
++                // A camera that cut to another shot pairs with nothing, and neither does anything its scene draws: the
++                // frames between draw the new frame as it is, where a cut drawn halfway put the world between two places
++                // (isCameraCut()). A camera the game gives a matrix group with an ID of its own is judged only where
++                // scenes pair by their groups' IDs (RT64_PAIR_SCENES_BY_ID), so with its own camera of the frame before,
++                // never another object's. Excitebike 64 draws each rider under a projection of its own, in a group of its
++                // own, and its cuts in a race are judged through the riders' cameras: left unjudged, a race's cuts from
++                // one shot to another had no verdict and were drawn partway in the frames between.
++#   if RT64_PAIR_SCENES_BY_ID
++                const bool cutJudged = viewProjMap.mapped;
++#   else
++                const bool cutJudged = viewProjMap.mapped && (curProjGroup.matrixId == G_EX_ID_AUTO);
++#   endif
++                {
++                    if (cutJudged && (curProj.type == Projection::Type::Perspective) && (prevProj.type == Projection::Type::Perspective)) {
 +                        float prevEyeStep = -1.0f;
 +                        if (firstPrevWorkloadMap != nullptr) {
 +                            prevEyeStep = firstPrevWorkloadMap->viewProjections[prevProj.transformsIndex].eyeStep;
@@ -6515,11 +6536,13 @@ index 87392d0..4abd294 100644
 +                            }
 +                        }
 +                    }
-+#               endif
-                 }
- 
++                }
++#endif
++
                  if (viewProjMap.mapped) {
-@@ -509,69 +2899,163 @@ namespace RT64 {
+                     if (firstPrevWorkloadMap != nullptr) {
+                         const GameFrameMap::ViewProjectionMap &prevViewProjMap = firstPrevWorkloadMap->viewProjections[prevProj.transformsIndex];
+@@ -509,69 +2911,163 @@ namespace RT64 {
              buildCallHashMap(p, prevWorkload, prevProj, prevCallHashMap);
          }
  
@@ -6729,7 +6752,7 @@ index 87392d0..4abd294 100644
          }
  
          // Compute all the differences between transforms and insert them into a vector that will be sorted according to the differences.
-@@ -592,6 +3076,80 @@ namespace RT64 {
+@@ -592,6 +3088,80 @@ namespace RT64 {
              }
          }
  
@@ -6810,7 +6833,7 @@ index 87392d0..4abd294 100644
          ModifiedBuffers modifiedBuffers;
          std::stable_sort(matchCandidates.begin(), matchCandidates.end());
          for (const MatchCandidate candidate : matchCandidates) {
-@@ -606,6 +3164,243 @@ namespace RT64 {
+@@ -606,6 +3176,243 @@ namespace RT64 {
              matchTransform(firstCurWorkload, firstPrevWorkload, firstCurWorkloadMap, firstPrevWorkloadMap, candidate.curIndex, candidate.prevIndex, modifiedBuffers);
          }
  
@@ -7054,7 +7077,7 @@ index 87392d0..4abd294 100644
          if (!modifiedBuffers.empty()) {
              workloadsModified[firstCurProjIndices.workloadIndex].merge(modifiedBuffers);
          }
-@@ -669,17 +3464,160 @@ namespace RT64 {
+@@ -669,17 +3476,160 @@ namespace RT64 {
              const bool wrappedUlt = (curTile.cmt == G_TX_WRAP) && (modulo(integerUlt, curTile.maskt * 4) == modulo(expectedUlt, curTile.maskt * 4));
              const bool wrappedLrs = (curTile.cms == G_TX_WRAP) && (modulo(integerLrs, curTile.masks * 4) == modulo(expectedLrs, curTile.masks * 4));
              const bool wrappedLrt = (curTile.cmt == G_TX_WRAP) && (modulo(integerLrt, curTile.maskt * 4) == modulo(expectedLrt, curTile.maskt * 4));
@@ -7220,7 +7243,7 @@ index 87392d0..4abd294 100644
          }
  
          // Check for look at matches.
-@@ -727,6 +3665,18 @@ namespace RT64 {
+@@ -727,6 +3677,18 @@ namespace RT64 {
          curTransformMap.mapped = true;
          curWorkloadMap.prevTransformsMapped[prevTransformIndex] = true;
  
@@ -7239,7 +7262,7 @@ index 87392d0..4abd294 100644
          uint64_t curVertexHash = 0;
          uint64_t prevVertexHash = 0;
          uint32_t curVertexIndex = curWorkload.drawData.worldTransformVertexIndices[curTransformIndex];
-@@ -782,9 +3732,78 @@ namespace RT64 {
+@@ -782,9 +3744,78 @@ namespace RT64 {
  
              modifiedBuffers.texcoordVelocity = true;
          }
@@ -7319,7 +7342,7 @@ index 87392d0..4abd294 100644
          for (uint32_t c = 0; c < proj.gameCallCount; c++) {
              const GameCall &call = proj.gameCalls[c];
              uint32_t matrixIdHash = 0;
-@@ -802,7 +3821,7 @@ namespace RT64 {
+@@ -802,7 +3833,7 @@ namespace RT64 {
                  doTileMatching = doTileMatching || (group.tileInterpolation == G_EX_COMPONENT_AUTO);
              }
  
