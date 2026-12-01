@@ -1747,6 +1747,8 @@ RecompFrontend 08b3685 Texture LOD, a Graphics option: Sharp (its default, as be
                        the output resolution (RT64's textureLOD.scale), Original as the console does at 240p. At 1080p
                        Sharp brings each level in about 4.5 times as far out, and Turok's far ground stayed sharp
                        through its fog, which read as thin; with Original it came within a level of Angrylion's colour
-RecompFrontend b98912c Texture LOD's <atomic> included after the file's other standard headers, away from the lines a
-                       port's own changes add at its top (Rush 2 Recompiled's), where the web patch's merge stopped
+RecompFrontend b98912c Texture LOD's <atomic> included after <algorithm>, below the lines Rush 2 Recompiled's own changes
+                       add at the file's top, where the web patch's merge stopped
+RecompFrontend ed4a156 Texture LOD's <atomic> included after the file's project headers: after <algorithm> it was in
+                       the context of Rush 2049's and Super Mario 64's builtin texture packs, which then didn't apply
 ```
