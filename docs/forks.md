@@ -1743,4 +1743,8 @@ rt64 9ea5d17           RT64_PAIR_SCENES_BY_ID: a scene of the game frame before 
                        Rush the riders in the distance were drawn between game frames at another's place, merged with
                        one, or not at all, and the place marker over the rider ahead slid off it by more than 5 pixels
                        in 14% of them (1% with this and each rider's projection in a group of its own)
+RecompFrontend 08b3685 Texture LOD, a Graphics option: Sharp (its default, as before) picks each texture's mip-map level by
+                       the output resolution (RT64's textureLOD.scale), Original as the console does at 240p. At 1080p
+                       Sharp brings each level in about 4.5 times as far out, and Turok's far ground stayed sharp
+                       through its fog, which read as thin; with Original it came within a level of Angrylion's colour
 ```
