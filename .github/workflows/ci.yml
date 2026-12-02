@@ -146,6 +146,8 @@ jobs:
   # A patch replacing a function the config hooks fails the recomp's link, naming it (tests/patch_hook_check.sh):
   # N64Recomp-web built natively recompiles a small MIPS game with a hook and a patch over the hooked function, made by
   # the runner's clang and ld.lld, and the patches' run fails by itself where its config names the game's (hook_configs).
+  # And a patch's reloc to a game section past the patch ELF's own passes the patches' run (tests/reference_reloc_check.sh).
+  # N64Recomp is built with libstdc++'s bounds checks, so a read past a vector's end fails every run, not now and then.
   patch-hooks:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -159,10 +161,12 @@ jobs:
           bash tools/fetch_forks.sh lib --no-submodules N64ModernRuntime
           git -C lib/N64ModernRuntime submodule update --init --depth 1 N64Recomp
           git -C lib/N64ModernRuntime/N64Recomp submodule update --init --depth 1
-          cmake -S lib/N64ModernRuntime/N64Recomp -B build/n64recomp -DCMAKE_BUILD_TYPE=Release
+          cmake -S lib/N64ModernRuntime/N64Recomp -B build/n64recomp -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS=-D_GLIBCXX_ASSERTIONS
           cmake --build build/n64recomp --target N64RecompCLI -j "$(nproc)"
       - name: Test
         run: bash tests/patch_hook_check.sh build/n64recomp/N64Recomp lib/N64ModernRuntime/N64Recomp/include
+      - name: Reference relocs
+        run: bash tests/reference_reloc_check.sh build/n64recomp/N64Recomp
 
   # What Load ROM finds inside archives (tests/rom_archive_test.sh, RECOMP_ROM_ARCHIVES): .zip, .7z, .gz, .xz and .tar
   # of ROMs in every byte order, and damaged and unrelated ones, natively and in node.
