@@ -160,7 +160,6 @@ jobs:
         run: |
           bash tools/fetch_forks.sh lib --no-submodules N64ModernRuntime
           git -C lib/N64ModernRuntime submodule update --init --depth 1 N64Recomp
-          git -C lib/N64ModernRuntime/N64Recomp fetch -q --depth 1 origin f167c67e416ab9cb5a1001ca7b38c2f1b7e1226d && git -C lib/N64ModernRuntime/N64Recomp checkout -q FETCH_HEAD
           git -C lib/N64ModernRuntime/N64Recomp submodule update --init --depth 1
           cmake -S lib/N64ModernRuntime/N64Recomp -B build/n64recomp -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS=-D_GLIBCXX_ASSERTIONS
           cmake --build build/n64recomp --target N64RecompCLI -j "$(nproc)"
