@@ -1,4 +1,4 @@
-N64Recomp: https://github.com/n64hub/N64Recomp-web f167c67e416ab9cb5a1001ca7b38c2f1b7e1226d
+N64Recomp: https://github.com/n64hub/N64Recomp-web 418114fb4bdaddd6b3290402405a142375a3900c
 on upstream 81213c1831fab2521a6a5459c67b63437d67e253 (tools/export_patches.sh)
 
 diff --git a/LiveRecomp/live_generator.cpp b/LiveRecomp/live_generator.cpp
@@ -695,11 +695,28 @@ index 7d6db23..251d975 100644
          std::filesystem::path rom_file_path;
          std::filesystem::path output_func_path;
          std::filesystem::path relocatable_sections_path;
+diff --git a/src/elf.cpp b/src/elf.cpp
+index 4fbd1ce..8de2dba 100644
+--- a/src/elf.cpp
++++ b/src/elf.cpp
+@@ -604,9 +604,12 @@ ELFIO::section* read_sections(N64Recomp::Context& context, ELFIO::section*& mdeb
+ 
+                         *reinterpret_cast<uint32_t*>(context.rom.data() + reloc_rom_addr) = byteswap(reloc_rom_word | imm);
+                         // Remove the reloc by setting it to a type of NONE.
++                        // Its target_section is a reference section's index, which with reference_symbol cleared would read as
++                        // one of this ELF's sections (recompilation looks that section up), so make it absolute.
+                         reloc.type = N64Recomp::RelocType::R_MIPS_NONE;
+                         reloc.reference_symbol = false;
+                         reloc.symbol_index = (uint32_t)-1;
++                        reloc.target_section = N64Recomp::SectionAbsolute;
+                     }
+                 }
+             }
 diff --git a/src/main.cpp b/src/main.cpp
-index f79580f..f94a92c 100644
+index f79580f..0dc5f83 100644
 --- a/src/main.cpp
 +++ b/src/main.cpp
-@@ -72,6 +72,32 @@ void add_manual_functions(N64Recomp::Context& context, const std::vector<N64Reco
+@@ -72,6 +72,54 @@ void add_manual_functions(N64Recomp::Context& context, const std::vector<N64Reco
      }
  }
  
@@ -709,9 +726,7 @@ index f79580f..f94a92c 100644
 +// such a function, so one both hooked and replaced is a duplicate symbol, and the link fails naming it. A function only
 +// hooked or only replaced defines it once and links. The symbol's name is pasted from the function's name after the
 +// preprocessor expands it, so a recomp that links several payloads into one program, each with its functions renamed by
-+// a macro (`#define func_80001000 us_func_80001000`), gets one symbol per payload, as it gets one function. The link
-+// needs the game's run, so the ROM: a patches' config naming the game's configs (hook_configs, config.cpp) fails the
-+// patches' run itself, which needs none.
++// a macro (`#define func_80001000 us_func_80001000`), gets one symbol per payload, as it gets one function.
 +static void write_hook_check(std::ostream& output_file, const N64Recomp::Context& context, const N64Recomp::Function& func) {
 +    const std::string& section_name = context.sections[func.section_index].name;
 +    bool in_patch_section = section_name == N64Recomp::PatchSectionName || section_name == N64Recomp::ForcedPatchSectionName;
@@ -729,10 +744,34 @@ index f79580f..f94a92c 100644
 +    }
 +}
 +
++// The link needs the game's run, so the ROM. A patches' config naming the game's configs (hook_configs, config.cpp)
++// fails the patches' run itself, which needs none, naming each patch over a function one of them hooks. Called from one
++// line of main() that no port's own changes touch.
++static void check_patches_against_hooks(const N64Recomp::Context& context, const N64Recomp::Config& config) {
++    bool failed = false;
++    for (const N64Recomp::Function& func : context.functions) {
++        if (func.ignored || func.words.empty()) {
++            continue;
++        }
++        const std::string& section_name = context.sections[func.section_index].name;
++        bool in_patch_section = section_name == N64Recomp::PatchSectionName || section_name == N64Recomp::ForcedPatchSectionName;
++        auto hooked_find = config.hooked_reference_funcs.find(func.name);
++        if (in_patch_section && hooked_find != config.hooked_reference_funcs.end() && context.reference_symbol_exists(func.name)) {
++            fmt::print(stderr, "Function {} is a patch, but {} hooks it ([[patches.hook]]), so the hook would never be reached: move the hook's code into the patch, or hook another function\n",
++                func.name, hooked_find->second.filename().string());
++            failed = true;
++        }
++    }
++    if (failed) {
++        fmt::print(stderr, "A patch replaces a function the game's config hooks!\n");
++        std::exit(EXIT_FAILURE);
++    }
++}
++
  bool read_list_file(const std::filesystem::path& filename, std::vector<std::string>& entries_out) {
      std::ifstream input_file{ filename };
      if (!input_file.good()) {
-@@ -124,12 +150,14 @@ bool recompile_single_function(const N64Recomp::Context& context, size_t func_in
+@@ -124,12 +172,14 @@ bool recompile_single_function(const N64Recomp::Context& context, size_t func_in
      // Write the file header
      fmt::print(output_file,
          "{}\n"
@@ -747,7 +786,7 @@ index f79580f..f94a92c 100644
      
      output_file.close();
  
-@@ -480,6 +508,13 @@ int main(int argc, char** argv) {
+@@ -480,6 +530,13 @@ int main(int argc, char** argv) {
          config.recomp_include
      );
  
@@ -761,7 +800,7 @@ index f79580f..f94a92c 100644
      std::vector<std::vector<uint32_t>> static_funcs_by_section{ context.sections.size() };
  
      fmt::print("Working dir: {}\n", std::filesystem::current_path().string());
-@@ -512,9 +547,15 @@ int main(int argc, char** argv) {
+@@ -512,9 +569,15 @@ int main(int argc, char** argv) {
  
      // Rename any functions specified in the config file.
      for (const std::string& renamed_func : config.renamed_funcs) {
@@ -777,14 +816,15 @@ index f79580f..f94a92c 100644
              // Function doesn't exist, present an error to the user instead of silently failing to rename it.
              // This helps prevent typos in the config file or functions renamed between versions from causing issues.
              exit_failure(fmt::format("Function {} is set as renamed in the config file but does not exist!", renamed_func));
-@@ -707,14 +748,14 @@ int main(int argc, char** argv) {
-     std::vector<size_t> export_function_indices{};
+@@ -526,6 +589,7 @@ int main(int argc, char** argv) {
  
-     bool failed_strict_mode = false;
-+    bool failed_hook_check = false;
+     // Propogate the trace mode parameter.
+     context.trace_mode = config.trace_mode;
++    check_patches_against_hooks(context, config);
  
-     //#pragma omp parallel for
-     for (size_t i = 0; i < context.functions.size(); i++) {
+     // Apply any single-instruction patches.
+     for (const N64Recomp::InstructionPatch& patch : config.instruction_patches) {
+@@ -713,8 +777,7 @@ int main(int argc, char** argv) {
          const auto& func = context.functions[i];
  
          if (!func.ignored && func.words.size() != 0) {
@@ -794,23 +834,7 @@ index f79580f..f94a92c 100644
              bool result;
              const auto& func_section = context.sections[func.section_index];
              // Apply strict patch mode validation if enabled.
-@@ -738,6 +779,15 @@ int main(int argc, char** argv) {
-                     continue;
-                 }
-             }
-+            // A patch replacing a function one of the hook_configs hooks (config.cpp): the hook would never be reached.
-+            if (func_section.name == N64Recomp::PatchSectionName || func_section.name == N64Recomp::ForcedPatchSectionName) {
-+                auto hooked_find = config.hooked_reference_funcs.find(func.name);
-+                if (hooked_find != config.hooked_reference_funcs.end() && context.reference_symbol_exists(func.name)) {
-+                    fmt::print(stderr, "Function {} is a patch, but {} hooks it ([[patches.hook]]), so the hook would never be reached: move the hook's code into the patch, or hook another function\n",
-+                        func.name, hooked_find->second.filename().string());
-+                    failed_hook_check = true;
-+                }
-+            }
-             // Check if this is an export and add it to the list if exports are enabled.
-             if (config.allow_exports && func_section.name == N64Recomp::ExportSectionName) {
-                 export_function_indices.push_back(i);
-@@ -746,6 +796,7 @@ int main(int argc, char** argv) {
+@@ -746,6 +809,7 @@ int main(int argc, char** argv) {
              // Recompile the function.
              if (config.single_file_output || config.functions_per_output_file > 1) {
                  result = N64Recomp::recompile_function(context, i, current_output_file, static_funcs_by_section, false);
@@ -818,7 +842,7 @@ index f79580f..f94a92c 100644
                  if (!config.single_file_output) {
                      cur_file_function_count++;
                      if (cur_file_function_count >= config.functions_per_output_file) {
-@@ -761,18 +812,17 @@ int main(int argc, char** argv) {
+@@ -761,8 +825,7 @@ int main(int argc, char** argv) {
                  std::exit(EXIT_FAILURE);
              }
          } else if (func.reimplemented) {
@@ -828,19 +852,7 @@ index f79580f..f94a92c 100644
          }
      }
  
--    if (failed_strict_mode) {
-+    if (failed_strict_mode || failed_hook_check) {
-         if (config.single_file_output || config.functions_per_output_file > 1) {
-             current_output_file.close();
-             std::error_code ec;
-             std::filesystem::remove(config.output_func_path / config.elf_path.stem().replace_extension(".c"), ec);
-         }
--        exit_failure("Strict mode validation failed!\n");
-+        exit_failure(failed_strict_mode ? "Strict mode validation failed!\n" : "A patch replaces a function the game's config hooks!\n");
-     }
- 
-     for (size_t section_index = 0; section_index < context.sections.size(); section_index++) {
-@@ -829,8 +879,7 @@ int main(int argc, char** argv) {
+@@ -829,8 +892,7 @@ int main(int argc, char** argv) {
              );
              const N64Recomp::Function& new_func = context.functions[new_func_index];
  
@@ -850,7 +862,7 @@ index f79580f..f94a92c 100644
  
              bool result;
              size_t prev_num_statics = static_funcs_by_section[new_func.section_index].size();
-@@ -1064,8 +1113,7 @@ int main(int argc, char** argv) {
+@@ -1064,8 +1126,7 @@ int main(int argc, char** argv) {
              for (const auto& manual_patch_sym_entry : manual_patch_syms) {
                  fmt::print(overlay_file, "    {{ 0x{:08X}, {} }},\n", manual_patch_sym_entry.first, manual_patch_sym_entry.second);
  
@@ -860,7 +872,7 @@ index f79580f..f94a92c 100644
              }
              // Add a dummy element at the end to ensure the array has a valid length because C doesn't allow zero-size arrays.
              fmt::print(overlay_file, "    {{ 0, NULL }}\n");
-@@ -1073,6 +1121,19 @@ int main(int argc, char** argv) {
+@@ -1073,6 +1134,19 @@ int main(int argc, char** argv) {
          }
      }
  
