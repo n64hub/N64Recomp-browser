@@ -1,4 +1,4 @@
-rt64: https://github.com/n64hub/rt64-web 97c55212f4c2ce99db7c95862be7238ac90aa09e
+rt64: https://github.com/n64hub/rt64-web 70d034da7e561e94d9f7f24fcbda006f6af5bdea
 on upstream 5473732a822a4423b5696e7cb18fecc425a59875 (tools/export_patches.sh)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
@@ -3926,7 +3926,7 @@ index 5c3c4d2..cba893c 100644
  
          uint32_t rdramUsed;
 diff --git a/src/hle/rt64_game_frame.cpp b/src/hle/rt64_game_frame.cpp
-index 87392d0..30db4a5 100644
+index 87392d0..05ab4c6 100644
 --- a/src/hle/rt64_game_frame.cpp
 +++ b/src/hle/rt64_game_frame.cpp
 @@ -2,6 +2,9 @@
@@ -4017,27 +4017,19 @@ index 87392d0..30db4a5 100644
          bool valid = false;
  
          float computeDifference() const {
-@@ -207,50 +267,2202 @@ namespace RT64 {
-                 totalDiff += orientationDifference * OrientationDiffScale;
+@@ -212,45 +272,2197 @@ namespace RT64 {
+                 totalDiff += screenSpaceDifference * ScreenSpaceDiffScale;
              }
  
--            const float ScreenSpaceDiffScale = 1.0f;
--            if (screenSpaceDifference < FLT_MAX) {
--                totalDiff += screenSpaceDifference * ScreenSpaceDiffScale;
-+            const float ScreenSpaceDiffScale = 1.0f;
-+            if (screenSpaceDifference < FLT_MAX) {
-+                totalDiff += screenSpaceDifference * ScreenSpaceDiffScale;
-+            }
-+
 +            const float ScaleDiffScale = 1.0f;
 +            if (scaleDifference < FLT_MAX) {
 +                totalDiff += scaleDifference * ScaleDiffScale;
 +            }
 +
-+            return totalDiff;
-+        }
-+    };
-+
+             return totalDiff;
+         }
+     };
+ 
 +#if RT64_SKIP_CAMERA_CUTS
 +    // Whether a perspective camera cut from one shot to another between two game frames, rather than moved: it turned
 +    // more than 45 degrees in one game frame, or its eye jumped more than 8 of its near plane's distances and more than
@@ -4292,9 +4284,14 @@ index 87392d0..30db4a5 100644
 +    }
 +#endif
 +
-+    TransformMatchResult computeTransformMatch(const hlslpp::float4x4 &curTransform, const hlslpp::float4x4 &curViewProj, const hlslpp::float4x4 &prevTransform, const hlslpp::float4x4 &prevViewProj, const RigidBody *prevRigidBody) {
-+        TransformMatchResult matchResult;
-+
+     TransformMatchResult computeTransformMatch(const hlslpp::float4x4 &curTransform, const hlslpp::float4x4 &curViewProj, const hlslpp::float4x4 &prevTransform, const hlslpp::float4x4 &prevViewProj, const RigidBody *prevRigidBody) {
+         TransformMatchResult matchResult;
+ 
+-        // Do not accept a match between these transforms if the determinant is different, which indicates they're mirrored from each other.
+-        const float m0det = hlslpp::determinant(extract3x3(prevTransform));
+-        const float m1det = hlslpp::determinant(extract3x3(curTransform));
+-        if ((m0det * m1det) < 0.0f) {
+-            return matchResult;
 +        // Do not accept a match between these transforms if the determinant is different, which indicates they're mirrored from each other.
 +        const float m0det = hlslpp::determinant(extract3x3(prevTransform));
 +        const float m1det = hlslpp::determinant(extract3x3(curTransform));
@@ -6182,43 +6179,48 @@ index 87392d0..30db4a5 100644
 +                    break;
 +                }
 +            }
-+        }
-+
-+        for (size_t r = 0; r < curRects.size(); r++) {
-+            const DrawCall &curCall = *curRects[r].call;
-+            if (curFound[r] >= prevRects.size()) {
-+                continue;
-             }
- 
--            return totalDiff;
-+            for (uint32_t t = 0; t < curCall.tileCount; t++) {
-+                if ((curCall.tileIndex + t) < tileUsers.size()) {
-+                    tileUsers[curCall.tileIndex + t]++;
-+                }
-+            }
          }
--    };
--
--    TransformMatchResult computeTransformMatch(const hlslpp::float4x4 &curTransform, const hlslpp::float4x4 &curViewProj, const hlslpp::float4x4 &prevTransform, const hlslpp::float4x4 &prevViewProj, const RigidBody *prevRigidBody) {
--        TransformMatchResult matchResult;
- 
--        // Do not accept a match between these transforms if the determinant is different, which indicates they're mirrored from each other.
--        const float m0det = hlslpp::determinant(extract3x3(prevTransform));
--        const float m1det = hlslpp::determinant(extract3x3(curTransform));
--        if ((m0det * m1det) < 0.0f) {
--            return matchResult;
--        }
-+        // A tile's corners are in quarter texels, and the shader subtracts them from the texcoords it scaled.
-+        for (uint32_t tileIndex : tilesAsked) {
-+            if (tileDiffers[tileIndex] || (tileAsks[tileIndex] < tileUsers[tileIndex])) {
-+                continue;
-+            }
  
 -        // Compute the difference between the translation components of the 4x4 matrices.
 -        const hlslpp::float3 curPos = curTransform[3].xyz;
 -        hlslpp::float3 prevPos = prevTransform[3].xyz;
 -        if (prevRigidBody != nullptr) {
 -            prevPos += prevRigidBody->linearVelocity;
+-        }
++        for (size_t r = 0; r < curRects.size(); r++) {
++            const DrawCall &curCall = *curRects[r].call;
++            if (curFound[r] >= prevRects.size()) {
++                continue;
++            }
+ 
+-        matchResult.positionDifference = hlslpp::length(curPos - prevPos);
++            for (uint32_t t = 0; t < curCall.tileCount; t++) {
++                if ((curCall.tileIndex + t) < tileUsers.size()) {
++                    tileUsers[curCall.tileIndex + t]++;
++                }
++            }
++        }
+ 
+-        // Compute the dot product difference between the normalized XYZ vectors of the 3x3 matrices.
+-        matchResult.orientationDifference =
+-            (1.0f - hlslpp::dot(hlslpp::normalize(curTransform[0].xyz), hlslpp::normalize(prevTransform[0].xyz))) +
+-            (1.0f - hlslpp::dot(hlslpp::normalize(curTransform[1].xyz), hlslpp::normalize(prevTransform[1].xyz))) +
+-            (1.0f - hlslpp::dot(hlslpp::normalize(curTransform[2].xyz), hlslpp::normalize(prevTransform[2].xyz)));
++        // A tile's corners are in quarter texels, and the shader subtracts them from the texcoords it scaled.
++        for (uint32_t tileIndex : tilesAsked) {
++            if (tileDiffers[tileIndex] || (tileAsks[tileIndex] < tileUsers[tileIndex])) {
++                continue;
++            }
+ 
+-        // Compute the difference between the screen-space position of both transforms on their respective projections.
+-        hlslpp::float4 prevScreenPos = hlslpp::mul(prevTransform[3], prevViewProj);
+-        hlslpp::float4 curScreenPos = hlslpp::mul(curTransform[3], curViewProj);
+-        prevScreenPos = (fabs(prevScreenPos.w) < 1e-6f) ? prevScreenPos : prevScreenPos / prevScreenPos.w;
+-        curScreenPos = (fabs(curScreenPos.w) < 1e-6f) ? curScreenPos : curScreenPos / curScreenPos.w;
+-        matchResult.screenSpaceDifference = hlslpp::length(curScreenPos.xyz - prevScreenPos.xyz);
+-        
+-        matchResult.valid = true;
+-        return matchResult;
 +            const TileSlide &slide = tileSlides[tileIndex];
 +            const interop::RDPTile &tile = curData.rdpTiles[tileIndex];
 +            GameFrameMap::TileMap &tileMap = workloadMap.tiles[tileIndex];
@@ -6233,25 +6235,7 @@ index 87392d0..30db4a5 100644
 +            tileMap.prevShiftsScale = slide.scaleS;
 +            tileMap.prevShifttScale = slide.scaleT;
 +            tileMap.mapped = true;
-         }
--
--        matchResult.positionDifference = hlslpp::length(curPos - prevPos);
--
--        // Compute the dot product difference between the normalized XYZ vectors of the 3x3 matrices.
--        matchResult.orientationDifference =
--            (1.0f - hlslpp::dot(hlslpp::normalize(curTransform[0].xyz), hlslpp::normalize(prevTransform[0].xyz))) +
--            (1.0f - hlslpp::dot(hlslpp::normalize(curTransform[1].xyz), hlslpp::normalize(prevTransform[1].xyz))) +
--            (1.0f - hlslpp::dot(hlslpp::normalize(curTransform[2].xyz), hlslpp::normalize(prevTransform[2].xyz)));
--
--        // Compute the difference between the screen-space position of both transforms on their respective projections.
--        hlslpp::float4 prevScreenPos = hlslpp::mul(prevTransform[3], prevViewProj);
--        hlslpp::float4 curScreenPos = hlslpp::mul(curTransform[3], curViewProj);
--        prevScreenPos = (fabs(prevScreenPos.w) < 1e-6f) ? prevScreenPos : prevScreenPos / prevScreenPos.w;
--        curScreenPos = (fabs(curScreenPos.w) < 1e-6f) ? curScreenPos : curScreenPos / curScreenPos.w;
--        matchResult.screenSpaceDifference = hlslpp::length(curScreenPos.xyz - prevScreenPos.xyz);
--        
--        matchResult.valid = true;
--        return matchResult;
++        }
      }
 +#endif
  
@@ -7262,7 +7246,7 @@ index 87392d0..30db4a5 100644
          uint64_t curVertexHash = 0;
          uint64_t prevVertexHash = 0;
          uint32_t curVertexIndex = curWorkload.drawData.worldTransformVertexIndices[curTransformIndex];
-@@ -782,9 +3744,78 @@ namespace RT64 {
+@@ -782,9 +3744,97 @@ namespace RT64 {
  
              modifiedBuffers.texcoordVelocity = true;
          }
@@ -7326,7 +7310,26 @@ index 87392d0..30db4a5 100644
 +                return (mispaired < 3) || ((mispaired * 20) < sampled);
 +            };
 +
-+            if ((maxMove > 0.0f) && (maxMove <= extent) && pairedInOrder()) {
++            // Nor when their texture coordinates changed other than all by the same amount (a scroll): that is
++            // another picture's quad, not the same one moving. Paper Mario keeps a quad for each size of sprite
++            // raster, its texture coordinates spanning the raster, and draws a sprite's frame on the one of its size;
++            // moved from the last frame's quad, the frames between drew the new frame's picture on a quad sized
++            // between the two, the sprite stretched and squashed on every other frame drawn as it walked.
++            auto texcoordsReshaped = [&]() {
++                const float *curTcRef = &curWorkload.drawData.tcFloats[curVertexIndex * 2];
++                const float *prevTcRef = &prevWorkload.drawData.tcFloats[prevVertexIndex * 2];
++                const float du = curTcRef[0] - prevTcRef[0];
++                const float dv = curTcRef[1] - prevTcRef[1];
++                for (uint32_t i = 1; i < curVertexCount; i++) {
++                    if ((fabsf((curTcRef[i * 2 + 0] - prevTcRef[i * 2 + 0]) - du) > 1e-3f) || (fabsf((curTcRef[i * 2 + 1] - prevTcRef[i * 2 + 1]) - dv) > 1e-3f)) {
++                        return true;
++                    }
++                }
++
++                return false;
++            };
++
++            if ((maxMove > 0.0f) && (maxMove <= extent) && !texcoordsReshaped() && pairedInOrder()) {
 +                float *curVelFloatsRef = &curVelFloats[curVertexIndex * 3];
 +                for (uint32_t i = 0; i < (curVertexCount * 3); i++) {
 +                    curVelFloatsRef[i] = curPosFloatsRef[i] - prevPosFloatsRef[i];
@@ -7342,7 +7345,7 @@ index 87392d0..30db4a5 100644
          for (uint32_t c = 0; c < proj.gameCallCount; c++) {
              const GameCall &call = proj.gameCalls[c];
              uint32_t matrixIdHash = 0;
-@@ -802,7 +3833,7 @@ namespace RT64 {
+@@ -802,7 +3852,7 @@ namespace RT64 {
                  doTileMatching = doTileMatching || (group.tileInterpolation == G_EX_COMPONENT_AUTO);
              }
  
