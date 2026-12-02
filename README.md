@@ -295,7 +295,7 @@ The rest is what a link or a run of the page shows when it is missing:
   would never run. N64Recomp-web's two runs each define `recomp_hooked_function_replaced_by_a_patch_<name>` beside
   such a function, the game's beside a function it hooks and the patches' beside one a patch replaces, so the link
   fails with that duplicate symbol. Move the hook into the patch, or hook another function. On every build, native
-  too (N64Recomp-web 83da3ab).
+  too (N64Recomp-web 83da3ab, 6bef5e2).
 - A built-in mod (`recomp::mods::register_embedded_mod`) is recompiled to C at build time and linked in:
   `n64recomp_browser_precompiled_mod(<target> <mod.nrm> <the recomp's syms.toml> <name>)`, with
   `N64RECOMP_BROWSER_OFFLINE_MOD_RECOMP` set to an OfflineModRecomp built from N64Recomp-web, adds the C (OfflineModRecomp

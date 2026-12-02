@@ -1,4 +1,4 @@
-N64ModernRuntime: https://github.com/n64hub/N64ModernRuntime-web 996b1817ad258b2894f3eb0afd23fb3bae577b69
+N64ModernRuntime: https://github.com/n64hub/N64ModernRuntime-web 6d0b918a67b7b57bebe93bc86ae3410698358a37
 on upstream cdf5abbd5026fef5c364c676e4667c45e42b6863 (tools/export_patches.sh)
 
 diff --git a/librecomp/CMakeLists.txt b/librecomp/CMakeLists.txt
