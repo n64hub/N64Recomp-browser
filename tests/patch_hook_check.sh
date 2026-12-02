@@ -8,13 +8,14 @@
 #
 #   bash tests/patch_hook_check.sh <N64Recomp executable> <N64Recomp's include/>
 #
-# Needs clang with the MIPS target and ld.lld (or $MIPS_CC and $MIPS_LD), and cc (or $CC) linking ELF.
+# Needs clang with the MIPS target and ld.lld (or $MIPS_CC and $MIPS_LD), and clang (or $CC) linking ELF: a recomp's
+# compiler, the one RECOMP_FUNC makes weak for, so a patch replaces the game's function (gcc's two would clash).
 set -euo pipefail
 recomp="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
 include="$(cd "$2" && pwd)"
 mips_cc="${MIPS_CC:-clang}"
 mips_ld="${MIPS_LD:-$(command -v ld.lld || ls /usr/lib/llvm-*/bin/ld.lld 2>/dev/null | tail -1)}"
-cc="${CC:-cc}"
+cc="${CC:-clang}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 cd "$work"
