@@ -1,4 +1,4 @@
-rt64: https://github.com/n64hub/rt64-web d0acfa4267488a7e0a2c22fe6ac2033345a0a78a
+rt64: https://github.com/n64hub/rt64-web 70d034da7e561e94d9f7f24fcbda006f6af5bdea
 on upstream 5473732a822a4423b5696e7cb18fecc425a59875 (tools/export_patches.sh)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
