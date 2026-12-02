@@ -1,4 +1,4 @@
-N64Recomp: https://github.com/n64hub/N64Recomp-web 6bef5e2fd3e460b64ff2931aaf0b0321d4658823
+N64Recomp: https://github.com/n64hub/N64Recomp-web 4e6ae5d0afa74199ac395eaccf12a4056bc94f87
 on upstream 81213c1831fab2521a6a5459c67b63437d67e253 (tools/export_patches.sh)
 
 diff --git a/LiveRecomp/live_generator.cpp b/LiveRecomp/live_generator.cpp
@@ -640,12 +640,12 @@ index 94f85c5..7456db8 100644
  
  void N64Recomp::CGenerator::process_store_op(const StoreOp& op, const InstructionContext& ctx) const {
 diff --git a/src/main.cpp b/src/main.cpp
-index f79580f..d1b6a73 100644
+index f79580f..bc3a1ec 100644
 --- a/src/main.cpp
 +++ b/src/main.cpp
-@@ -13,6 +13,30 @@
- #include "config.h"
- #include <set>
+@@ -72,6 +72,30 @@ void add_manual_functions(N64Recomp::Context& context, const std::vector<N64Reco
+     }
+ }
  
 +// A function the config hooks ([[patches.hook]]) that a patch also replaces (.recomp_patch, RECOMP_PATCH) runs the
 +// patch, which holds no hook, so the hook is never reached. The hooks and the patches come from separate runs, the
@@ -671,9 +671,9 @@ index f79580f..d1b6a73 100644
 +    }
 +}
 +
- void add_manual_functions(N64Recomp::Context& context, const std::vector<N64Recomp::ManualFunction>& manual_funcs) {
-     auto exit_failure = [](const std::string& error_str) {
-         fmt::vprint(stderr, error_str, fmt::make_format_args());
+ bool read_list_file(const std::filesystem::path& filename, std::vector<std::string>& entries_out) {
+     std::ifstream input_file{ filename };
+     if (!input_file.good()) {
 @@ -124,12 +148,14 @@ bool recompile_single_function(const N64Recomp::Context& context, size_t func_in
      // Write the file header
      fmt::print(output_file,

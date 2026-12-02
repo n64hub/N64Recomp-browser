@@ -1795,7 +1795,7 @@ rt64 97c5521           RT64_INTERPOLATE_RECT_SCROLLS: a texrect at the scissor's
                        screen's left, and in 60 Hz dumps it was drawn out of step with the rest in 248 of 290 frames
                        between the game's own while the canopy moved; with this, 12, and pace finds no place off
 N64Recomp 83da3ab,     a patch replacing a function the config hooks fails the recomp's link, naming the function: the
-6bef5e2                game's run and the patches' each define recomp_hooked_function_replaced_by_a_patch_<name>
+6bef5e2, 4e6ae5d       game's run and the patches' each define recomp_hooked_function_replaced_by_a_patch_<name>
                        beside such a function, so a hook a patch would skip is a duplicate symbol. Its name follows the
                        function's own after the preprocessor, so payloads renamed by macros and linked together (the
                        THPS hosts' code classes) get one each. Not the mod tools. Every build (tests/patch_hook_check.sh)
