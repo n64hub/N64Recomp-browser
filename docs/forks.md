@@ -1799,4 +1799,13 @@ N64Recomp 83da3ab,     a patch replacing a function the config hooks fails the r
                        beside such a function, so a hook a patch would skip is a duplicate symbol. Its name follows the
                        function's own after the preprocessor, so payloads renamed by macros and linked together (the
                        THPS hosts' code classes) get one each. Not the mod tools. Every build (tests/patch_hook_check.sh)
+N64Recomp f167c67/     the patches' run fails by itself, naming the function, where its config's hook_configs names the
+418114f                game's configs and a patch replaces a function one of them hooks: it needs no ROM, so CI's
+                       patches build (PatchesLib) fails the PR, where the link above fails only a build from the ROM.
+                       Without the key, as before (tests/patch_hook_check.sh). Checked in a function of its own,
+                       called right after main() sets the trace mode, where no port's own N64Recomp patch reaches
+N64Recomp 72afe79      a reloc made NONE once its reference symbol is written into the instruction points at no section
+                       (SectionAbsolute): it kept the reference section's index, which the recompiler looked up among
+                       the ELF's own sections, a read past their end that crashed a patches' run now and then on
+                       Windows. Upstream's bug too; the output is unchanged
 ```

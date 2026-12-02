@@ -145,7 +145,7 @@ jobs:
 
   # A patch replacing a function the config hooks fails the recomp's link, naming it (tests/patch_hook_check.sh):
   # N64Recomp-web built natively recompiles a small MIPS game with a hook and a patch over the hooked function, made by
-  # the runner's clang and ld.lld.
+  # the runner's clang and ld.lld, and the patches' run fails by itself where its config names the game's (hook_configs).
   patch-hooks:
     needs: changes
     if: needs.changes.outputs.code == 'true'
