@@ -866,10 +866,14 @@ rt64 08427aa           a slow texture scroll (a quarter texel every few frames, 
 rt64                   vertices a game's CPU moves under a matrix it keeps, in a group with no matrix ID and vertex
 a03baa2, f32b1bf,      interpolation off, move between frames from where the last frame drew them, when both frames have
 0ea4496, 0372264,      as many and none moved further than their box's largest side: they moved only on the game's own
-70d034d                frames against everything else moving on every frame drawn (Rayman 2's menu cursor). Not when a
-                       sample of up to 64 finds 3 or more, and one in 20, with another of the last frame's vertices at
-                       under a quarter of the distance to its pair: a buffer refilled with as many other vertices
-                       (Mario Golf's course terrain as a hole's flyover pans) tore into loose triangles between frames.
+70d034d, cd84fe5       frames against everything else moving on every frame drawn (Rayman 2's menu cursor). Not when a
+                       sample of up to 64 of those that moved finds 3 or more, and one in 20, with another of the last
+                       frame's vertices at under a quarter of the distance to its pair: a buffer refilled with as many
+                       other vertices (Mario Golf's course terrain as a hole's flyover pans) tore into loose triangles
+                       between frames, and a model held still that draws two parts in each other's order (Paper Mario's
+                       house walls, sorted by depth, in its attract demo) drew each halfway to the other's place, a
+                       wall gone and a beam across the room, where a sample of all its vertices missed the few that
+                       moved.
                        Nor when their texture coordinates changed other than all by the same amount (a scroll): Paper
                        Mario draws each frame of a sprite on a quad of its raster's size, and the frames between drew
                        the new frame on a quad sized between the two, a walking Mario wider or narrower than the frames
