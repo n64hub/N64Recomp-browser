@@ -3,8 +3,9 @@
 # runs, the game's config and the patches', each define recomp_hooked_function_replaced_by_a_patch_<name> beside such a
 # function (its src/main.cpp, write_hook_check). Recompiles a small MIPS game, with a hook in DataRead, and a patch
 # over DataRead, links the two outputs, and checks the link fails naming DataRead, then that it links with the hook in
-# another function, and that two payloads with their functions renamed by macros link into one program. Run by CI (the
-# patch-hooks job):
+# another function, and that two payloads with their functions renamed by macros link into one program. Then that the
+# patches' run, which needs no ROM, fails by itself naming DataRead where its config names the game's (hook_configs,
+# N64Recomp-web's src/config.cpp), and runs with the hook in another function. Run by CI (the patch-hooks job):
 #
 #   bash tests/patch_hook_check.sh <N64Recomp executable> <N64Recomp's include/>
 #
@@ -89,3 +90,18 @@ printf '#include "recomp.h"\nvoid hook(uint8_t* rdram, recomp_context* ctx) {}\n
 "$cc" -w -c -I"$include" main2.c -o main2.o
 "$cc" main2.o game_us.o game_eu.o -Wl,--unresolved-symbols=ignore-all -o program2 2>&1 || { echo "FAIL: two renamed payloads hooking Other didn't link"; exit 1; }
 echo "two renamed payloads hooking Other link"
+
+# The patches' run with the game's config named (hook_configs): it fails by itself, naming DataRead and the config.
+patches_run() {   # <hooked function>
+    printf '[input]\nelf_path = "game.elf"\noutput_func_path = "game"\n[[patches.hook]]\nfunc = "%s"\ntext = "hook(rdram, ctx);"\n' "$1" > hooks.toml
+    { cat patches.toml; echo 'hook_configs = [ "hooks.toml" ]'; } > patches_hooked.toml   # still in its [input]
+    "$recomp" patches_hooked.toml 2>&1
+}
+if out="$(patches_run DataRead)"; then
+    echo "FAIL: the patches' run with a patch over DataRead, which hooks.toml hooks, passed"; exit 1
+fi
+grep -q 'Function DataRead is a patch, but hooks.toml hooks it' <<< "$out" || { echo "FAIL: the patches' run failed otherwise:"; echo "$out"; exit 1; }
+echo "the patches' run naming the game's config fails on a patch over a hooked DataRead:"
+grep 'DataRead' <<< "$out"
+out="$(patches_run Other)" || { echo "FAIL: the patches' run with a hook in Other failed:"; echo "$out"; exit 1; }
+echo "the patches' run naming the game's config passes with the hook in Other"
