@@ -143,6 +143,27 @@ jobs:
           em++ $wasm -DRECOMP_KUSEG_WINDOW $inc $src -o kuseg_window.js && node kuseg_window.js
           em++ $wasm $inc $src -o kuseg_plain.js && node kuseg_plain.js
 
+  # A patch replacing a function the config hooks fails the recomp's link, naming it (tests/patch_hook_check.sh):
+  # N64Recomp-web built natively recompiles a small MIPS game with a hook and a patch over the hooked function, made by
+  # the runner's clang and ld.lld.
+  patch-hooks:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: N64Recomp
+        run: |
+          bash tools/fetch_forks.sh lib --no-submodules N64ModernRuntime
+          git -C lib/N64ModernRuntime submodule update --init --depth 1 N64Recomp
+          git -C lib/N64ModernRuntime/N64Recomp submodule update --init --depth 1
+          cmake -S lib/N64ModernRuntime/N64Recomp -B build/n64recomp -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/n64recomp --target N64RecompCLI -j "$(nproc)"
+      - name: Test
+        run: bash tests/patch_hook_check.sh build/n64recomp/N64Recomp lib/N64ModernRuntime/N64Recomp/include
+
   # What Load ROM finds inside archives (tests/rom_archive_test.sh, RECOMP_ROM_ARCHIVES): .zip, .7z, .gz, .xz and .tar
   # of ROMs in every byte order, and damaged and unrelated ones, natively and in node.
   rom-archives:

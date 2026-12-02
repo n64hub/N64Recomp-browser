@@ -291,6 +291,11 @@ The rest is what a link or a run of the page shows when it is missing:
   GoldenEye64Recomp-web `yield_self_1ms` in `recomp_yield_self_1ms`.
 - The patches library's generated C is built like the recompiled code: with `-Werror=implicit-function-declaration`,
   and `funcs.h` included if it doesn't include it itself (Zelda64Recomp-web's `PatchesLib`).
+- A patch (`RECOMP_PATCH`) replaces its function whole, so a `[[patches.hook]]` the game's config puts in that function
+  would never run. N64Recomp-web's two runs each define `recomp_hooked_function_replaced_by_a_patch_<name>` beside
+  such a function, the game's beside a function it hooks and the patches' beside one a patch replaces, so the link
+  fails with that duplicate symbol. Move the hook into the patch, or hook another function. On every build, native
+  too (N64Recomp-web 83da3ab, 6bef5e2, 4e6ae5d).
 - A built-in mod (`recomp::mods::register_embedded_mod`) is recompiled to C at build time and linked in:
   `n64recomp_browser_precompiled_mod(<target> <mod.nrm> <the recomp's syms.toml> <name>)`, with
   `N64RECOMP_BROWSER_OFFLINE_MOD_RECOMP` set to an OfflineModRecomp built from N64Recomp-web, adds the C (OfflineModRecomp
@@ -397,7 +402,8 @@ n64hub/N64Recomp-web                N64Recomp/N64Recomp      the FPU rounding mo
                                                                   zero gives the VR4300's results; with
                                                                   RECOMP_KUSEG_WINDOW, an option a game turns
                                                                   on, TLB-mapped addresses in a window of their
-                                                                  own
+                                                                  own; a patch replacing a function the config
+                                                                  hooks fails the link, naming it
 n64hub/N64ModernRuntime-web         N64Recomp/N64ModernRuntime  Emscripten: no live recompiler, RDRAM
                                                                   without a guard region; built-in mods linked
                                                                   in, their replacements and hooks as redirects;
@@ -480,9 +486,10 @@ take the web support without moving its submodules to the forks (Using it in a r
   `page_driver.mjs` drives both browsers for them (each header says how), and in Chrome reports an exception on any
   of the page's threads with its stack, which the page itself gets only as an ErrorEvent without one. `wasm_offset.mjs`
   names the function of a page's wasm at the offset a trap gives.
-- `tests/`: the plume device thread test, hlslpp's wasm SIMD backend against plain C++, the WGSL checker, and
-  `build/`, every library of a page built with Emscripten from the forks. CI (`.github/workflows/ci.yml`) runs all
-  four.
+- `tests/`: the plume device thread test, hlslpp's wasm SIMD backend against plain C++, the WGSL checker, the KUSEG
+  window and ROM archive tests, apply.cmake on a checkout an older patch made, the check that a patch over a hooked
+  function fails the link, and `build/`, every library of a page built with Emscripten from the forks. CI
+  (`.github/workflows/ci.yml`) runs them all.
 - `docs/`: notes for whoever changes this repo, beside `CLAUDE.md`: what the web needs from a recomp and RT64
   (`porting.md`), how a page is played and measured (`playing.md`) and on a phone (`phones.md`), every fork commit
   (`forks.md`), and what has been measured about the pages in Chrome and Firefox (`findings.md`).
