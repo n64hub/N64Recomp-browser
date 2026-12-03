@@ -1845,4 +1845,7 @@ rt64 aa0fa34           RT64_COPLANAR_OVERLAYS: the corners in one open-addressed
                        each vertex's off-screen tests and each triangle's box worked out once, and an off-screen
                        triangle kept only as its layer. Every call gets the same depths and runs, bit for bit; draw()
                        takes 15% less time over five replayed frames of Rush 2's race (wasm)
+RecompFrontend eb16d43 set_texture_filter, Original (each draw's own filter, the default) or Nearest (rt64 06543e1's
+                       textureFilter.forcePoint), taken before the next display list as Texture LOD is. Not on the
+                       Graphics tab: a game that offers it adds its own option and calls this
 ```

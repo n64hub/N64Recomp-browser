@@ -1,4 +1,4 @@
-RecompFrontend: https://github.com/n64hub/RecompFrontend-web e03cd7c8a9c5f85d566ed258cc880f984b13992d
+RecompFrontend: https://github.com/n64hub/RecompFrontend-web eb16d431f32ea0afce51f748f833f67807abf862
 on upstream b2c5c18d73054416c844486611fd2c2b9d8a4927 (tools/export_patches.sh)
 
 diff --git a/recompinput/CMakeLists.txt b/recompinput/CMakeLists.txt
@@ -846,7 +846,7 @@ index 38b84f5..dad3565 100644
                  inline const std::string msaa_option = "msaa_option";
                  inline const std::string rr_option = "rr_option";
 diff --git a/recompui/include/recompui/renderer.h b/recompui/include/recompui/renderer.h
-index 33f79ab..8f80235 100644
+index 33f79ab..2905378 100644
 --- a/recompui/include/recompui/renderer.h
 +++ b/recompui/include/recompui/renderer.h
 @@ -29,6 +29,10 @@ namespace recompui {
@@ -860,7 +860,7 @@ index 33f79ab..8f80235 100644
              void shutdown() override;
              uint32_t get_display_framerate() const override;
              float get_resolution_scale() const override;
-@@ -45,6 +49,30 @@ namespace recompui {
+@@ -45,6 +49,40 @@ namespace recompui {
  
          std::unique_ptr<ultramodern::renderer::RendererContext> create_render_context(uint8_t *rdram, ultramodern::renderer::WindowHandle window_handle, ultramodern::renderer::PresentationMode presentation_mode, bool developer_mode);
  
@@ -887,6 +887,16 @@ index 33f79ab..8f80235 100644
 +            Original,
 +        };
 +        void set_texture_lod(TextureLOD lod);
++
++        // How textures are filtered (RT64's textureFilter.forcePoint). Original filters each draw as the game set it, which
++        // in many games mixes point-sampled and bilinear art; Nearest samples every texture at its nearest texel. Not on
++        // the Graphics tab: a game that wants it adds the option itself and calls this, with its own default. Original
++        // until called. A render context takes a change before its next display list.
++        enum class TextureFilter {
++            Original,
++            Nearest,
++        };
++        void set_texture_filter(TextureFilter filter);
 +
          RT64::UserConfiguration::Antialiasing RT64MaxMSAA();
          bool RT64SamplePositionsSupported();
@@ -1184,10 +1194,10 @@ index e99229a..d732a2b 100644
  #include "RmlUi/Core/StreamMemory.h"
  #include "RmlUi/../../Source/Core/DocumentHeader.h"
 diff --git a/recompui/src/renderer/rt64_render_context.cpp b/recompui/src/renderer/rt64_render_context.cpp
-index a7954c7..4af6b61 100644
+index a7954c7..f34ff23 100644
 --- a/recompui/src/renderer/rt64_render_context.cpp
 +++ b/recompui/src/renderer/rt64_render_context.cpp
-@@ -14,12 +14,18 @@
+@@ -14,12 +14,19 @@
  #include "recompui/recompui.h"
  #include "recompui/config.h"
  #include "concurrentqueue.h"
@@ -1203,10 +1213,11 @@ index a7954c7..4af6b61 100644
 +static bool render_to_ram_late_depth_only = false;
 +// Set by the Graphics tab on the UI's thread, read before each display list on the renderer's.
 +static std::atomic<bool> texture_lod_scale = true;
++static std::atomic<bool> texture_filter_point = false;
  
  static uint8_t DMEM[0x1000];
  static uint8_t IMEM[0x1000];
-@@ -60,6 +66,20 @@ unsigned int DPC_TMEM_REG = 0;
+@@ -60,6 +67,20 @@ unsigned int DPC_TMEM_REG = 0;
  
  void dummy_check_interrupts() {}
  
@@ -1227,7 +1238,7 @@ index a7954c7..4af6b61 100644
  RT64::UserConfiguration::Antialiasing compute_max_supported_aa(plume::RenderSampleCounts bits) {
      if (bits & plume::RenderSampleCount::Bits::COUNT_2) {
          if (bits & plume::RenderSampleCount::Bits::COUNT_4) {
-@@ -227,12 +247,18 @@ renderer::RT64Context::RT64Context(uint8_t* rdram, ultramodern::renderer::Window
+@@ -227,12 +248,18 @@ renderer::RT64Context::RT64Context(uint8_t* rdram, ultramodern::renderer::Window
      appCore.window = window_handle.window;
  #elif defined(__linux__) || defined(__ANDROID__)
      appCore.window = window_handle;
@@ -1246,7 +1257,7 @@ index a7954c7..4af6b61 100644
  
      appCore.HEADER = dummy_rom_header;
      appCore.RDRAM = rdram;
-@@ -272,6 +298,9 @@ renderer::RT64Context::RT64Context(uint8_t* rdram, ultramodern::renderer::Window
+@@ -272,6 +299,9 @@ renderer::RT64Context::RT64Context(uint8_t* rdram, ultramodern::renderer::Window
  
      // Create the RT64 application.
      app = std::make_unique<RT64::Application>(appCore, appConfig);
@@ -1256,7 +1267,7 @@ index a7954c7..4af6b61 100644
  
      // Set initial user config settings based on the current settings.
      auto& cur_config = ultramodern::renderer::get_graphics_config();
-@@ -279,8 +308,8 @@ renderer::RT64Context::RT64Context(uint8_t* rdram, ultramodern::renderer::Window
+@@ -279,8 +309,10 @@ renderer::RT64Context::RT64Context(uint8_t* rdram, ultramodern::renderer::Window
      app->userConfig.developerMode = debug;
      // Force gbi depth branches to prevent LODs from kicking in.
      app->enhancementConfig.f3dex.forceBranch = true;
@@ -1264,10 +1275,12 @@ index a7954c7..4af6b61 100644
 -    app->enhancementConfig.textureLOD.scale = true;
 +    // Pick mip-map levels by the output resolution (Texture LOD's Sharp), or as the console does (its Original).
 +    app->enhancementConfig.textureLOD.scale = texture_lod_scale;
++    // Sample every texture at its nearest texel (Texture Filtering's Nearest), or with the filter each draw set.
++    app->enhancementConfig.textureFilter.forcePoint = texture_filter_point;
      // Set the target presentation mode.
      app->enhancementConfig.presentation.mode = to_rt64(presentation_mode);
      // Pick an API if the user has set an override.
-@@ -313,6 +342,10 @@ renderer::RT64Context::RT64Context(uint8_t* rdram, ultramodern::renderer::Window
+@@ -313,6 +345,10 @@ renderer::RT64Context::RT64Context(uint8_t* rdram, ultramodern::renderer::Window
          return;
      }
  
@@ -1278,12 +1291,14 @@ index a7954c7..4af6b61 100644
      // Set the application's fullscreen state.
      app->setFullScreen(cur_config.wm_option == ultramodern::renderer::WindowMode::Fullscreen);
  
-@@ -339,9 +372,20 @@ renderer::RT64Context::~RT64Context() = default;
+@@ -339,9 +375,22 @@ renderer::RT64Context::~RT64Context() = default;
  
  void renderer::RT64Context::send_dl(const OSTask* task) {
      check_texture_pack_actions();
-+    if (app->enhancementConfig.textureLOD.scale != texture_lod_scale) {
++    if ((app->enhancementConfig.textureLOD.scale != texture_lod_scale) ||
++        (app->enhancementConfig.textureFilter.forcePoint != texture_filter_point)) {
 +        app->enhancementConfig.textureLOD.scale = texture_lod_scale;
++        app->enhancementConfig.textureFilter.forcePoint = texture_filter_point;
 +        app->updateEnhancementConfig();
 +    }
      app->state->rsp->reset();
@@ -1299,7 +1314,7 @@ index a7954c7..4af6b61 100644
  }
  
  void renderer::RT64Context::send_dummy_workload(uint32_t fb_address) {
-@@ -351,6 +395,12 @@ void renderer::RT64Context::send_dummy_workload(uint32_t fb_address) {
+@@ -351,6 +400,12 @@ void renderer::RT64Context::send_dummy_workload(uint32_t fb_address) {
      // G_AC_NONE | G_ZS_PIXEL | G_RM_NOOP | G_RM_NOOP2
      app->state->rdp->setOtherMode(0x382C30, 0);
      app->state->rdp->fillRect(0, 0, 320 << 2, 240 << 2);
@@ -1312,7 +1327,7 @@ index a7954c7..4af6b61 100644
      app->state->fullSync();
      app->state->listProcessEnd();
  }
-@@ -360,6 +410,12 @@ void renderer::RT64Context::update_screen() {
+@@ -360,6 +415,12 @@ void renderer::RT64Context::update_screen() {
      app->updateScreen();
  }
  
@@ -1325,7 +1340,7 @@ index a7954c7..4af6b61 100644
  void renderer::RT64Context::shutdown() {
      if (app != nullptr) {
          app->end();
-@@ -498,6 +554,22 @@ std::unique_ptr<ultramodern::renderer::RendererContext> renderer::create_render_
+@@ -498,6 +559,26 @@ std::unique_ptr<ultramodern::renderer::RendererContext> renderer::create_render_
      return std::make_unique<renderer::RT64Context>(rdram, window_handle, presentation_mode, developer_mode);
  }
  
@@ -1343,6 +1358,10 @@ index a7954c7..4af6b61 100644
 +
 +void renderer::set_texture_lod(TextureLOD lod) {
 +    texture_lod_scale = lod == TextureLOD::Sharp;
++}
++
++void renderer::set_texture_filter(TextureFilter filter) {
++    texture_filter_point = filter == TextureFilter::Nearest;
 +}
 +
  bool renderer::RT64SamplePositionsSupported() {
