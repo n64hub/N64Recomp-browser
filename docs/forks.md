@@ -647,7 +647,8 @@ rt64 87037a9           RT64_GAME_FRAME_WORKLOADS: two frames with different coun
                        in order, not by position: Mario Party's Toad in his corner of the board is a workload of its
                        own camera that comes and goes, and at each change every workload after his was paired with
                        another's, Toad's with the board's (1951.75 apart), so Toad on his cloud was drawn huge in the
-                       middle of the board between frames. Frames with as many keep the pairing in order
+                       middle of the board between frames. Frames with as many keep the pairing in order unless shifted
+                       (6ee9b9e)
 rt64 4e6ef9a           RT64_GAME_FRAME_WORKLOADS: a held frame ends when the game waits for a free present, not when
                        the present queue is full, which only says its next present will wait: the rest of the frame
                        came before that present, and Mario Party 2 drew a frame in two 2-20 times in 5.5 minutes, its
@@ -1808,4 +1809,17 @@ N64Recomp 72afe79      a reloc made NONE once its reference symbol is written in
                        (SectionAbsolute): it kept the reference section's index, which the recompiler looked up among
                        the ELF's own sections, a read past their end that crashed a patches' run now and then on
                        Windows. Upstream's bug too; the output is unchanged
+rt64 a14f6f1           RT64_INTERPOLATE_RECT_SCROLLS: a rect cut at a held edge (the scissor's) pairs when its free edge
+                       moved less than its longer side over both axes and frames, and less than half the scissor that
+                       way, not less than its side the way it was cut: Mario Party 3's Parasol Plummet scrolls its
+                       wall's strips up 5 rows a game frame, and the strip crossing the top of the picture went
+                       unpaired, a row of black across the top for a frame in 6 of 7170 frames at 1920x1080
+rt64 6ee9b9e           RT64_GAME_FRAME_WORKLOADS: two frames' lists of workloads shifted by one, with as many or not,
+                       pair by camera: a second pairing leaves out one workload more of each list where the pairs'
+                       cameras differ the least, and is taken when they differ on average less than a quarter as much as
+                       87037a9's pairing's and it doesn't only leave out pairs of that one. Mario Party 3's four-player
+                       races begin a frame a workload later or earlier several times a minute, and every quarter paired
+                       with another's, not interpolated with its scenes paired by ID; in 80 s of Frigid Bridges it was
+                       taken 10 times in the race, each pairing every quarter with a camera exactly its own, and no
+                       frame drew unlike both neighbours
 ```
