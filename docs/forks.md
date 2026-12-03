@@ -1838,4 +1838,11 @@ rt64 d2035cf           RT64_COPLANAR_OVERLAYS: a triangle wholly off the screen 
                        order, and a triangle's neighbours are tested once each, with an edge-side and a box reject.
                        Working out a whole track cost Rush 2's page two fifths of its presents in a race: 259 against
                        Pages' 242 now, where the exact work drew 145 against 239
+rt64 06543e1           Texture filter: textureFilter.forcePoint (off by default, a checkbox in the debug UI's
+                       enhancements) samples every texture at its nearest texel, models included; off, the shader
+                       descriptions are the game's own and prebuilt shader lists still match
+rt64 aa0fa34           RT64_COPLANAR_OVERLAYS: the corners in one open-addressed table read once per corner of a call,
+                       each vertex's off-screen tests and each triangle's box worked out once, and an off-screen
+                       triangle kept only as its layer. Every call gets the same depths and runs, bit for bit; draw()
+                       takes 15% less time over five replayed frames of Rush 2's race (wasm)
 ```
