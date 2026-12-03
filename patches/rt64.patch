@@ -1,4 +1,4 @@
-rt64: https://github.com/n64hub/rt64-web a14f6f19c321402597bd049045a4b1b3abcdb2c2
+rt64: https://github.com/n64hub/rt64-web 6ee9b9ea1bf1c72bbf626862693cf20d8bc24629
 on upstream 5473732a822a4423b5696e7cb18fecc425a59875 (tools/export_patches.sh)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
@@ -3926,20 +3926,21 @@ index 5c3c4d2..cba893c 100644
  
          uint32_t rdramUsed;
 diff --git a/src/hle/rt64_game_frame.cpp b/src/hle/rt64_game_frame.cpp
-index 87392d0..59d7984 100644
+index 87392d0..480cd10 100644
 --- a/src/hle/rt64_game_frame.cpp
 +++ b/src/hle/rt64_game_frame.cpp
-@@ -2,6 +2,9 @@
+@@ -2,6 +2,10 @@
  // RT64
  //
  
 +#include <algorithm>
 +#include <cfloat>
++#include <limits>
 +
  #include "common/rt64_math.h"
  
  #include "rt64_game_frame.h"
-@@ -48,6 +51,13 @@ namespace RT64 {
+@@ -48,6 +52,13 @@ namespace RT64 {
          const FramebufferPair &fbPair = workload.fbPairs[proj.fbPairIndex];
          const Projection &fbProj = fbPair.projections[proj.projectionIndex];
          const GameIndices::Projection &firstProj = scene.projections.front();
@@ -3953,7 +3954,7 @@ index 87392d0..59d7984 100644
          if (!areFramebufferPairsCompatible(workloadQueue, { firstProj.workloadIndex, firstProj.fbPairIndex }, { proj.workloadIndex, proj.fbPairIndex })) {
              return false;
          }
-@@ -168,6 +178,55 @@ namespace RT64 {
+@@ -168,6 +179,55 @@ namespace RT64 {
          return (lhs.first < rhs.first) || ((lhs.first == rhs.first) && lhs.second < rhs.second);
      }
  
@@ -4009,7 +4010,7 @@ index 87392d0..59d7984 100644
      struct MatchCandidate {
          uint32_t curIndex = 0;
          uint32_t prevIndex = 0;
-@@ -188,6 +247,7 @@ namespace RT64 {
+@@ -188,6 +248,7 @@ namespace RT64 {
          float positionDifference = FLT_MAX;
          float orientationDifference = FLT_MAX;
          float screenSpaceDifference = FLT_MAX;
@@ -4017,7 +4018,7 @@ index 87392d0..59d7984 100644
          bool valid = false;
  
          float computeDifference() const {
-@@ -212,10 +272,269 @@ namespace RT64 {
+@@ -212,10 +273,269 @@ namespace RT64 {
                  totalDiff += screenSpaceDifference * ScreenSpaceDiffScale;
              }
  
@@ -4287,7 +4288,7 @@ index 87392d0..59d7984 100644
      TransformMatchResult computeTransformMatch(const hlslpp::float4x4 &curTransform, const hlslpp::float4x4 &curViewProj, const hlslpp::float4x4 &prevTransform, const hlslpp::float4x4 &prevViewProj, const RigidBody *prevRigidBody) {
          TransformMatchResult matchResult;
  
-@@ -226,31 +545,1944 @@ namespace RT64 {
+@@ -226,31 +546,1992 @@ namespace RT64 {
              return matchResult;
          }
  
@@ -4296,7 +4297,6 @@ index 87392d0..59d7984 100644
 -        hlslpp::float3 prevPos = prevTransform[3].xyz;
 -        if (prevRigidBody != nullptr) {
 -            prevPos += prevRigidBody->linearVelocity;
--        }
 +#   if RT64_SKIP_COLLAPSED_MATCHES
 +        // Nor between one that collapses what it draws (a zero determinant) and one that doesn't: a game hides an object
 +        // by scaling it to 0 or loading a matrix of zeros, and the frames between drew a matrix that no game frame had.
@@ -4354,6 +4354,16 @@ index 87392d0..59d7984 100644
 +        // and what it draws would be interpolated from another camera's place for a frame. So the longer list's extra
 +        // workloads are left out where the cameras of the pairs that are left differ the least, still in order.
 +        //
++        // Two lists can also be shifted by one with as many workloads or not: a split screen's frame that begins a
++        // workload later or earlier than the frame before (Mario Party 3's four-player races, several times a minute
++        // where a frame draws one workload less, and about once in 11,000 frames where both draw all eight) paired
++        // every quarter with another's. So one workload more is also left out of each list, again where the cameras of
++        // the pairs left differ the least, and that pairing is taken when its pairs' cameras differ on average less
++        // than a quarter as much as the other's. Only the ratio counts: those races' quarters have cameras that differ
++        // by less than 1.5 in all, so no difference is too small to tell two cameras apart. A pairing that only leaves
++        // out pairs of the first (the same workloads of both lists, a camera that moved far or cut) is never taken:
++        // those pairs' cameras just moved, and the lists aren't shifted.
++        //
 +        // A workload's camera is its first perspective projection's, or its first orthographic one's if it has none.
 +        auto workloadCamera = [&](uint32_t workloadIndex) -> const Projection * {
 +            const Workload &workload = workloadQueue.workloads[workloadIndex];
@@ -4393,43 +4403,81 @@ index 87392d0..59d7984 100644
 +            return std::isfinite(difference) ? difference : 1e12;
 +        };
 +
-+        // Every workload of the shorter list is paired with one of the longer's, in order, for the least difference in
-+        // all: cost(i, j) is the least for the longer's first i and the shorter's first j.
++        // A pairing leaves out s of the shorter list's workloads and n - m + s of the longer's, in order, for the least
++        // difference in all: cost(s, i, j) is the least for the longer's first i and the shorter's first j, infinite
++        // where they can't leave out that many.
 +        const bool curLonger = curDrawn.size() > prevDrawn.size();
 +        const std::vector<uint32_t> &longer = curLonger ? curDrawn : prevDrawn;
 +        const std::vector<uint32_t> &shorter = curLonger ? prevDrawn : curDrawn;
 +        const size_t n = longer.size();
 +        const size_t m = shorter.size();
-+        auto pairDifference = [&](size_t i, size_t j) {
-+            return curLonger ? cameraDifference(longer[i], shorter[j]) : cameraDifference(shorter[j], longer[i]);
-+        };
++        thread_local std::vector<double> differences;
++        differences.resize(n * m);
++        for (size_t i = 0; i < n; i++) {
++            for (size_t j = 0; j < m; j++) {
++                differences[i * m + j] = curLonger ? cameraDifference(longer[i], shorter[j]) : cameraDifference(shorter[j], longer[i]);
++            }
++        }
 +
 +        thread_local std::vector<double> costs;
-+        costs.assign((n + 1) * (m + 1), 0.0);
-+        auto cost = [&](size_t i, size_t j) -> double & { return costs[i * (m + 1) + j]; };
-+        for (size_t i = 1; i <= n; i++) {
-+            for (size_t j = 1; (j <= m) && (j <= i); j++) {
-+                const double paired = cost(i - 1, j - 1) + pairDifference(i - 1, j - 1);
-+                cost(i, j) = (j < i) ? std::min(paired, cost(i - 1, j)) : paired;
++        costs.assign(2 * (n + 1) * (m + 1), std::numeric_limits<double>::infinity());
++        auto cost = [&](size_t s, size_t i, size_t j) -> double & { return costs[(s * (n + 1) + i) * (m + 1) + j]; };
++        cost(0, 0, 0) = 0.0;
++        for (size_t s = 0; s < 2; s++) {
++            for (size_t i = 0; i <= n; i++) {
++                for (size_t j = 0; j <= m; j++) {
++                    double &c = cost(s, i, j);
++                    if ((i > 0) && (j > 0)) {
++                        c = std::min(c, cost(s, i - 1, j - 1) + differences[(i - 1) * m + (j - 1)]);
++                    }
++
++                    if (i > 0) {
++                        c = std::min(c, cost(s, i - 1, j));
++                    }
++
++                    if ((s > 0) && (j > 0)) {
++                        c = std::min(c, cost(s - 1, i, j - 1));
++                    }
++                }
 +            }
 +        }
 +
 +        // Walked back from the end, a tie leaves out the later workload, so lists whose cameras all agree keep the
 +        // pairing in order.
-+        size_t i = n;
-+        size_t j = m;
-+        while (j > 0) {
-+            if ((j < i) && (cost(i - 1, j) <= cost(i, j))) {
-+                i--;
-+                continue;
++        auto walk = [&](size_t s, std::vector<std::pair<uint32_t, uint32_t>> &pairs) {
++            pairs.clear();
++            size_t i = n;
++            size_t j = m;
++            while (j > 0) {
++                if ((i > 0) && (cost(s, i - 1, j) <= cost(s, i, j))) {
++                    i--;
++                }
++                else if ((s > 0) && (cost(s - 1, i, j - 1) <= cost(s, i, j))) {
++                    s--;
++                    j--;
++                }
++                else {
++                    pairs.emplace_back(curLonger ? longer[i - 1] : shorter[j - 1], curLonger ? shorter[j - 1] : longer[i - 1]);
++                    i--;
++                    j--;
++                }
 +            }
 +
-+            drawnPairs.emplace_back(curLonger ? longer[i - 1] : shorter[j - 1], curLonger ? shorter[j - 1] : longer[i - 1]);
-+            i--;
-+            j--;
-+        }
++            std::reverse(pairs.begin(), pairs.end());
++        };
 +
-+        std::reverse(drawnPairs.begin(), drawnPairs.end());
++        walk(0, drawnPairs);
++        if ((m >= 2) && ((cost(1, n, m) / double(m - 1)) * 4.0 < (cost(0, n, m) / double(m)))) {
++            thread_local std::vector<std::pair<uint32_t, uint32_t>> shiftedPairs;
++            walk(1, shiftedPairs);
++            const bool shifted = std::any_of(shiftedPairs.begin(), shiftedPairs.end(), [&](const std::pair<uint32_t, uint32_t> &pair) {
++                return std::find(drawnPairs.begin(), drawnPairs.end(), pair) == drawnPairs.end();
++            });
++
++            if (shifted) {
++                drawnPairs.swap(shiftedPairs);
++            }
++        }
 +    }
 +#endif
 +
@@ -6197,32 +6245,26 @@ index 87392d0..59d7984 100644
 +                    break;
 +                }
 +            }
-+        }
-+
+         }
+ 
+-        matchResult.positionDifference = hlslpp::length(curPos - prevPos);
 +        for (size_t r = 0; r < curRects.size(); r++) {
 +            const DrawCall &curCall = *curRects[r].call;
 +            if (curFound[r] >= prevRects.size()) {
 +                continue;
 +            }
  
--        matchResult.positionDifference = hlslpp::length(curPos - prevPos);
+-        // Compute the dot product difference between the normalized XYZ vectors of the 3x3 matrices.
+-        matchResult.orientationDifference =
+-            (1.0f - hlslpp::dot(hlslpp::normalize(curTransform[0].xyz), hlslpp::normalize(prevTransform[0].xyz))) +
+-            (1.0f - hlslpp::dot(hlslpp::normalize(curTransform[1].xyz), hlslpp::normalize(prevTransform[1].xyz))) +
+-            (1.0f - hlslpp::dot(hlslpp::normalize(curTransform[2].xyz), hlslpp::normalize(prevTransform[2].xyz)));
 +            for (uint32_t t = 0; t < curCall.tileCount; t++) {
 +                if ((curCall.tileIndex + t) < tileUsers.size()) {
 +                    tileUsers[curCall.tileIndex + t]++;
 +                }
 +            }
 +        }
- 
--        // Compute the dot product difference between the normalized XYZ vectors of the 3x3 matrices.
--        matchResult.orientationDifference =
--            (1.0f - hlslpp::dot(hlslpp::normalize(curTransform[0].xyz), hlslpp::normalize(prevTransform[0].xyz))) +
--            (1.0f - hlslpp::dot(hlslpp::normalize(curTransform[1].xyz), hlslpp::normalize(prevTransform[1].xyz))) +
--            (1.0f - hlslpp::dot(hlslpp::normalize(curTransform[2].xyz), hlslpp::normalize(prevTransform[2].xyz)));
-+        // A tile's corners are in quarter texels, and the shader subtracts them from the texcoords it scaled.
-+        for (uint32_t tileIndex : tilesAsked) {
-+            if (tileDiffers[tileIndex] || (tileAsks[tileIndex] < tileUsers[tileIndex])) {
-+                continue;
-+            }
  
 -        // Compute the difference between the screen-space position of both transforms on their respective projections.
 -        hlslpp::float4 prevScreenPos = hlslpp::mul(prevTransform[3], prevViewProj);
@@ -6233,6 +6275,12 @@ index 87392d0..59d7984 100644
 -        
 -        matchResult.valid = true;
 -        return matchResult;
++        // A tile's corners are in quarter texels, and the shader subtracts them from the texcoords it scaled.
++        for (uint32_t tileIndex : tilesAsked) {
++            if (tileDiffers[tileIndex] || (tileAsks[tileIndex] < tileUsers[tileIndex])) {
++                continue;
++            }
++
 +            const TileSlide &slide = tileSlides[tileIndex];
 +            const interop::RDPTile &tile = curData.rdpTiles[tileIndex];
 +            GameFrameMap::TileMap &tileMap = workloadMap.tiles[tileIndex];
@@ -6253,7 +6301,7 @@ index 87392d0..59d7984 100644
  
      void GameFrame::match(RenderWorker *worker, WorkloadQueue &workloadQueue, const GameFrame &prevFrame, BufferUploader *velocityUploader, bool &velocityUploaderUsed, bool &tileInterpolationUsed, bool &lookAtInterpolationUsed) {
          tileInterpolationUsed = false;
-@@ -260,17 +2492,52 @@ namespace RT64 {
+@@ -260,17 +2541,49 @@ namespace RT64 {
          thread_local std::unordered_map<uint32_t, ModifiedBuffers> workloadsModified;
          workloadsModified.clear();
  
@@ -6261,8 +6309,9 @@ index 87392d0..59d7984 100644
 -            if (w >= prevFrame.workloads.size()) {
 -                continue;
 +#if RT64_GAME_FRAME_WORKLOADS
-+        // The workloads of a frame that draw are paired with the frame before's in their order, and one that draws
-+        // nothing (a task of the game's that isn't a display list) is left out, so it can't shift the rest.
++        // The workloads of a frame that draw are paired with the frame before's by their cameras (alignDrawnWorkloads),
++        // and one that draws nothing (a task of the game's that isn't a display list) is left out, so it can't shift
++        // the rest.
 +        thread_local std::vector<uint32_t> curDrawn;
 +        thread_local std::vector<uint32_t> prevDrawn;
 +        auto drawnWorkloads = [&](const std::vector<uint32_t> &frameWorkloads, std::vector<uint32_t> &drawn) {
@@ -6271,7 +6320,7 @@ index 87392d0..59d7984 100644
 +                if (workloadQueue.workloads[workloadIndex].fbPairCount > 0) {
 +                    drawn.emplace_back(workloadIndex);
 +                }
-+            }
+             }
 +        };
 +
 +        drawnWorkloads(workloads, curDrawn);
@@ -6283,16 +6332,12 @@ index 87392d0..59d7984 100644
 +        thread_local std::vector<std::pair<uint32_t, uint32_t>> drawnPairs;
 +        drawnPairs.clear();
 +#if RT64_GAME_FRAME_WORKLOADS
-+        if (curDrawn.size() != prevDrawn.size()) {
-+            alignDrawnWorkloads(workloadQueue, curDrawn, prevDrawn, drawnPairs);
++        alignDrawnWorkloads(workloadQueue, curDrawn, prevDrawn, drawnPairs);
++#else
++        for (uint32_t w = 0; (w < curDrawn.size()) && (w < prevDrawn.size()); w++) {
++            drawnPairs.emplace_back(curDrawn[w], prevDrawn[w]);
 +        }
-+        else
 +#endif
-+        {
-+            for (uint32_t w = 0; (w < curDrawn.size()) && (w < prevDrawn.size()); w++) {
-+                drawnPairs.emplace_back(curDrawn[w], prevDrawn[w]);
-             }
-+        }
 +
 +        for (const std::pair<uint32_t, uint32_t> &drawnPair : drawnPairs) {
 +            const uint32_t curWorkloadIndex = drawnPair.first;
@@ -6312,7 +6357,7 @@ index 87392d0..59d7984 100644
              const Workload &prevWorkload = workloadQueue.workloads[workloadMap.prevWorkloadIndex];
              workloadMap.viewProjections.clear();
              workloadMap.viewProjections.resize(curWorkload.drawData.viewProjTransforms.size());
-@@ -290,7 +2557,7 @@ namespace RT64 {
+@@ -290,7 +2603,7 @@ namespace RT64 {
              buildTransformIdMap(curWorkload, curWorkload.transformIdMap, curWorkload.transformIgnoredIds);
  
              // Retrieve the matching maps for the current and previous workload.
@@ -6321,7 +6366,7 @@ index 87392d0..59d7984 100644
              const GameFrameMap::WorkloadMap *prevWorkloadMap = nullptr;
              if (prevFrame.matched && prevFrame.frameMap.workloads[workloadMap.prevWorkloadIndex].mapped) {
                  prevWorkloadMap = &prevFrame.frameMap.workloads[workloadMap.prevWorkloadIndex];
-@@ -316,7 +2583,7 @@ namespace RT64 {
+@@ -316,7 +2629,7 @@ namespace RT64 {
              }
  
              if (!modifiedBuffers.empty()) {
@@ -6330,7 +6375,7 @@ index 87392d0..59d7984 100644
              }
  
              // Any transforms tagged with the empty ID will be instantly marked as used and skipped.
-@@ -343,6 +2610,14 @@ namespace RT64 {
+@@ -343,6 +2656,14 @@ namespace RT64 {
                  const hlslpp::float4x4 &curProjTransform = curWorkload.drawData.projTransforms[curProj.transformsIndex];
                  for (uint32_t j = 0; j < prevScenes.size(); j++) {
                      const GameIndices::Projection prevFirstProj = prevScenes[j].projections[0];
@@ -6345,7 +6390,7 @@ index 87392d0..59d7984 100644
                      const Workload &prevWorkload = workloadQueue.workloads[prevFirstProj.workloadIndex];
                      const FramebufferPair &prevFbPair = prevWorkload.fbPairs[prevFirstProj.fbPairIndex];
                      const Projection &prevProj = prevFbPair.projections[prevFirstProj.projectionIndex];
-@@ -356,6 +2631,59 @@ namespace RT64 {
+@@ -356,6 +2677,59 @@ namespace RT64 {
              prevScenesMatched.clear();
              curScenesMatched.resize(curScenes.size());
              prevScenesMatched.resize(prevScenes.size());
@@ -6405,7 +6450,7 @@ index 87392d0..59d7984 100644
              std::stable_sort(matchCandidates.begin(), matchCandidates.end());
              for (const MatchCandidate &candidate : matchCandidates) {
                  if (curScenesMatched[candidate.curIndex]) {
-@@ -375,6 +2703,22 @@ namespace RT64 {
+@@ -375,6 +2749,22 @@ namespace RT64 {
          matchScenes(perspectiveScenes, prevFrame.perspectiveScenes);
          matchScenes(orthographicScenes, prevFrame.orthographicScenes);
  
@@ -6428,7 +6473,7 @@ index 87392d0..59d7984 100644
          if (!workloadsModified.empty()) {
              thread_local std::vector<BufferUploader::Upload> uploads;
              uploads.clear();
-@@ -396,6 +2740,20 @@ namespace RT64 {
+@@ -396,6 +2786,20 @@ namespace RT64 {
          else {
              velocityUploaderUsed = false;
          }
@@ -6449,7 +6494,7 @@ index 87392d0..59d7984 100644
      }
  
      void GameFrame::matchScene(WorkloadQueue &workloadQueue, const GameFrame &prevFrame, const GameScene &curScene, const GameScene &prevScene, std::unordered_map<uint32_t, ModifiedBuffers> &workloadsModified, bool &tileInterpolationUsed, bool &lookAtInterpolationUsed) {
-@@ -403,8 +2761,10 @@ namespace RT64 {
+@@ -403,8 +2807,10 @@ namespace RT64 {
              return;
          }
  
@@ -6462,7 +6507,7 @@ index 87392d0..59d7984 100644
          curCallHashMap.clear();
          prevCallHashMap.clear();
  
-@@ -423,6 +2783,18 @@ namespace RT64 {
+@@ -423,6 +2829,18 @@ namespace RT64 {
              firstPrevWorkloadMap = &prevFrame.frameMap.workloads[firstPrevProjIndices.workloadIndex];
          }
  
@@ -6481,7 +6526,7 @@ index 87392d0..59d7984 100644
          // Build a multimap with all potential compatibilities between draw calls in the projections.
          uint32_t mappedViewProjIndex = UINT32_MAX;
          for (uint32_t p = 0; p < curScene.projections.size(); p++) {
-@@ -480,6 +2852,56 @@ namespace RT64 {
+@@ -480,6 +2898,56 @@ namespace RT64 {
                      viewProjMap.mapped = (curProjGroup.matrixId == G_EX_ID_AUTO);
                  }
  
@@ -6538,7 +6583,7 @@ index 87392d0..59d7984 100644
                  if (viewProjMap.mapped) {
                      if (firstPrevWorkloadMap != nullptr) {
                          const GameFrameMap::ViewProjectionMap &prevViewProjMap = firstPrevWorkloadMap->viewProjections[prevProj.transformsIndex];
-@@ -509,69 +2931,163 @@ namespace RT64 {
+@@ -509,69 +2977,163 @@ namespace RT64 {
              buildCallHashMap(p, prevWorkload, prevProj, prevCallHashMap);
          }
  
@@ -6748,7 +6793,7 @@ index 87392d0..59d7984 100644
          }
  
          // Compute all the differences between transforms and insert them into a vector that will be sorted according to the differences.
-@@ -592,6 +3108,80 @@ namespace RT64 {
+@@ -592,6 +3154,80 @@ namespace RT64 {
              }
          }
  
@@ -6829,7 +6874,7 @@ index 87392d0..59d7984 100644
          ModifiedBuffers modifiedBuffers;
          std::stable_sort(matchCandidates.begin(), matchCandidates.end());
          for (const MatchCandidate candidate : matchCandidates) {
-@@ -606,6 +3196,243 @@ namespace RT64 {
+@@ -606,6 +3242,243 @@ namespace RT64 {
              matchTransform(firstCurWorkload, firstPrevWorkload, firstCurWorkloadMap, firstPrevWorkloadMap, candidate.curIndex, candidate.prevIndex, modifiedBuffers);
          }
  
@@ -7073,7 +7118,7 @@ index 87392d0..59d7984 100644
          if (!modifiedBuffers.empty()) {
              workloadsModified[firstCurProjIndices.workloadIndex].merge(modifiedBuffers);
          }
-@@ -669,17 +3496,160 @@ namespace RT64 {
+@@ -669,17 +3542,160 @@ namespace RT64 {
              const bool wrappedUlt = (curTile.cmt == G_TX_WRAP) && (modulo(integerUlt, curTile.maskt * 4) == modulo(expectedUlt, curTile.maskt * 4));
              const bool wrappedLrs = (curTile.cms == G_TX_WRAP) && (modulo(integerLrs, curTile.masks * 4) == modulo(expectedLrs, curTile.masks * 4));
              const bool wrappedLrt = (curTile.cmt == G_TX_WRAP) && (modulo(integerLrt, curTile.maskt * 4) == modulo(expectedLrt, curTile.maskt * 4));
@@ -7239,7 +7284,7 @@ index 87392d0..59d7984 100644
          }
  
          // Check for look at matches.
-@@ -727,6 +3697,18 @@ namespace RT64 {
+@@ -727,6 +3743,18 @@ namespace RT64 {
          curTransformMap.mapped = true;
          curWorkloadMap.prevTransformsMapped[prevTransformIndex] = true;
  
@@ -7258,7 +7303,7 @@ index 87392d0..59d7984 100644
          uint64_t curVertexHash = 0;
          uint64_t prevVertexHash = 0;
          uint32_t curVertexIndex = curWorkload.drawData.worldTransformVertexIndices[curTransformIndex];
-@@ -782,9 +3764,118 @@ namespace RT64 {
+@@ -782,9 +3810,118 @@ namespace RT64 {
  
              modifiedBuffers.texcoordVelocity = true;
          }
@@ -7378,7 +7423,7 @@ index 87392d0..59d7984 100644
          for (uint32_t c = 0; c < proj.gameCallCount; c++) {
              const GameCall &call = proj.gameCalls[c];
              uint32_t matrixIdHash = 0;
-@@ -802,7 +3893,7 @@ namespace RT64 {
+@@ -802,7 +3939,7 @@ namespace RT64 {
                  doTileMatching = doTileMatching || (group.tileInterpolation == G_EX_COMPONENT_AUTO);
              }
  
