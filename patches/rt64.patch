@@ -1,4 +1,4 @@
-rt64: https://github.com/n64hub/rt64-web 6ee9b9ea1bf1c72bbf626862693cf20d8bc24629
+rt64: https://github.com/n64hub/rt64-web 6af6832f7a58001d59a9c499eb95b596e4b4581c
 on upstream 5473732a822a4423b5696e7cb18fecc425a59875 (tools/export_patches.sh)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
@@ -3926,7 +3926,7 @@ index 5c3c4d2..cba893c 100644
  
          uint32_t rdramUsed;
 diff --git a/src/hle/rt64_game_frame.cpp b/src/hle/rt64_game_frame.cpp
-index 87392d0..480cd10 100644
+index 87392d0..cd3464c 100644
 --- a/src/hle/rt64_game_frame.cpp
 +++ b/src/hle/rt64_game_frame.cpp
 @@ -2,6 +2,10 @@
@@ -4288,7 +4288,7 @@ index 87392d0..480cd10 100644
      TransformMatchResult computeTransformMatch(const hlslpp::float4x4 &curTransform, const hlslpp::float4x4 &curViewProj, const hlslpp::float4x4 &prevTransform, const hlslpp::float4x4 &prevViewProj, const RigidBody *prevRigidBody) {
          TransformMatchResult matchResult;
  
-@@ -226,31 +546,1992 @@ namespace RT64 {
+@@ -226,31 +546,2037 @@ namespace RT64 {
              return matchResult;
          }
  
@@ -4930,9 +4930,54 @@ index 87392d0..480cd10 100644
 +        // frame as the box opens and closes, and the run from the start went on past a culled glyph to the next font
 +        // page: 18 of the bio's glyphs had another glyph for their own and were drawn where the game put them in the
 +        // frames between, the rest of their lines gliding past them.
++        // And there, a run stops at a pair that moved farther than the rect's shorter side where a look-alike of either
++        // is a quarter as far or less from the other, and less than the rect's longer side (movedLess): the order went
++        // on past a rect come or gone of the same picture as those beside it, each taking the one a place along, which
++        // the look-alike beside it is. Mario Party 3's Vine With Me draws its canopy and its trunks as rows of strips
++        // 124 and 150 pixels wide, and as a row scrolls a strip comes in past the scissor's right edge at its end: the
++        // run from the end paired that strip with the one 139.5 or 148 pixels left of it, and each strip before it
++        // with the one before its own, a few pixels away, so in the frames between the strips slid most of their
++        // width across the picture against the leaves around them, the background snapping sideways a few times a
++        // second. A quarter as far, not just nearer: a line of text drawn twice for its shadow, a pixel apart, has a
++        // look-alike of every glyph nearer than the glyph's own as the line slides a few pixels a game frame.
++        auto nearerLookAlike = [&](size_t c, size_t p) {
++            const DrawCall &a = *curRects[c].call;
++            const DrawCall &b = *prevRects[p].call;
++            if (untextured || (curRects.size() == prevRects.size())) {
++                return false;
++            }
++
++            auto moveOf = [](const DrawCall &x, const DrawCall &y) {
++                return std::max(abs(y.gameRect.ulx - x.gameRect.ulx), abs(y.gameRect.uly - x.gameRect.uly));
++            };
++
++            const int32_t shorter = std::min(a.gameRect.lrx - a.gameRect.ulx, a.gameRect.lry - a.gameRect.uly);
++            const int32_t move = moveOf(a, b);
++            if (move <= shorter) {
++                return false;
++            }
++
++            for (size_t j = 0; j < prevRects.size(); j++) {
++                const DrawCall &o = *prevRects[j].call;
++                if ((j != p) && ((moveOf(a, o) * 4) <= move) && movedLess(a, o) && sameLook(a, o) && sameCorners(curRects[c], prevRects[j], true)) {
++                    return true;
++                }
++            }
++
++            for (size_t k = 0; k < curRects.size(); k++) {
++                const DrawCall &o = *curRects[k].call;
++                if ((k != c) && ((moveOf(o, b) * 4) <= move) && movedLess(o, b) && sameLook(o, b) && sameCorners(curRects[k], prevRects[p], true)) {
++                    return true;
++                }
++            }
++
++            return false;
++        };
++
 +        auto sameInOrder = [&](size_t c, size_t p) {
 +            return sameLook(*curRects[c].call, *prevRects[p].call) &&
-+                (untextured || (curRects.size() == prevRects.size()) || sameCorners(curRects[c], prevRects[p], true));
++                (untextured || (curRects.size() == prevRects.size()) || sameCorners(curRects[c], prevRects[p], true)) &&
++                !nearerLookAlike(c, p);
 +        };
 +
 +        const size_t commonCount = std::min(curRects.size(), prevRects.size());
@@ -6301,7 +6346,7 @@ index 87392d0..480cd10 100644
  
      void GameFrame::match(RenderWorker *worker, WorkloadQueue &workloadQueue, const GameFrame &prevFrame, BufferUploader *velocityUploader, bool &velocityUploaderUsed, bool &tileInterpolationUsed, bool &lookAtInterpolationUsed) {
          tileInterpolationUsed = false;
-@@ -260,17 +2541,49 @@ namespace RT64 {
+@@ -260,17 +2586,49 @@ namespace RT64 {
          thread_local std::unordered_map<uint32_t, ModifiedBuffers> workloadsModified;
          workloadsModified.clear();
  
@@ -6357,7 +6402,7 @@ index 87392d0..480cd10 100644
              const Workload &prevWorkload = workloadQueue.workloads[workloadMap.prevWorkloadIndex];
              workloadMap.viewProjections.clear();
              workloadMap.viewProjections.resize(curWorkload.drawData.viewProjTransforms.size());
-@@ -290,7 +2603,7 @@ namespace RT64 {
+@@ -290,7 +2648,7 @@ namespace RT64 {
              buildTransformIdMap(curWorkload, curWorkload.transformIdMap, curWorkload.transformIgnoredIds);
  
              // Retrieve the matching maps for the current and previous workload.
@@ -6366,7 +6411,7 @@ index 87392d0..480cd10 100644
              const GameFrameMap::WorkloadMap *prevWorkloadMap = nullptr;
              if (prevFrame.matched && prevFrame.frameMap.workloads[workloadMap.prevWorkloadIndex].mapped) {
                  prevWorkloadMap = &prevFrame.frameMap.workloads[workloadMap.prevWorkloadIndex];
-@@ -316,7 +2629,7 @@ namespace RT64 {
+@@ -316,7 +2674,7 @@ namespace RT64 {
              }
  
              if (!modifiedBuffers.empty()) {
@@ -6375,7 +6420,7 @@ index 87392d0..480cd10 100644
              }
  
              // Any transforms tagged with the empty ID will be instantly marked as used and skipped.
-@@ -343,6 +2656,14 @@ namespace RT64 {
+@@ -343,6 +2701,14 @@ namespace RT64 {
                  const hlslpp::float4x4 &curProjTransform = curWorkload.drawData.projTransforms[curProj.transformsIndex];
                  for (uint32_t j = 0; j < prevScenes.size(); j++) {
                      const GameIndices::Projection prevFirstProj = prevScenes[j].projections[0];
@@ -6390,7 +6435,7 @@ index 87392d0..480cd10 100644
                      const Workload &prevWorkload = workloadQueue.workloads[prevFirstProj.workloadIndex];
                      const FramebufferPair &prevFbPair = prevWorkload.fbPairs[prevFirstProj.fbPairIndex];
                      const Projection &prevProj = prevFbPair.projections[prevFirstProj.projectionIndex];
-@@ -356,6 +2677,59 @@ namespace RT64 {
+@@ -356,6 +2722,59 @@ namespace RT64 {
              prevScenesMatched.clear();
              curScenesMatched.resize(curScenes.size());
              prevScenesMatched.resize(prevScenes.size());
@@ -6450,7 +6495,7 @@ index 87392d0..480cd10 100644
              std::stable_sort(matchCandidates.begin(), matchCandidates.end());
              for (const MatchCandidate &candidate : matchCandidates) {
                  if (curScenesMatched[candidate.curIndex]) {
-@@ -375,6 +2749,22 @@ namespace RT64 {
+@@ -375,6 +2794,22 @@ namespace RT64 {
          matchScenes(perspectiveScenes, prevFrame.perspectiveScenes);
          matchScenes(orthographicScenes, prevFrame.orthographicScenes);
  
@@ -6473,7 +6518,7 @@ index 87392d0..480cd10 100644
          if (!workloadsModified.empty()) {
              thread_local std::vector<BufferUploader::Upload> uploads;
              uploads.clear();
-@@ -396,6 +2786,20 @@ namespace RT64 {
+@@ -396,6 +2831,20 @@ namespace RT64 {
          else {
              velocityUploaderUsed = false;
          }
@@ -6494,7 +6539,7 @@ index 87392d0..480cd10 100644
      }
  
      void GameFrame::matchScene(WorkloadQueue &workloadQueue, const GameFrame &prevFrame, const GameScene &curScene, const GameScene &prevScene, std::unordered_map<uint32_t, ModifiedBuffers> &workloadsModified, bool &tileInterpolationUsed, bool &lookAtInterpolationUsed) {
-@@ -403,8 +2807,10 @@ namespace RT64 {
+@@ -403,8 +2852,10 @@ namespace RT64 {
              return;
          }
  
@@ -6507,7 +6552,7 @@ index 87392d0..480cd10 100644
          curCallHashMap.clear();
          prevCallHashMap.clear();
  
-@@ -423,6 +2829,18 @@ namespace RT64 {
+@@ -423,6 +2874,18 @@ namespace RT64 {
              firstPrevWorkloadMap = &prevFrame.frameMap.workloads[firstPrevProjIndices.workloadIndex];
          }
  
@@ -6526,7 +6571,7 @@ index 87392d0..480cd10 100644
          // Build a multimap with all potential compatibilities between draw calls in the projections.
          uint32_t mappedViewProjIndex = UINT32_MAX;
          for (uint32_t p = 0; p < curScene.projections.size(); p++) {
-@@ -480,6 +2898,56 @@ namespace RT64 {
+@@ -480,6 +2943,56 @@ namespace RT64 {
                      viewProjMap.mapped = (curProjGroup.matrixId == G_EX_ID_AUTO);
                  }
  
@@ -6583,7 +6628,7 @@ index 87392d0..480cd10 100644
                  if (viewProjMap.mapped) {
                      if (firstPrevWorkloadMap != nullptr) {
                          const GameFrameMap::ViewProjectionMap &prevViewProjMap = firstPrevWorkloadMap->viewProjections[prevProj.transformsIndex];
-@@ -509,69 +2977,163 @@ namespace RT64 {
+@@ -509,69 +3022,163 @@ namespace RT64 {
              buildCallHashMap(p, prevWorkload, prevProj, prevCallHashMap);
          }
  
@@ -6793,7 +6838,7 @@ index 87392d0..480cd10 100644
          }
  
          // Compute all the differences between transforms and insert them into a vector that will be sorted according to the differences.
-@@ -592,6 +3154,80 @@ namespace RT64 {
+@@ -592,6 +3199,80 @@ namespace RT64 {
              }
          }
  
@@ -6874,7 +6919,7 @@ index 87392d0..480cd10 100644
          ModifiedBuffers modifiedBuffers;
          std::stable_sort(matchCandidates.begin(), matchCandidates.end());
          for (const MatchCandidate candidate : matchCandidates) {
-@@ -606,6 +3242,243 @@ namespace RT64 {
+@@ -606,6 +3287,243 @@ namespace RT64 {
              matchTransform(firstCurWorkload, firstPrevWorkload, firstCurWorkloadMap, firstPrevWorkloadMap, candidate.curIndex, candidate.prevIndex, modifiedBuffers);
          }
  
@@ -7118,7 +7163,7 @@ index 87392d0..480cd10 100644
          if (!modifiedBuffers.empty()) {
              workloadsModified[firstCurProjIndices.workloadIndex].merge(modifiedBuffers);
          }
-@@ -669,17 +3542,160 @@ namespace RT64 {
+@@ -669,17 +3587,160 @@ namespace RT64 {
              const bool wrappedUlt = (curTile.cmt == G_TX_WRAP) && (modulo(integerUlt, curTile.maskt * 4) == modulo(expectedUlt, curTile.maskt * 4));
              const bool wrappedLrs = (curTile.cms == G_TX_WRAP) && (modulo(integerLrs, curTile.masks * 4) == modulo(expectedLrs, curTile.masks * 4));
              const bool wrappedLrt = (curTile.cmt == G_TX_WRAP) && (modulo(integerLrt, curTile.maskt * 4) == modulo(expectedLrt, curTile.maskt * 4));
@@ -7284,7 +7329,7 @@ index 87392d0..480cd10 100644
          }
  
          // Check for look at matches.
-@@ -727,6 +3743,18 @@ namespace RT64 {
+@@ -727,6 +3788,18 @@ namespace RT64 {
          curTransformMap.mapped = true;
          curWorkloadMap.prevTransformsMapped[prevTransformIndex] = true;
  
@@ -7303,7 +7348,7 @@ index 87392d0..480cd10 100644
          uint64_t curVertexHash = 0;
          uint64_t prevVertexHash = 0;
          uint32_t curVertexIndex = curWorkload.drawData.worldTransformVertexIndices[curTransformIndex];
-@@ -782,9 +3810,118 @@ namespace RT64 {
+@@ -782,9 +3855,118 @@ namespace RT64 {
  
              modifiedBuffers.texcoordVelocity = true;
          }
@@ -7423,7 +7468,7 @@ index 87392d0..480cd10 100644
          for (uint32_t c = 0; c < proj.gameCallCount; c++) {
              const GameCall &call = proj.gameCalls[c];
              uint32_t matrixIdHash = 0;
-@@ -802,7 +3939,7 @@ namespace RT64 {
+@@ -802,7 +3984,7 @@ namespace RT64 {
                  doTileMatching = doTileMatching || (group.tileInterpolation == G_EX_COMPONENT_AUTO);
              }
  
@@ -11995,10 +12040,10 @@ index 08d9d2f..c5e7cf8 100644
          }
 diff --git a/src/render/rt64_coplanar_overlays.h b/src/render/rt64_coplanar_overlays.h
 new file mode 100644
-index 0000000..36fcc5d
+index 0000000..c300173
 --- /dev/null
 +++ b/src/render/rt64_coplanar_overlays.h
-@@ -0,0 +1,507 @@
+@@ -0,0 +1,530 @@
 +//
 +// RT64
 +//
@@ -12028,9 +12073,12 @@ index 0000000..36fcc5d
 +// overlayRunCount, in the renderer's coplanarRunVector), and pulls each one's viewport's far end in by it. It keeps what
 +// each call got for the presents after the first that draw the same workload (CoplanarOverlayPair, below): a game frame
 +// is presented several times at a display's rate, and working it out again at each cost a page most of its presents.
-+// The corners are kept in flat maps (CoplanarCornerMap), which allocate nothing once grown. The code is here,
-+// not in rt64_framebuffer_renderer.cpp, so that the lines it adds there are few, and stay off the ones a game's own
-+// change to that file is likely to touch.
++// The triangles and corners a call is worked out against are not kept with the pair: one set of them serves every
++// pair, since a pair needs them again only where a call differs from the one kept, and then rebuilds them from its
++// kept calls. Kept with each pair, they held up to 32 copies of a large scene's (about 4 MB each where a racing game
++// draws a whole track), enough to run a page's heap out. The corners are in flat maps (CoplanarCornerMap), which
++// allocate nothing once grown. The code is here, not in rt64_framebuffer_renderer.cpp, so that the lines it adds there
++// are few, and stay off the ones a game's own change to that file is likely to touch.
 +
 +#pragma once
 +
@@ -12386,7 +12434,8 @@ index 0000000..36fcc5d
 +    // indices and calls, fixed once its RSP work is done, and on the scales and drawsNothing given with it, which are
 +    // kept and compared. A call that differs from the one kept at its place in the pair (another scale after a resize, a
 +    // workload drawn only up to a call in the debugger) has its own worked out again, after the overlays are brought up
-+    // to it by drawing the kept calls before it again.
++    // to it by drawing the kept calls before it again, in the pairs' shared overlays (CoplanarOverlayPairs), emptied as
++    // each pair begins.
 +    struct CoplanarOverlayPair {
 +        struct Call {
 +            const GameCall *call;
@@ -12403,12 +12452,15 @@ index 0000000..36fcc5d
 +        uint64_t lastUse = 0;
 +        std::vector<Call> calls;
 +        std::vector<CoplanarOverlays::Run> runs;
-+        CoplanarOverlays overlays;
-+        std::vector<CoplanarOverlays::Run> replayRuns;
 +
-+        // How many of the kept calls the overlays have drawn, and the place of this present's next call.
++        // How many of the kept calls the shared overlays have drawn since this pair began, and the place of this present's
++        // next call.
 +        uint32_t drawn = 0;
 +        uint32_t cursor = 0;
++
++        // The shared overlays and their scratch runs, set by CoplanarOverlayPairs::begin().
++        CoplanarOverlays *overlaysPtr = nullptr;
++        std::vector<CoplanarOverlays::Run> *replayRunsPtr = nullptr;
 +
 +        // Forgets every call, for another workload's pair.
 +        void reset(uint64_t newWorkloadId, uint32_t newFbPairIndex) {
@@ -12416,7 +12468,6 @@ index 0000000..36fcc5d
 +            fbPairIndex = newFbPairIndex;
 +            calls.clear();
 +            runs.clear();
-+            overlays.reset();
 +            drawn = 0;
 +            cursor = 0;
 +        }
@@ -12425,6 +12476,8 @@ index 0000000..36fcc5d
 +        float draw(const DrawData &drawData, const GameCall &call, bool drawsNothing, float scaleX, float scaleY,
 +            std::vector<CoplanarOverlays::Run> &frameRuns, uint32_t &runStart, uint32_t &runCount)
 +        {
++            CoplanarOverlays &overlays = *overlaysPtr;
++            std::vector<CoplanarOverlays::Run> &replayRuns = *replayRunsPtr;
 +            const bool same = (cursor < calls.size()) && (calls[cursor].call == &call) && (calls[cursor].drawsNothing == drawsNothing) &&
 +                (calls[cursor].scaleX == scaleX) && (calls[cursor].scaleY == scaleY);
 +            if (!same) {
@@ -12459,11 +12512,16 @@ index 0000000..36fcc5d
 +        }
 +    };
 +
-+    // The pairs of the workloads presented lately, more than a present draws.
++    // The pairs of the workloads presented lately, more than a present draws, and the overlays they share.
 +    struct CoplanarOverlayPairs {
 +        static constexpr size_t MaxPairs = 32;
 +        std::vector<CoplanarOverlayPair> pairs;
 +        uint64_t uses = 0;
++
++        // The triangles and corners of the pair begun last, as far as it has drawn (its drawn): emptied as each pair
++        // begins, which is cheap, as they keep their memory. A pair whose calls all match its kept ones never reads them.
++        CoplanarOverlays overlays;
++        std::vector<CoplanarOverlays::Run> replayRuns;
 +
 +        // A workload still being recorded has no id yet (0) and grows between draws (the framebuffers State draws to
 +        // RDRAM): its pairs are worked out each time, in this one, never kept.
@@ -12472,6 +12530,16 @@ index 0000000..36fcc5d
 +        // The pair a workload's framebuffer pair is drawn with, from its first call: the one kept for it, or else the
 +        // least lately used one, forgotten.
 +        CoplanarOverlayPair &begin(uint64_t workloadId, uint32_t fbPairIndex) {
++            CoplanarOverlayPair &pair = beginPair(workloadId, fbPairIndex);
++            overlays.reset();
++            pair.drawn = 0;
++            pair.overlaysPtr = &overlays;
++            pair.replayRunsPtr = &replayRuns;
++            return pair;
++        }
++
++    private:
++        CoplanarOverlayPair &beginPair(uint64_t workloadId, uint32_t fbPairIndex) {
 +            if (workloadId == 0) {
 +                unrecorded.reset(0, fbPairIndex);
 +                return unrecorded;

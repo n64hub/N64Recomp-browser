@@ -1822,4 +1822,11 @@ rt64 6ee9b9e           RT64_GAME_FRAME_WORKLOADS: two frames' lists of workloads
                        with another's, not interpolated with its scenes paired by ID; in 80 s of Frigid Bridges it was
                        taken 10 times in the race, each pairing every quarter with a camera exactly its own, and no
                        frame drew unlike both neighbours
+rt64 a5f65cb           RT64_INTERPOLATE_RECT_SCROLLS: a run stops at a pair with a look-alike four times nearer, where
+                       the frames drew different numbers of rects. In Mario Party 3's Vine With Me a canopy or trunk
+                       strip come in past the scissor shifted the run from the end, which paired strips 139.5 and 148
+                       pixels apart while a look-alike sat 2 to 4.5 away, and the frames between slid them across
+rt64 6af6832           RT64_COPLANAR_OVERLAYS: the kept pairs (0f25555) share one set of triangles and corners, emptied
+                       as each pair begins, so a kept pair holds only its calls and runs. Each of up to 32 held its own,
+                       about 4 MB where Rush 2 draws a whole track, and its page ran out of heap 70-76 s into a race
 ```
