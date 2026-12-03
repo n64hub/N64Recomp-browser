@@ -18,7 +18,7 @@ bce5e11), `RT64_INTERPOLATE_CAMERA_EYE` (rt64 2c4230e),
 eda3964, 8314128, 21ed4b9, which it turns on too), `RT64_INTERPOLATE_RECT_SCROLLS` (rt64 566092b, c7a0ac4, 54e47fb,
 2d2db0c, d798d28, a17b46a, 952d327, 1ac724a, 0571b69, 55cb360, c8742c7, 8868f0d,
 55f42a3, e102336, 602dcd2, 9a1d37a, cf8bba7, ea78fc1, 12aa560, 84d36bd, 1d1a0ee, 3a0fdea,
-53ce431, fbf407f, a75df38, 1a688aa, db68b9d, 28e2fca, 690a188, 7b31af4, fccca93, 547f3ed, bf04670, 97c5521, which it turns on
+53ce431, fbf407f, a75df38, 1a688aa, db68b9d, 28e2fca, 690a188, 7b31af4, fccca93, 547f3ed, bf04670, 97c5521, a14f6f1, a5f65cb, which it turns on
 too, as Mario Party 2's desktop build does),
 `RT64_EXPAND_SCREEN_VERTICES` (rt64 91a3cca, e81b6e4, 1682468, which it turns on too), `RT64_INTERPOLATE_SCREEN_VERTICES`
 (rt64 9ef2024, a86c053, ff78e32, which it turns on too), `RT64_TILE_COPY_TMEM_FALLBACK` (rt64 5e93849, which it turns on
@@ -1822,4 +1822,12 @@ rt64 6ee9b9e           RT64_GAME_FRAME_WORKLOADS: two frames' lists of workloads
                        with another's, not interpolated with its scenes paired by ID; in 80 s of Frigid Bridges it was
                        taken 10 times in the race, each pairing every quarter with a camera exactly its own, and no
                        frame drew unlike both neighbours
+rt64 a5f65cb           RT64_INTERPOLATE_RECT_SCROLLS: where two frames drew different numbers of rects, a run of rects
+                       paired in order stops at a pair that moved farther than the rect's shorter side while a look-alike
+                       of either is a quarter as far or less from the other (and nearer than its longer side): the order
+                       went on past a rect come or gone of the picture beside it. Mario Party 3's Vine With Me draws its
+                       canopy and trunks as rows of strips 124 and 150 pixels wide, and a strip come in past the
+                       scissor's right edge made the run from the end pair each strip with the one 139.5 or 148 pixels
+                       along, slid across the picture between frames; in a 158 s dump at 120 Hz the frames drawn unlike
+                       both neighbours went from 1 (the canopy) to 0
 ```
