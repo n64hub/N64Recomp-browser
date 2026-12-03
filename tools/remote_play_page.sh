@@ -15,7 +15,10 @@
 #   a local file  sent as it is (a plan, a --preload script), a plan with the files its evalFile steps name, up
 #                 into a recomp's lib/N64Recomp-browser too
 #   a local dir   a folder, sent as it is: a page built elsewhere and kept here, which no host: path names
-# Anything else (a URL, a number, a flag) goes as it is. For example, a smoke play of a page built there:
+# Anything else (a URL, a number, a flag) goes as it is, and so does the value of a flag that names or labels (--game,
+# --build, --note, --set, --role, --section, --only, --query), even where a file or folder of that name is in the working
+# directory: a --game rush2 run from a folder holding rush2/ once went as a path, and the queue refused the path as the
+# job's model. For example, a smoke play of a page built there:
 #
 #   tools/remote_play_page.sh --model mg out/mg-smoke play_page.mjs chrome host:pages/mg/build-web host:roms/mg.z64 \
 #       ../mario-golf-recomp/play_plan.json --shot out:end.png --record plays.jsonl --game mg --build "main 1a2b3c4"
@@ -57,6 +60,8 @@
 # path is relative to <dir> unless it is absolute, /d/... or D:/... (a runner on Windows may pass either).
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
+# The tools' flags whose value is a name or a label, never a path (above).
+named() { [[ "$1" =~ ^--(game|build|note|set|role|section|only|query)$ ]]; }
 measure="" model="" from=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -86,6 +91,8 @@ if [[ -n "$from" ]]; then
         # too, and $PWD before it made a path list that Git Bash turned into D;C:\Program Files\Git\... for node.
         if [[ "$prev" == --record && "$a" != /* && "$a" != [A-Za-z]:/* ]]; then
             largs+=("$PWD/$a")
+        elif named "$prev"; then
+            largs+=("$a")
         elif [[ "$a" == host:* ]]; then
             p="~/$(printf %q "${a#host:}")"
             mkdir -p "$fetched/$n"
@@ -141,6 +148,8 @@ for a in "$@"; do
         [[ -f "$record" ]] && cp "$record" "$stage/in/record.jsonl" || : > "$stage/in/record.jsonl"
         record_lines=$(wc -l < "$stage/in/record.jsonl")
         targs+=(/work/in/record.jsonl)
+    elif named "$prev"; then
+        targs+=("$a")
     elif [[ "$a" == host:* ]]; then
         mounts+=(-v "\$HOME/${a#host:}:/host/$n:ro")
         targs+=("/host/$n")
