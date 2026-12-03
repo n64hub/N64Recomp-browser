@@ -1833,4 +1833,9 @@ rt64 a5f65cb           RT64_INTERPOLATE_RECT_SCROLLS: where two frames drew diff
 rt64 6af6832           RT64_COPLANAR_OVERLAYS: the kept pairs (0f25555) share one set of triangles and corners, emptied
                        as each pair begins, so a kept pair holds only its calls and runs. Each of up to 32 held its own,
                        about 4 MB where Rush 2 draws a whole track, and its page ran out of heap 70-76 s into a race
+rt64 d2035cf           RT64_COPLANAR_OVERLAYS: a triangle wholly off the screen (behind the camera, or past a side of its
+                       call's scissor by a quarter of it) is left out, every on-screen layer still found in the same
+                       order, and a triangle's neighbours are tested once each, with an edge-side and a box reject.
+                       Working out a whole track cost Rush 2's page two fifths of its presents in a race: 259 against
+                       Pages' 242 now, where the exact work drew 145 against 239
 ```
