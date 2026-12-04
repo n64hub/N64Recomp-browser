@@ -18,7 +18,7 @@ bce5e11), `RT64_INTERPOLATE_CAMERA_EYE` (rt64 2c4230e),
 eda3964, 8314128, 21ed4b9, which it turns on too), `RT64_INTERPOLATE_RECT_SCROLLS` (rt64 566092b, c7a0ac4, 54e47fb,
 2d2db0c, d798d28, a17b46a, 952d327, 1ac724a, 0571b69, 55cb360, c8742c7, 8868f0d,
 55f42a3, e102336, 602dcd2, 9a1d37a, cf8bba7, ea78fc1, 12aa560, 84d36bd, 1d1a0ee, 3a0fdea,
-53ce431, fbf407f, a75df38, 1a688aa, db68b9d, 28e2fca, 690a188, 7b31af4, fccca93, 547f3ed, bf04670, 97c5521, a14f6f1, a5f65cb, which it turns on
+53ce431, fbf407f, a75df38, 1a688aa, db68b9d, 28e2fca, 690a188, 7b31af4, fccca93, 547f3ed, bf04670, 97c5521, a14f6f1, a5f65cb, feafb9d, which it turns on
 too, as Mario Party 2's desktop build does),
 `RT64_EXPAND_SCREEN_VERTICES` (rt64 91a3cca, e81b6e4, 1682468, which it turns on too), `RT64_INTERPOLATE_SCREEN_VERTICES`
 (rt64 9ef2024, a86c053, ff78e32, which it turns on too), `RT64_TILE_COPY_TMEM_FALLBACK` (rt64 5e93849, which it turns on
@@ -1848,6 +1848,10 @@ rt64 aa0fa34           RT64_COPLANAR_OVERLAYS: the corners in one open-addressed
 RecompFrontend eb16d43 set_texture_filter, Original (each draw's own filter, the default) or Nearest (rt64 06543e1's
                        textureFilter.forcePoint), taken before the next display list as Texture LOD is. Not on the
                        Graphics tab: a game that offers it adds its own option and calls this
+rt64 feafb9d           RT64_INTERPOLATE_RECT_SCROLLS: a pass's target is at least as tall as the bottom each moved rect
+                       stood at the game frame before (rectMoves), inside its scissor, as viewportRect does for
+                       triangles. Mario Party 2 draws a minigame's title, rising in its bubble, in a pass of one rect
+                       a letter; the frames between cut its last rows off where the letters' bottom stood that frame
 RecompFrontend 4a5780b Texture Filtering, a Graphics option after Texture LOD: Original (the default, as before) or
                        Nearest, set as eb16d43's set_texture_filter, saved as texture_filter. The setter leaves
                        renderer.h, so a game's own copy of the option stops compiling instead of drawing a second row
