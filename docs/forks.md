@@ -1855,4 +1855,13 @@ rt64 feafb9d           RT64_INTERPOLATE_RECT_SCROLLS: a pass's target is at leas
 RecompFrontend 4a5780b Texture Filtering, a Graphics option after Texture LOD: Original (the default, as before) or
                        Nearest, set as eb16d43's set_texture_filter, saved as texture_filter. The setter leaves
                        renderer.h, so a game's own copy of the option stops compiling instead of drawing a second row
+rt64 af30e27           Presentation: newestFrameFirst (off by default; desktop builds only). A game frame whose workload
+                       is done is presented at the display's next refresh in place of the frames interpolated from
+                       the one before that still wait, and a newer frame still being drawn is waited for up to 4 ms.
+                       Without it a new frame waited a refresh more behind them (a Mario Party's Input Lag option)
+N64ModernRuntime       set_present_at_swap (off by default; with ULTRAMODERN_SCREEN_UPDATE_AFTER_VI): a framebuffer
+46bb481                the game swaps in has its screen update queued at the swap, and the VI after queues none for
+                       the same registers, so it is presented a VI (16.7 ms) sooner
+RecompFrontend fcf9e95 set_newest_frame_first, rt64 af30e27's presentation.newestFrameFirst, taken before the next
+                       display list as Texture LOD is. Not on the Graphics tab: a game that offers it calls this
 ```

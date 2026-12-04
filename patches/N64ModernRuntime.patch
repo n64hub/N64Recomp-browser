@@ -1,4 +1,4 @@
-N64ModernRuntime: https://github.com/n64hub/N64ModernRuntime-web 56cd5abb6058fa1a9e16f1da6f9520165fd34792
+N64ModernRuntime: https://github.com/n64hub/N64ModernRuntime-web 46bb48179b911a31dc8f2e3e504b8f0da99e245f
 on upstream cdf5abbd5026fef5c364c676e4667c45e42b6863 (tools/export_patches.sh)
 
 diff --git a/librecomp/CMakeLists.txt b/librecomp/CMakeLists.txt
@@ -20652,7 +20652,7 @@ index 31eb106..05ea2ad 100644
      int32_t sp;
  } OSThread;
 diff --git a/ultramodern/include/ultramodern/ultramodern.hpp b/ultramodern/include/ultramodern/ultramodern.hpp
-index 46aea61..da24a61 100644
+index 46aea61..864b399 100644
 --- a/ultramodern/include/ultramodern/ultramodern.hpp
 +++ b/ultramodern/include/ultramodern/ultramodern.hpp
 @@ -2,6 +2,7 @@
@@ -20663,6 +20663,21 @@ index 46aea61..da24a61 100644
  #include <cassert>
  #include <stdexcept>
  #include <span>
+@@ -144,6 +145,14 @@ struct gfx_callbacks_t {
+ };
+ 
+ bool is_game_started();
++
++/**
++ * Shows a framebuffer from the moment the game swaps it in (osViSwapBuffer), not from the VI after: the screen update
++ * for it is queued at the swap, and the VI after it queues none for the same registers. The renderer then presents a
++ * frame a VI sooner (16.7 ms at NTSC's 60). Only with ULTRAMODERN_SCREEN_UPDATE_AFTER_VI; off unless set. Any thread.
++ */
++void set_present_at_swap(bool present_at_swap);
++
+ void quit();
+ void join_event_threads();
+ void join_thread_cleaner_thread();
 diff --git a/ultramodern/src/audio.cpp b/ultramodern/src/audio.cpp
 index 3198be0..212234e 100644
 --- a/ultramodern/src/audio.cpp
@@ -20793,7 +20808,7 @@ index 0000000..be6c588
 +
 +#endif
 diff --git a/ultramodern/src/events.cpp b/ultramodern/src/events.cpp
-index 17d7a47..7fa71dd 100644
+index 17d7a47..775f911 100644
 --- a/ultramodern/src/events.cpp
 +++ b/ultramodern/src/events.cpp
 @@ -39,7 +39,11 @@ struct DummyWorkloadAction {
@@ -20834,7 +20849,18 @@ index 17d7a47..7fa71dd 100644
  static struct {
      struct {
          std::thread thread;
-@@ -137,7 +159,7 @@ static struct {
+@@ -62,6 +84,10 @@ static struct {
+         ViState states[2];
+         ultramodern::renderer::ViRegs regs;
+         ultramodern::renderer::ViRegs update_screen_regs;
++        // The registers a swap queued a screen update for (set_present_at_swap), which the VI after it then doesn't
++        // queue again. Under message_mutex.
++        ultramodern::renderer::ViRegs swap_regs;
++        bool swap_regs_queued = false;
+ 
+         ViState* get_next_state() {
+             return &states[cur_state ^ 1];
+@@ -137,7 +163,7 @@ static struct {
      // The same message queue may be used for multiple events, so share a mutex for all of them
      std::mutex message_mutex;
      uint8_t* rdram;
@@ -20843,7 +20869,7 @@ index 17d7a47..7fa71dd 100644
      moodycamel::BlockingConcurrentQueue<OSTask*> sp_task_queue{};
      moodycamel::ConcurrentQueue<OSThread*> deleted_threads{};
  } events_context{};
-@@ -180,6 +202,195 @@ uint64_t total_vis = 0;
+@@ -180,6 +206,195 @@ uint64_t total_vis = 0;
  
  
  extern std::atomic_bool exited;
@@ -21039,7 +21065,7 @@ index 17d7a47..7fa71dd 100644
  extern moodycamel::LightweightSemaphore graphics_shutdown_ready;
  
  void set_dummy_vi(bool odd);
-@@ -209,10 +420,31 @@ void vi_thread_func() {
+@@ -209,10 +424,31 @@ void vi_thread_func() {
              // printf("Skipping the next VI wait\n");
              next = std::chrono::high_resolution_clock::now();
          }
@@ -21071,7 +21097,7 @@ index 17d7a47..7fa71dd 100644
          if (new_total_vis > total_vis + 1) {
              //printf("Skipped % " PRId64 " frames in VI interupt thread!\n", new_total_vis - total_vis - 1);
          }
-@@ -227,12 +459,20 @@ void vi_thread_func() {
+@@ -227,12 +463,30 @@ void vi_thread_func() {
              events_context.action_queue.enqueue(DummyWorkloadAction{events_context.vi.get_next_state()->framebuffer});
          }
  
@@ -21079,8 +21105,18 @@ index 17d7a47..7fa71dd 100644
 +        // The screen update shows the framebuffer this VI swaps in, queued right behind the workloads that drew it and
 +        // before the next frame's. Queued before the swap, it showed the one swapped in at the VI before: a VI late, after
 +        // the next frame's first workloads, where RT64_GAME_FRAME_WORKLOADS ends a game frame at its framebuffer's present.
-+        events_context.vi.update_vi();
-+        events_context.action_queue.enqueue(ScreenUpdateAction{ events_context.vi.regs });
++        // A framebuffer a swap queued already (set_present_at_swap) isn't queued again by the VI after it: two updates
++        // for one frame a VI apart had RT64 present one of them in place of the other, and frames went unshown.
++        {
++            std::lock_guard lock{ events_context.message_mutex };
++            events_context.vi.update_vi();
++            const bool queued_at_swap = events_context.vi.swap_regs_queued &&
++                (std::memcmp(&events_context.vi.swap_regs, &events_context.vi.regs, sizeof(events_context.vi.regs)) == 0);
++            events_context.vi.swap_regs_queued = false;
++            if (!queued_at_swap) {
++                events_context.action_queue.enqueue(ScreenUpdateAction{ events_context.vi.regs });
++            }
++        }
 +#else
          // Queue a screen update for the graphics thread with the current VI register state.
          // Doing this before the VI update is equivalent to updating the screen after the previous frame's scanout finished.
@@ -21092,7 +21128,7 @@ index 17d7a47..7fa71dd 100644
  
          // If the game has started, handle sending VI and AI events.
          if (ultramodern::is_game_started()) {
-@@ -261,12 +501,24 @@ void vi_thread_func() {
+@@ -261,12 +515,24 @@ void vi_thread_func() {
  }
  
  void sp_complete() {
@@ -21117,7 +21153,7 @@ index 17d7a47..7fa71dd 100644
      uint8_t* rdram = events_context.rdram;
      std::lock_guard lock{ events_context.message_mutex };
      ultramodern::enqueue_external_message_src(events_context.dp.mq, events_context.dp.msg, false, ultramodern::EventMessageSource::Dp);
-@@ -327,6 +579,15 @@ void ultramodern::trigger_config_action() {
+@@ -327,6 +593,15 @@ void ultramodern::trigger_config_action() {
      events_context.action_queue.enqueue(UpdateConfigAction{});
  }
  
@@ -21133,7 +21169,7 @@ index 17d7a47..7fa71dd 100644
  std::atomic<ultramodern::renderer::SetupResult> renderer_setup_result = ultramodern::renderer::SetupResult::Success;
  std::atomic<ultramodern::renderer::GraphicsApi> renderer_chosen_api = ultramodern::renderer::GraphicsApi::Auto;
  
-@@ -361,6 +622,9 @@ void gfx_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_re
+@@ -361,6 +636,9 @@ void gfx_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_re
      while (!exited) {
          // Try to pull an action from the queue
          Action action;
@@ -21143,7 +21179,7 @@ index 17d7a47..7fa71dd 100644
          if (events_context.action_queue.wait_dequeue_timed(action, 1ms)) {
              // Determine the action type and act on it
              if (const auto* task_action = std::get_if<SpTaskAction>(&action)) {
-@@ -400,6 +664,10 @@ void gfx_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_re
+@@ -400,6 +678,10 @@ void gfx_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_re
              else if (const auto* dummy_workload_action = std::get_if<DummyWorkloadAction>(&action)) {
                  renderer_context->send_dummy_workload(dummy_workload_action->fb_address);
              }
@@ -21154,6 +21190,34 @@ index 17d7a47..7fa71dd 100644
          }
      }
  
+@@ -459,9 +741,27 @@ void set_dummy_vi(bool odd) {
+     }
+ }
+ 
++static std::atomic<bool> present_at_swap{ false };
++
++void ultramodern::set_present_at_swap(bool present_at_swap_) {
++    present_at_swap.store(present_at_swap_, std::memory_order_relaxed);
++}
++
+ extern "C" void osViSwapBuffer(RDRAM_ARG PTR(void) frameBufPtr) {
+     std::lock_guard lock{ events_context.message_mutex };
+     events_context.vi.get_next_state()->framebuffer = frameBufPtr;
++#if ULTRAMODERN_SCREEN_UPDATE_AFTER_VI
++    // The screen update for the framebuffer swapped in, queued now behind the workloads that drew it, as the VI after
++    // would queue it (set_present_at_swap). Before the game starts the VI thread shows its own dummy framebuffers, and
++    // before a mode is set update_vi() has nothing to show.
++    if (present_at_swap.load(std::memory_order_relaxed) && ultramodern::is_game_started() &&
++        (events_context.vi.get_next_state()->mode != nullptr)) {
++        events_context.vi.update_vi();
++        events_context.vi.swap_regs = events_context.vi.regs;
++        events_context.vi.swap_regs_queued = true;
++        events_context.action_queue.enqueue(ScreenUpdateAction{ events_context.vi.regs });
++    }
++#endif
+ }
+ 
+ extern "C" void osViSetMode(RDRAM_ARG PTR(OSViMode) mode_) {
 diff --git a/ultramodern/src/mesgqueue.cpp b/ultramodern/src/mesgqueue.cpp
 index 9944a02..962bc84 100644
 --- a/ultramodern/src/mesgqueue.cpp
