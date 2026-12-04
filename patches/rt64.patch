@@ -1,4 +1,4 @@
-rt64: https://github.com/n64hub/rt64-web af30e27cd115177ac16bdf991a3c6f461e7c7099
+rt64: https://github.com/n64hub/rt64-web 5b82333b11c02f872bf55b00f0b24873c80a6f50
 on upstream 5473732a822a4423b5696e7cb18fecc425a59875 (tools/export_patches.sh)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
@@ -637,41 +637,24 @@ index 1fdd873..88f1d84 100644
          };
  
          Dither dither;
-diff --git a/src/common/rt64_enhancement_configuration.cpp b/src/common/rt64_enhancement_configuration.cpp
-index 1194a96..ac7c2ab 100644
---- a/src/common/rt64_enhancement_configuration.cpp
-+++ b/src/common/rt64_enhancement_configuration.cpp
-@@ -11,10 +11,12 @@ namespace RT64 {
-         framebuffer.reinterpretFixULS = true;
-         presentation.mode = Presentation::Mode::SkipBuffering;
-         presentation.removeBlackBorders = true;
-+        presentation.newestFrameFirst = false;
-         rect.fixRectLR = true;
-         f3dex.forceBranch = false;
-         s2dex.fixBilerpMismatch = true;
-         s2dex.framebufferFastPath = true;
-         textureLOD.scale = false;
-+        textureFilter.forcePoint = false;
-     }
- };
-\ No newline at end of file
 diff --git a/src/common/rt64_enhancement_configuration.h b/src/common/rt64_enhancement_configuration.h
-index 9ac8087..6584840 100644
+index 9ac8087..9556cf2 100644
 --- a/src/common/rt64_enhancement_configuration.h
 +++ b/src/common/rt64_enhancement_configuration.h
-@@ -21,6 +21,11 @@ namespace RT64 {
+@@ -20,6 +20,12 @@ namespace RT64 {
+             };
  
              Mode mode;
-             bool removeBlackBorders;
 +
 +            // A game frame whose workload is done is presented at the display's next refresh, in place of the frames
 +            // interpolated from the frame before that still wait to be shown. Without it those are each shown at their
 +            // own refresh first, so the new frame waits a refresh more. Off unless a game sets it (its input lag option).
-+            bool newestFrameFirst;
++            bool newestFrameFirst = false;
++
+             bool removeBlackBorders;
          };
          
-         struct Rect {
-@@ -40,12 +45,19 @@ namespace RT64 {
+@@ -40,12 +46,19 @@ namespace RT64 {
              bool scale;
          };
  
@@ -7656,7 +7639,7 @@ index e1889e5..3a6cb10 100644
  };
 \ No newline at end of file
 diff --git a/src/hle/rt64_present_queue.cpp b/src/hle/rt64_present_queue.cpp
-index 3227ab1..4162b30 100644
+index 3227ab1..e244d4c 100644
 --- a/src/hle/rt64_present_queue.cpp
 +++ b/src/hle/rt64_present_queue.cpp
 @@ -7,6 +7,10 @@
@@ -7821,67 +7804,7 @@ index 3227ab1..4162b30 100644
  
                  {
                      RenderWorkerExecution workerExecution(ext.presentGraphicsWorker);
-@@ -266,11 +340,67 @@ namespace RT64 {
-             }
-         }
-         
-+#   if !defined(__EMSCRIPTEN__)
-+        // Whether a newer game frame than this present's is queued (NewerQueued) and drawn too (NewerDrawn), for
-+        // newestFrameFirst. The presents queued after this one are this frame's again (a VI that shows it once more)
-+        // until one of a newer workload.
-+        enum NewerFrame { NoNewer, NewerQueued, NewerDrawn };
-+        // How long a frame's slot waits for a newer frame being drawn: about a quarter of a 60 Hz display's period, so
-+        // one drawn later goes a period on, and its slot isn't held long past the time the display takes a frame.
-+        constexpr int64_t NewestFrameWaitMicro = 4000;
-+        auto newerFrame = [&]() {
-+            const std::scoped_lock cursorLock(cursorMutex);
-+            for (int c = threadCursor; c != writeCursor; c = (c + 1) % int(presents.size())) {
-+                if (presents[c].drawnWorkloadId > present.drawnWorkloadId) {
-+                    return ext.workloadQueue->isWorkloadDone(presents[c].drawnWorkloadId) ? NewerDrawn : NewerQueued;
-+                }
-+            }
-+
-+            return NoNewer;
-+        };
-+#   endif
-+
-         for (int32_t i = 0; i < framesToPresent; i++) {
-             uint32_t frameCountersNextPresented = 0;
-+#       if !defined(__EMSCRIPTEN__)
-+            // With newestFrameFirst, each present after this game frame's first waits for its refresh before it is
-+            // drawn, not after, and gives way to a newer game frame drawn by then: the rest of this frame's presents
-+            // are skipped. A newer frame queued but still being drawn is waited for, up to NewestFrameWaitMicro: the
-+            // refreshes run a period apart from the present that started them, which the game's swap woke, so each
-+            // came just as the next swap did, a little before that frame was drawn, and without the wait every frame
-+            // would wait a period more.
-+            if (newestFrameFirst && (i > 0)) {
-+                if ((presentTimestamp != Timestamp()) && (targetRate > 0) && (targetRate > viOriginalRate)) {
-+                    PhaseTimer phaseTimer(this, PhaseSleep);
-+                    Timer::preciseSleepUntil(presentTimestamp + std::chrono::nanoseconds(1'000'000'000 / targetRate));
-+                }
-+
-+                NewerFrame newer = newerFrame();
-+                if (newer == NewerQueued) {
-+                    PhaseTimer phaseTimer(this, PhaseWorkload);
-+                    const Timestamp drawnBy = Timer::current() + std::chrono::microseconds(NewestFrameWaitMicro);
-+                    while ((newer == NewerQueued) && (Timer::current() < drawnBy)) {
-+                        Timer::preciseSleepUntil(Timer::current() + std::chrono::microseconds(100));
-+                        newer = newerFrame();
-+                    }
-+                }
-+
-+                if (newer == NewerDrawn) {
-+                    {
-+                        std::unique_lock<std::mutex> interpolatedLock(ext.sharedResources->interpolatedMutex);
-+                        frameCounters.presented = frameCounters.count;
-+                        frameCounters.shown = true;
-+                    }
-+
-+                    ext.sharedResources->interpolatedCondition.notify_all();
-+                    break;
-+                }
-+            }
-+#       endif
+@@ -271,6 +345,7 @@ namespace RT64 {
              if ((framesToPresent > 1) && (usingMSAA || (i > 0))) {
                  // Stall until the interpolated color target is available.
                  const uint32_t targetIndex = usingMSAA ? i : (i - 1);
@@ -7889,7 +7812,60 @@ index 3227ab1..4162b30 100644
                  std::unique_lock<std::mutex> interpolatedLock(ext.sharedResources->interpolatedMutex);
                  ext.sharedResources->interpolatedCondition.wait(interpolatedLock, [&]() {
                      return (frameCounters.available > targetIndex) || ((frameCounters.available == targetIndex) && frameCounters.skipped);
-@@ -287,7 +417,8 @@ namespace RT64 {
+@@ -282,12 +357,61 @@ namespace RT64 {
+                     frameCountersNextPresented = frameCounters.count;
+                 }
+                 else {
++#               if !defined(__EMSCRIPTEN__)
++                    // With newestFrameFirst, each present after this game frame's first waits for its refresh before it is
++                    // drawn, not after, and gives way to a newer game frame drawn by then: the rest of this frame's presents
++                    // are skipped. A newer frame queued but still being drawn is waited for, up to 4 ms (about a quarter of
++                    // a 60 Hz display's period, so one drawn later goes a period on): the refreshes run a period apart from
++                    // the present that started them, which the game's swap woke, so each came just as the next swap did, a
++                    // little before that frame was drawn, and without the wait every frame would wait a period more. The
++                    // presents queued after this one are this frame's again (a VI that shows it once more) until one of a
++                    // newer workload.
++                    if (newestFrameFirst && (i > 0)) {
++                        enum NewerFrame { NoNewer, NewerQueued, NewerDrawn };
++                        auto newerFrame = [&]() {
++                            const std::scoped_lock cursorLock(cursorMutex);
++                            for (int c = threadCursor; c != writeCursor; c = (c + 1) % int(presents.size())) {
++                                if (presents[c].drawnWorkloadId > present.drawnWorkloadId) {
++                                    return ext.workloadQueue->isWorkloadDone(presents[c].drawnWorkloadId) ? NewerDrawn : NewerQueued;
++                                }
++                            }
++
++                            return NoNewer;
++                        };
++
++                        interpolatedLock.unlock();
++                        if ((presentTimestamp != Timestamp()) && (targetRate > 0) && (targetRate > viOriginalRate)) {
++                            PhaseTimer sleepTimer(this, PhaseSleep);
++                            Timer::preciseSleepUntil(presentTimestamp + std::chrono::nanoseconds(1'000'000'000 / targetRate));
++                        }
++
++                        NewerFrame newer = newerFrame();
++                        if (newer == NewerQueued) {
++                            PhaseTimer workloadTimer(this, PhaseWorkload);
++                            const Timestamp drawnBy = Timer::current() + std::chrono::microseconds(4000);
++                            while ((newer == NewerQueued) && (Timer::current() < drawnBy)) {
++                                Timer::preciseSleepUntil(Timer::current() + std::chrono::microseconds(100));
++                                newer = newerFrame();
++                            }
++                        }
++
++                        interpolatedLock.lock();
++                        if (newer == NewerDrawn) {
++                            frameCounters.presented = frameCounters.count;
++                            frameCounters.shown = true;
++                            interpolatedLock.unlock();
++                            ext.sharedResources->interpolatedCondition.notify_all();
++                            break;
++                        }
++                    }
++#               endif
+                     frameCountersNextPresented = frameCounters.presented + 1;
+                 }
  
                  if (i < framesToPresent) {
                      uint32_t targetIndex = usingMSAA ? i : (i - 1);
@@ -7899,7 +7875,7 @@ index 3227ab1..4162b30 100644
                  }
                  else {
                      colorTarget = nullptr;
-@@ -299,7 +430,9 @@ namespace RT64 {
+@@ -299,7 +423,9 @@ namespace RT64 {
  
              uint32_t swapChainIndex = 0;
              const bool presentFrame = (i < framesToPresent) && swapChainValid;
@@ -7909,7 +7885,7 @@ index 3227ab1..4162b30 100644
                  swapChainValid = ext.swapChain->acquireTexture(acquiredSemaphore.get(), &swapChainIndex);
              }
  
-@@ -313,6 +446,7 @@ namespace RT64 {
+@@ -313,6 +439,7 @@ namespace RT64 {
                  
                  VIRenderer::RenderParams renderParams;
                  if (colorTarget != nullptr) {
@@ -7917,7 +7893,7 @@ index 3227ab1..4162b30 100644
                      renderParams.device = ext.device;
                      renderParams.commandList = commandList;
                      renderParams.swapChain = ext.swapChain;
-@@ -353,6 +487,18 @@ namespace RT64 {
+@@ -353,6 +480,18 @@ namespace RT64 {
                      drawHook(commandList, swapChainFramebuffer);
                  }
  
@@ -7936,7 +7912,7 @@ index 3227ab1..4162b30 100644
                  {
                      const std::scoped_lock lock(inspectorMutex);
                      if (inspector != nullptr) {
-@@ -369,6 +515,7 @@ namespace RT64 {
+@@ -369,6 +508,7 @@ namespace RT64 {
                  }
              }
  
@@ -7944,7 +7920,7 @@ index 3227ab1..4162b30 100644
              if (lockedWorkloadMutex) {
                  ext.sharedResources->workloadMutex.unlock();
                  lockedWorkloadMutex = false;
-@@ -378,6 +525,7 @@ namespace RT64 {
+@@ -378,6 +518,7 @@ namespace RT64 {
                  {
                      std::unique_lock<std::mutex> interpolatedLock(ext.sharedResources->interpolatedMutex);
                      frameCounters.presented = frameCountersNextPresented;
@@ -7952,7 +7928,7 @@ index 3227ab1..4162b30 100644
                  }
  
                  ext.sharedResources->interpolatedCondition.notify_all();
-@@ -391,19 +539,71 @@ namespace RT64 {
+@@ -391,19 +532,71 @@ namespace RT64 {
              if (presentFrame && swapChainValid) {
                  // Wait until the approximate time the next present should be at the current intended rate.
                  if ((presentTimestamp != Timestamp()) && (targetRate > 0) && (targetRate > viOriginalRate)) {
@@ -8024,7 +8000,7 @@ index 3227ab1..4162b30 100644
      }
  
      void PresentQueue::skipInterpolation() {
-@@ -416,6 +616,205 @@ namespace RT64 {
+@@ -416,6 +609,205 @@ namespace RT64 {
          ext.sharedResources->interpolatedCondition.notify_all();
      }
  
@@ -8230,7 +8206,7 @@ index 3227ab1..4162b30 100644
      void PresentQueue::notifyPresentId(const Present &present) {
          {
              std::scoped_lock<std::mutex> cursorLock(presentIdMutex);
-@@ -446,12 +845,15 @@ namespace RT64 {
+@@ -446,12 +838,15 @@ namespace RT64 {
  
          int processCursor = -1;
          bool skipPresent = false;
@@ -8246,7 +8222,7 @@ index 3227ab1..4162b30 100644
                  cursorCondition.wait(cursorLock, [&]() {
                      return (writeCursor != threadCursor) || !presentThreadRunning;
                  });
-@@ -459,7 +861,23 @@ namespace RT64 {
+@@ -459,7 +854,23 @@ namespace RT64 {
                  if (presentThreadRunning) {
                      processCursor = threadCursor;
                      threadCursor = (threadCursor + 1) % presents.size();
@@ -8271,7 +8247,7 @@ index 3227ab1..4162b30 100644
                  }
              }
  
-@@ -501,15 +919,49 @@ namespace RT64 {
+@@ -501,15 +912,49 @@ namespace RT64 {
                      }
                  }
  

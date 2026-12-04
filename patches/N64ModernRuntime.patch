@@ -1,4 +1,4 @@
-N64ModernRuntime: https://github.com/n64hub/N64ModernRuntime-web 46bb48179b911a31dc8f2e3e504b8f0da99e245f
+N64ModernRuntime: https://github.com/n64hub/N64ModernRuntime-web 78ee2c77202fe870e0572600bf1906bb4ae66beb
 on upstream cdf5abbd5026fef5c364c676e4667c45e42b6863 (tools/export_patches.sh)
 
 diff --git a/librecomp/CMakeLists.txt b/librecomp/CMakeLists.txt
@@ -20808,7 +20808,7 @@ index 0000000..be6c588
 +
 +#endif
 diff --git a/ultramodern/src/events.cpp b/ultramodern/src/events.cpp
-index 17d7a47..775f911 100644
+index 17d7a47..fef0b04 100644
 --- a/ultramodern/src/events.cpp
 +++ b/ultramodern/src/events.cpp
 @@ -39,7 +39,11 @@ struct DummyWorkloadAction {
@@ -20824,7 +20824,7 @@ index 17d7a47..775f911 100644
  
  struct ViState {
      const OSViMode* mode = nullptr;
-@@ -54,6 +58,24 @@ struct ViState {
+@@ -54,6 +58,44 @@ struct ViState {
  #define VI_STATE_BLACK 0x20
  #define VI_STATE_REPEATLINE 0x40
  
@@ -20844,23 +20844,42 @@ index 17d7a47..775f911 100644
 +        std::lock_guard lock{ mutex };
 +        return BlockingConcurrentQueue::enqueue(token, std::move(action));
 +    }
++
++    // set_present_at_swap: a swap queues the screen update for the framebuffer it swaps in (enqueue_at_swap), and the
++    // VI after it queues none for the same registers. Two updates for one frame a VI apart had RT64 present one of them
++    // in place of the other, and frames went unshown.
++    ultramodern::renderer::ViRegs swap_regs;
++    bool swap_regs_queued = false;
++
++    bool enqueue(ScreenUpdateAction action) {
++        std::lock_guard lock{ mutex };
++        const bool queued_at_swap = swap_regs_queued && (std::memcmp(&swap_regs, &action.regs, sizeof(swap_regs)) == 0);
++        swap_regs_queued = false;
++        return queued_at_swap || BlockingConcurrentQueue::enqueue(token, Action{ action });
++    }
++
++    bool enqueue_at_swap(ScreenUpdateAction action) {
++        std::lock_guard lock{ mutex };
++        swap_regs = action.regs;
++        swap_regs_queued = true;
++        return BlockingConcurrentQueue::enqueue(token, Action{ action });
++    }
 +};
 +
  static struct {
      struct {
          std::thread thread;
-@@ -62,6 +84,10 @@ static struct {
-         ViState states[2];
-         ultramodern::renderer::ViRegs regs;
-         ultramodern::renderer::ViRegs update_screen_regs;
-+        // The registers a swap queued a screen update for (set_present_at_swap), which the VI after it then doesn't
-+        // queue again. Under message_mutex.
-+        ultramodern::renderer::ViRegs swap_regs;
-+        bool swap_regs_queued = false;
- 
-         ViState* get_next_state() {
-             return &states[cur_state ^ 1];
-@@ -137,7 +163,7 @@ static struct {
+@@ -70,6 +112,9 @@ static struct {
+             return &states[cur_state];
+         }
+         void update_vi() {
++            // Called by a swap on the game's thread too (set_present_at_swap), not only by the VI thread.
++            static std::mutex update_mutex;
++            std::lock_guard update_lock{ update_mutex };
+             ViState* next_state = get_next_state();
+             const OSViMode* next_mode = next_state->mode;
+             if (next_mode == nullptr) {
+@@ -137,7 +182,7 @@ static struct {
      // The same message queue may be used for multiple events, so share a mutex for all of them
      std::mutex message_mutex;
      uint8_t* rdram;
@@ -20869,7 +20888,7 @@ index 17d7a47..775f911 100644
      moodycamel::BlockingConcurrentQueue<OSTask*> sp_task_queue{};
      moodycamel::ConcurrentQueue<OSThread*> deleted_threads{};
  } events_context{};
-@@ -180,6 +206,195 @@ uint64_t total_vis = 0;
+@@ -180,6 +225,195 @@ uint64_t total_vis = 0;
  
  
  extern std::atomic_bool exited;
@@ -21065,7 +21084,7 @@ index 17d7a47..775f911 100644
  extern moodycamel::LightweightSemaphore graphics_shutdown_ready;
  
  void set_dummy_vi(bool odd);
-@@ -209,10 +424,31 @@ void vi_thread_func() {
+@@ -209,10 +443,31 @@ void vi_thread_func() {
              // printf("Skipping the next VI wait\n");
              next = std::chrono::high_resolution_clock::now();
          }
@@ -21097,7 +21116,7 @@ index 17d7a47..775f911 100644
          if (new_total_vis > total_vis + 1) {
              //printf("Skipped % " PRId64 " frames in VI interupt thread!\n", new_total_vis - total_vis - 1);
          }
-@@ -227,12 +463,30 @@ void vi_thread_func() {
+@@ -227,12 +482,20 @@ void vi_thread_func() {
              events_context.action_queue.enqueue(DummyWorkloadAction{events_context.vi.get_next_state()->framebuffer});
          }
  
@@ -21105,18 +21124,8 @@ index 17d7a47..775f911 100644
 +        // The screen update shows the framebuffer this VI swaps in, queued right behind the workloads that drew it and
 +        // before the next frame's. Queued before the swap, it showed the one swapped in at the VI before: a VI late, after
 +        // the next frame's first workloads, where RT64_GAME_FRAME_WORKLOADS ends a game frame at its framebuffer's present.
-+        // A framebuffer a swap queued already (set_present_at_swap) isn't queued again by the VI after it: two updates
-+        // for one frame a VI apart had RT64 present one of them in place of the other, and frames went unshown.
-+        {
-+            std::lock_guard lock{ events_context.message_mutex };
-+            events_context.vi.update_vi();
-+            const bool queued_at_swap = events_context.vi.swap_regs_queued &&
-+                (std::memcmp(&events_context.vi.swap_regs, &events_context.vi.regs, sizeof(events_context.vi.regs)) == 0);
-+            events_context.vi.swap_regs_queued = false;
-+            if (!queued_at_swap) {
-+                events_context.action_queue.enqueue(ScreenUpdateAction{ events_context.vi.regs });
-+            }
-+        }
++        events_context.vi.update_vi();
++        events_context.action_queue.enqueue(ScreenUpdateAction{ events_context.vi.regs });
 +#else
          // Queue a screen update for the graphics thread with the current VI register state.
          // Doing this before the VI update is equivalent to updating the screen after the previous frame's scanout finished.
@@ -21128,7 +21137,7 @@ index 17d7a47..775f911 100644
  
          // If the game has started, handle sending VI and AI events.
          if (ultramodern::is_game_started()) {
-@@ -261,12 +515,24 @@ void vi_thread_func() {
+@@ -261,12 +524,24 @@ void vi_thread_func() {
  }
  
  void sp_complete() {
@@ -21153,7 +21162,7 @@ index 17d7a47..775f911 100644
      uint8_t* rdram = events_context.rdram;
      std::lock_guard lock{ events_context.message_mutex };
      ultramodern::enqueue_external_message_src(events_context.dp.mq, events_context.dp.msg, false, ultramodern::EventMessageSource::Dp);
-@@ -327,6 +593,15 @@ void ultramodern::trigger_config_action() {
+@@ -327,6 +602,15 @@ void ultramodern::trigger_config_action() {
      events_context.action_queue.enqueue(UpdateConfigAction{});
  }
  
@@ -21169,7 +21178,7 @@ index 17d7a47..775f911 100644
  std::atomic<ultramodern::renderer::SetupResult> renderer_setup_result = ultramodern::renderer::SetupResult::Success;
  std::atomic<ultramodern::renderer::GraphicsApi> renderer_chosen_api = ultramodern::renderer::GraphicsApi::Auto;
  
-@@ -361,6 +636,9 @@ void gfx_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_re
+@@ -361,6 +645,9 @@ void gfx_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_re
      while (!exited) {
          // Try to pull an action from the queue
          Action action;
@@ -21179,7 +21188,7 @@ index 17d7a47..775f911 100644
          if (events_context.action_queue.wait_dequeue_timed(action, 1ms)) {
              // Determine the action type and act on it
              if (const auto* task_action = std::get_if<SpTaskAction>(&action)) {
-@@ -400,6 +678,10 @@ void gfx_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_re
+@@ -400,6 +687,10 @@ void gfx_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_re
              else if (const auto* dummy_workload_action = std::get_if<DummyWorkloadAction>(&action)) {
                  renderer_context->send_dummy_workload(dummy_workload_action->fb_address);
              }
@@ -21190,7 +21199,7 @@ index 17d7a47..775f911 100644
          }
      }
  
-@@ -459,9 +741,27 @@ void set_dummy_vi(bool odd) {
+@@ -459,9 +750,25 @@ void set_dummy_vi(bool odd) {
      }
  }
  
@@ -21210,9 +21219,7 @@ index 17d7a47..775f911 100644
 +    if (present_at_swap.load(std::memory_order_relaxed) && ultramodern::is_game_started() &&
 +        (events_context.vi.get_next_state()->mode != nullptr)) {
 +        events_context.vi.update_vi();
-+        events_context.vi.swap_regs = events_context.vi.regs;
-+        events_context.vi.swap_regs_queued = true;
-+        events_context.action_queue.enqueue(ScreenUpdateAction{ events_context.vi.regs });
++        events_context.action_queue.enqueue_at_swap(ScreenUpdateAction{ events_context.vi.regs });
 +    }
 +#endif
  }

@@ -1864,4 +1864,12 @@ N64ModernRuntime       set_present_at_swap (off by default; with ULTRAMODERN_SCR
                        the same registers, so it is presented a VI (16.7 ms) sooner
 RecompFrontend fcf9e95 set_newest_frame_first, rt64 af30e27's presentation.newestFrameFirst, taken before the next
                        display list as Texture LOD is. Not on the Graphics tab: a game that offers it calls this
+rt64 5b82333           newestFrameFirst's check in the present loop's else branch, after the wait for the interpolated
+                       frame, and its default the field's initializer, not a line in the constructor: off the lines
+                       Wave Race 64's, Jet Force Gemini's, Pokemon Snap's and WWF No Mercy's ports change, where
+                       af30e27's change stopped their patches applying
+N64ModernRuntime       The VI thread's update and screen update are its lines again, as Rush 2's, Beetle Adventure
+78ee2c7                Racing's and WWF No Mercy's ports change them: the action queue drops the VI's screen update
+                       for the registers a swap queued (enqueue_at_swap), and update_vi() takes a lock of its own,
+                       as a swap calls it on the game's thread too
 ```
