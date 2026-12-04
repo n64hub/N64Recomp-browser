@@ -1,4 +1,4 @@
-RecompFrontend: https://github.com/n64hub/RecompFrontend-web eb16d431f32ea0afce51f748f833f67807abf862
+RecompFrontend: https://github.com/n64hub/RecompFrontend-web 4a5780b00c22a4b1ecd9a85e9f63333cfcbb1817
 on upstream b2c5c18d73054416c844486611fd2c2b9d8a4927 (tools/export_patches.sh)
 
 diff --git a/recompinput/CMakeLists.txt b/recompinput/CMakeLists.txt
@@ -834,19 +834,20 @@ index 4dce8e0..dd78891 100644
  
  target_compile_options(recompui PRIVATE
 diff --git a/recompui/include/recompui/config.h b/recompui/include/recompui/config.h
-index 38b84f5..dad3565 100644
+index 38b84f5..d11aa74 100644
 --- a/recompui/include/recompui/config.h
 +++ b/recompui/include/recompui/config.h
-@@ -55,6 +55,7 @@ namespace recompui {
+@@ -55,6 +55,8 @@ namespace recompui {
                  inline const std::string wm_option = "wm_option";
                  inline const std::string hr_option = "hr_option";
                  inline const std::string api_option = "api_option";
 +                inline const std::string tl_option = "tl_option";
++                inline const std::string tf_option = "texture_filter";
                  inline const std::string ar_option = "ar_option";
                  inline const std::string msaa_option = "msaa_option";
                  inline const std::string rr_option = "rr_option";
 diff --git a/recompui/include/recompui/renderer.h b/recompui/include/recompui/renderer.h
-index 33f79ab..2905378 100644
+index 33f79ab..17b9a4f 100644
 --- a/recompui/include/recompui/renderer.h
 +++ b/recompui/include/recompui/renderer.h
 @@ -29,6 +29,10 @@ namespace recompui {
@@ -860,7 +861,7 @@ index 33f79ab..2905378 100644
              void shutdown() override;
              uint32_t get_display_framerate() const override;
              float get_resolution_scale() const override;
-@@ -45,6 +49,40 @@ namespace recompui {
+@@ -45,6 +49,39 @@ namespace recompui {
  
          std::unique_ptr<ultramodern::renderer::RendererContext> create_render_context(uint8_t *rdram, ultramodern::renderer::WindowHandle window_handle, ultramodern::renderer::PresentationMode presentation_mode, bool developer_mode);
  
@@ -888,15 +889,14 @@ index 33f79ab..2905378 100644
 +        };
 +        void set_texture_lod(TextureLOD lod);
 +
-+        // How textures are filtered (RT64's textureFilter.forcePoint). Original filters each draw as the game set it, which
-+        // in many games mixes point-sampled and bilinear art; Nearest samples every texture at its nearest texel. Not on
-+        // the Graphics tab: a game that wants it adds the option itself and calls this, with its own default. Original
-+        // until called. A render context takes a change before its next display list.
++        // How textures are filtered (the Graphics tab's Texture Filtering, RT64's textureFilter.forcePoint). Original
++        // filters each draw as the game set it, which in many games mixes point-sampled and bilinear art; Nearest samples
++        // every texture at its nearest texel. Only the tab sets it (ui_config_tab_graphics.cpp), so its setter isn't
++        // declared here: a game's own copy of the option would be a second row beside the tab's.
 +        enum class TextureFilter {
 +            Original,
 +            Nearest,
 +        };
-+        void set_texture_filter(TextureFilter filter);
 +
          RT64::UserConfiguration::Antialiasing RT64MaxMSAA();
          bool RT64SamplePositionsSupported();
@@ -1122,10 +1122,23 @@ index dd8ff24..66cfeae 100644
  
      void render_header();
 diff --git a/recompui/src/config/ui_config_tab_graphics.cpp b/recompui/src/config/ui_config_tab_graphics.cpp
-index 4fdf81f..78d284e 100644
+index 4fdf81f..7ec39a1 100644
 --- a/recompui/src/config/ui_config_tab_graphics.cpp
 +++ b/recompui/src/config/ui_config_tab_graphics.cpp
-@@ -95,6 +95,11 @@ namespace recompui {
+@@ -5,6 +5,12 @@
+ 
+ static bool created_graphics_config = false;
+ 
++namespace recompui::renderer {
++    // rt64_render_context.cpp's, set only by Texture Filtering below (renderer.h). A render context takes a change
++    // before its next display list.
++    void set_texture_filter(TextureFilter filter);
++}
++
+ namespace recompui {
+     namespace config {
+         recomp::config::Config &get_graphics_config() {
+@@ -95,6 +101,16 @@ namespace recompui {
              {ultramodern::renderer::HUDRatioMode::Full, "Expand"},
          };
  
@@ -1134,20 +1147,26 @@ index 4fdf81f..78d284e 100644
 +            {recompui::renderer::TextureLOD::Original, "Original"},
 +        };
 +
++        static EnumOptionVector texture_filter_options = {
++            {recompui::renderer::TextureFilter::Original, "Original"},
++            {recompui::renderer::TextureFilter::Nearest, "Nearest"},
++        };
++
          static const std::string get_downsampling_details(ultramodern::renderer::Resolution res_option, DownsamplingOption ds_option) {
              switch (res_option) {
                  default:
-@@ -178,6 +183,9 @@ namespace recompui {
+@@ -178,6 +194,10 @@ namespace recompui {
              new_config.ds_option = get_graphics_enum_value<int>(graphics::options::ds_option);
  
              ultramodern::renderer::set_graphics_config(new_config);
 +
 +            // Not part of ultramodern's GraphicsConfig: RT64's own, given to the render context directly.
 +            recompui::renderer::set_texture_lod(get_graphics_enum_value<recompui::renderer::TextureLOD>(graphics::options::tl_option));
++            recompui::renderer::set_texture_filter(get_graphics_enum_value<recompui::renderer::TextureFilter>(graphics::options::tf_option));
          }
  
          void graphics::update_msaa_supported(bool supported) {
-@@ -333,6 +341,14 @@ namespace recompui {
+@@ -333,6 +353,22 @@ namespace recompui {
                  ultramodern::renderer::Antialiasing::MSAA2X
              );
  
@@ -1157,6 +1176,14 @@ index 4fdf81f..78d284e 100644
 +                "Sets how far away textures switch to their smaller, softer mip-map levels. <recomp-color primary>Sharp</recomp-color> switches them by the output resolution, so distant textures stay sharp at high resolutions. <recomp-color primary>Original</recomp-color> switches them where the N64 did at 240p, so distant ground softens into the game's fog as it was made to.",
 +                texture_lod_options,
 +                recompui::renderer::TextureLOD::Sharp
++            );
++
++            config.add_enum_option(
++                graphics::options::tf_option,
++                "Texture Filtering",
++                "Sets how textures are smoothed when drawn. Games mix two kinds: most sprites and backgrounds are sharp, while some, and most 3D models, are smoothed. <recomp-color primary>Original</recomp-color> draws each as the game does, sharp or smoothed. <recomp-color primary>Nearest</recomp-color> draws every texture sharp, its pixels kept square, 3D models' too.",
++                texture_filter_options,
++                recompui::renderer::TextureFilter::Original
 +            );
 +
              config.add_enum_option(
@@ -1194,7 +1221,7 @@ index e99229a..d732a2b 100644
  #include "RmlUi/Core/StreamMemory.h"
  #include "RmlUi/../../Source/Core/DocumentHeader.h"
 diff --git a/recompui/src/renderer/rt64_render_context.cpp b/recompui/src/renderer/rt64_render_context.cpp
-index a7954c7..f34ff23 100644
+index a7954c7..86e912c 100644
 --- a/recompui/src/renderer/rt64_render_context.cpp
 +++ b/recompui/src/renderer/rt64_render_context.cpp
 @@ -14,12 +14,19 @@
@@ -1340,7 +1367,7 @@ index a7954c7..f34ff23 100644
  void renderer::RT64Context::shutdown() {
      if (app != nullptr) {
          app->end();
-@@ -498,6 +559,26 @@ std::unique_ptr<ultramodern::renderer::RendererContext> renderer::create_render_
+@@ -498,6 +559,29 @@ std::unique_ptr<ultramodern::renderer::RendererContext> renderer::create_render_
      return std::make_unique<renderer::RT64Context>(rdram, window_handle, presentation_mode, developer_mode);
  }
  
@@ -1360,8 +1387,11 @@ index a7954c7..f34ff23 100644
 +    texture_lod_scale = lod == TextureLOD::Sharp;
 +}
 +
-+void renderer::set_texture_filter(TextureFilter filter) {
-+    texture_filter_point = filter == TextureFilter::Nearest;
++// Not in renderer.h: only the Graphics tab's Texture Filtering sets it (ui_config_tab_graphics.cpp declares it).
++namespace recompui::renderer {
++    void set_texture_filter(TextureFilter filter) {
++        texture_filter_point = filter == TextureFilter::Nearest;
++    }
 +}
 +
  bool renderer::RT64SamplePositionsSupported() {

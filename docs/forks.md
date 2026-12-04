@@ -1852,4 +1852,7 @@ rt64 feafb9d           RT64_INTERPOLATE_RECT_SCROLLS: a pass's target is at leas
                        stood at the game frame before (rectMoves), inside its scissor, as viewportRect does for
                        triangles. Mario Party 2 draws a minigame's title, rising in its bubble, in a pass of one rect
                        a letter; the frames between cut its last rows off where the letters' bottom stood that frame
+RecompFrontend 4a5780b Texture Filtering, a Graphics option after Texture LOD: Original (the default, as before) or
+                       Nearest, set as eb16d43's set_texture_filter, saved as texture_filter. The setter leaves
+                       renderer.h, so a game's own copy of the option stops compiling instead of drawing a second row
 ```
