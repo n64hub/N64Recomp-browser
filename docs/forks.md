@@ -1848,4 +1848,7 @@ rt64 aa0fa34           RT64_COPLANAR_OVERLAYS: the corners in one open-addressed
 RecompFrontend eb16d43 set_texture_filter, Original (each draw's own filter, the default) or Nearest (rt64 06543e1's
                        textureFilter.forcePoint), taken before the next display list as Texture LOD is. Not on the
                        Graphics tab: a game that offers it adds its own option and calls this
+RecompFrontend 4a5780b Texture Filtering, a Graphics option after Texture LOD: Original (the default, as before) or
+                       Nearest, set as eb16d43's set_texture_filter, saved as texture_filter. The setter leaves
+                       renderer.h, so a game's own copy of the option stops compiling instead of drawing a second row
 ```
