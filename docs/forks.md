@@ -1872,4 +1872,6 @@ N64ModernRuntime       The VI thread's update and screen update are its lines ag
 78ee2c7                Racing's and WWF No Mercy's ports change them: the action queue drops the VI's screen update
                        for the registers a swap queued (enqueue_at_swap), and update_vi() takes a lock of its own,
                        as a swap calls it on the game's thread too
+N64ModernRuntime       The swap's screen update sets its registers by name: WWF No Mercy's port puts a field of its
+a12b3b9                own before them in ScreenUpdateAction, where 78ee2c7's brace initializer stopped it building
 ```
