@@ -1884,9 +1884,11 @@ rt64 be63379           Game frames: the rest of a frame that ended once drawn (G
                        Mario Party 3's Frigid Bridges, 7-9 drawing workloads a race frame, was cut where the count
                        rose, and its rest drawn as a frame of its own showed the fourth quarter black under its
                        water, or the water opaque, for a frame
-RecompFrontend 3412fec recompui::message_box on the UI thread (a wrong ROM picked at the launcher) shows its box from its
-                       own thread, owned by the game's window, and returns: shown there with no parent, the box opened
-                       behind the window on Windows, and the window stopped drawing while the UI thread waited on a box
-                       nobody could see, holding ui_state_mutex. Other threads still wait on an unowned box. The same
-                       code as Rush 2's own patch of it, which applies on top unchanged
+RecompFrontend ad586bb The launcher's refusal of a picked file (not the game's ROM, the wrong version) is shown from a
+                       thread of its own, owned by the game's window, and the file dialog's callback returns: shown on
+                       the UI thread with no parent (message_box), the box opened behind the window on Windows, and the
+                       window stopped drawing while the UI thread waited on it, holding ui_state_mutex. In
+                       ui_launcher.cpp, clear of the lines game forks patch: Rush 2's own patch rewrites message_box, and
+                       PaxDino's, SSSV's and Beetle's add lines where a change to it would go. The web and macOS keep
+                       message_box
 ```

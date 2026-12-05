@@ -1,4 +1,4 @@
-RecompFrontend: https://github.com/n64hub/RecompFrontend-web 3412fec0307e956727e1c5ff3b88dd7ed6231752
+RecompFrontend: https://github.com/n64hub/RecompFrontend-web ad586bb41d7ada387d956693d3348aa49edc6e09
 on upstream b2c5c18d73054416c844486611fd2c2b9d8a4927 (tools/export_patches.sh)
 
 diff --git a/recompinput/CMakeLists.txt b/recompinput/CMakeLists.txt
@@ -907,6 +907,82 @@ index 33f79ab..07a1612 100644
          RT64::UserConfiguration::Antialiasing RT64MaxMSAA();
          bool RT64SamplePositionsSupported();
          bool RT64HighPrecisionFBEnabled();
+diff --git a/recompui/src/base/ui_launcher.cpp b/recompui/src/base/ui_launcher.cpp
+index 6de7a94..7a8b0d4 100644
+--- a/recompui/src/base/ui_launcher.cpp
++++ b/recompui/src/base/ui_launcher.cpp
+@@ -8,6 +8,8 @@
+ #include "ultramodern/ultramodern.hpp"
+ #include "nfd.h"
+ #include <filesystem>
++#include <string>
++#include <thread>
+ #include "elements/ui_svg.h"
+ #include "elements/ui_config_page.h"
+ #include "ui_utils.h"
+@@ -25,6 +27,8 @@ namespace Constants {
+ 
+ // TODO: Store somewhere else and have base game register/initialize.
+ extern std::vector<recomp::GameEntry> supported_games;
++// The game's window, which every game defines.
++extern SDL_Window* window;
+ 
+ static std::string generate_thumbnail_src_for_game(const std::string& game_id) {
+     return "?/game/" + game_id + "/thumb";
+@@ -407,6 +411,23 @@ namespace recompui {
+         }
+     }
+ 
++    // Why a picked file isn't the game's ROM, said in a box owned by the game's window. The file dialog's callback runs on
++    // the UI thread, which holds ui_state_mutex. A box shown there with no parent (message_box) opened behind the window
++    // on Windows, and the window stopped drawing while the UI thread waited on a box nobody could see. Owned, it stays
++    // in front; shown from its own thread, the UI thread lets go of the mutex, which the main thread's event handling
++    // waits on while the box needs that thread to disable the window.
++    static void refuse_rom(const char* msg) {
++#if defined(__APPLE__) || defined(__EMSCRIPTEN__)
++        recompui::message_box(msg);
++#else
++        printf("[ERROR] %s\n", msg);
++        fflush(stdout);
++        std::thread([text = std::string{ msg }]() {
++            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, recompui::programconfig::get_program_name().data(), text.c_str(), window);
++        }).detach();
++#endif
++    }
++
+     void GameOptionsMenu::select_rom(std::function<void(bool)> callback) {
+         recompui::file::open_file_dialog([this, callback](bool success, const std::filesystem::path& path) {
+             if (success) {
+@@ -416,23 +437,23 @@ namespace recompui {
+                         callback(true);
+                         return;
+                     case recomp::RomValidationError::FailedToOpen:
+-                        recompui::message_box("Failed to open ROM file.");
++                        refuse_rom("Failed to open ROM file.");
+                         break;
+                     case recomp::RomValidationError::NotARom:
+-                        recompui::message_box("This is not a valid ROM file.");
++                        refuse_rom("This is not a valid ROM file.");
+                         break;
+                     case recomp::RomValidationError::IncorrectRom:
+-                        recompui::message_box("This ROM is not the correct game.");
++                        refuse_rom("This ROM is not the correct game.");
+                         break;
+                     case recomp::RomValidationError::NotYet:
+-                        recompui::message_box("This game isn't supported yet.");
++                        refuse_rom("This game isn't supported yet.");
+                         break;
+                     case recomp::RomValidationError::IncorrectVersion:
+-                        recompui::message_box(
++                        refuse_rom(
+                                 "This ROM is the correct game, but the wrong version.\nThis project requires the NTSC-U N64 version of the game.");
+                         break;
+                     case recomp::RomValidationError::OtherError:
+-                        recompui::message_box("An unknown error has occurred.");
++                        refuse_rom("An unknown error has occurred.");
+                         break;
+                 }
+             }
 diff --git a/recompui/src/base/ui_launcher.h b/recompui/src/base/ui_launcher.h
 index eb8833e..cdac768 100644
 --- a/recompui/src/base/ui_launcher.h
@@ -924,30 +1000,10 @@ index eb8833e..cdac768 100644
  
          std::vector<GameOption *> &get_options() { return options; }
 diff --git a/recompui/src/base/ui_state.cpp b/recompui/src/base/ui_state.cpp
-index 277a421..48a73dc 100644
+index 277a421..603418e 100644
 --- a/recompui/src/base/ui_state.cpp
 +++ b/recompui/src/base/ui_state.cpp
-@@ -5,6 +5,7 @@
- #include <SDL2/SDL_video.h>
- #endif
- #include <chrono>
-+#include <thread>
- 
- #include "rt64_render_hooks.h"
- 
-@@ -646,7 +647,11 @@ void recompui::activate_mouse() {
-     ui_state->update_focus(true, false);
- }
- 
-+// The thread draw_hook runs on, which holds ui_state_mutex while it handles input and runs UI tasks (message_box).
-+static thread_local bool on_ui_thread = false;
-+
- void draw_hook(plume::RenderCommandList* command_list, plume::RenderFramebuffer* swap_chain_framebuffer) {
-+    on_ui_thread = true;
- 
-     apply_background_input_mode();
- 
-@@ -899,13 +904,37 @@ void deinit_hook() {
+@@ -899,8 +899,19 @@ void deinit_hook() {
      ui_state.reset();
  }
  
@@ -967,26 +1023,7 @@ index 277a421..48a73dc 100644
  }
  
  void recompui::message_box(const char* msg) {
--    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, recompui::programconfig::get_program_name().data(), msg, nullptr);
-     printf("[ERROR] %s\n", msg);
-+    fflush(stdout);
-+#ifndef __APPLE__
-+    if (on_ui_thread) {
-+        // The UI thread holds ui_state_mutex, which the main thread's event handling waits on, so blocking here left the
-+        // game window not responding and the box free to sit behind it (a wrong file picked at Locate ROM). Shown from
-+        // its own thread instead, owned by the game window so it stays in front and the game waits for it.
-+        std::thread([text = std::string{ msg }]() {
-+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, recompui::programconfig::get_program_name().data(), text.c_str(), window);
-+        }).detach();
-+        return;
-+    }
-+#endif
-+    // Other threads block until it's closed: some callers quit the game right after it.
-+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, recompui::programconfig::get_program_name().data(), msg, nullptr);
- }
- 
- void recompui::show_context(ContextId context, std::string_view param) {
-@@ -1015,7 +1044,10 @@ void recompui::release_image(const std::string &src) {
+@@ -1015,7 +1026,10 @@ void recompui::release_image(const std::string &src) {
  }
  
  void recompui::drop_files(const std::list<std::filesystem::path> &file_list) {
