@@ -1,4 +1,4 @@
-rt64: https://github.com/n64hub/rt64-web b49efa0cb246a1cd6b6c2fd0bcd7cce7e6339f85
+rt64: https://github.com/n64hub/rt64-web 2131ad0907ef6e72306bb4a7751e22e53715be39
 on upstream 5473732a822a4423b5696e7cb18fecc425a59875 (tools/export_patches.sh)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
@@ -10821,7 +10821,7 @@ index 8ea27d5..6c24741 100644
          void resetDrawDataRanges();
          void resetRSPOutputBuffers();
 diff --git a/src/hle/rt64_workload_queue.cpp b/src/hle/rt64_workload_queue.cpp
-index 5a331aa..bc63fbf 100644
+index 5a331aa..4b0e786 100644
 --- a/src/hle/rt64_workload_queue.cpp
 +++ b/src/hle/rt64_workload_queue.cpp
 @@ -8,6 +8,13 @@
@@ -11453,11 +11453,25 @@ index 5a331aa..bc63fbf 100644
      void WorkloadQueue::renderThreadLoop() {
          Thread::setCurrentThreadName("RT64 Workload");
  
-@@ -888,22 +1278,104 @@ namespace RT64 {
+@@ -888,22 +1278,163 @@ namespace RT64 {
          uint32_t displayRateForTicks = 0;
          int processCursor = -1;
          bool frameReduction = false;
 +        uint32_t frameWorkloadCount = 0;
++#   if RT64_GAME_FRAME_WORKLOADS
++        // A frame that ended as soon as it was drawn (GameFrameEnd::Drawn) whose rest comes as the frame after it (frameRest)
++        // is drawn again with its rest, as one frame (mergeRest): the first workload of each of the last two frames drawn,
++        // the ticks as they were before the last one, and whether the frame drawn ended so (the writer is then kept short
++        // of the frame before it, which a frame drawn again is matched against).
++        int lastFrameCursor = -1;
++        int frameBeforeCursor = -1;
++        bool lastFrameDrawnEnd = false;
++        bool mergeRest = false;
++        bool keepFrameBefore = false;
++        int64_t lastFrameLogicalTicks = 0;
++        int64_t lastFrameDisplayTicks = 0;
++        bool lastFrameReduction = false;
++#   endif
          while (threadsRunning) {
              {
 +                // With RT64_GAME_FRAME_WORKLOADS the workloads of a game frame are drawn together once it has ended
@@ -11540,14 +11554,59 @@ index 5a331aa..bc63fbf 100644
 +                    lastFrameCut = ((frameEnd == GameFrameEnd::Wait) || (frameEnd == GameFrameEnd::HeldLimit) || (frameEnd == GameFrameEnd::QueueFull) ||
 +                        (frameEnd == GameFrameEnd::Drawn));
 +                    lastFrameEndedNext = (frameEnd == GameFrameEnd::NextFrame) || (frameEnd == GameFrameEnd::Drawn);
-+#               endif
++
++                    // The rest of a frame that ended once drawn, with no present queued between them (so none showed the
++                    // frame cut short), is drawn with the frame, as one: the frame's workloads are still there, as the
++                    // writer was kept short of the frame before it. Drawn alone, its rest was a game frame of its own,
++                    // matched against the frame cut short and interpolated on its own, and the frame cut short was never
++                    // shown: Mario Party 3's Frigid Bridges draws its four players' views in turn, the fourth's water
++                    // after its view, and a frame cut before that water, or before the fourth view, showed that quarter
++                    // black with the water drawn over it, or its water opaque, for a frame (Drawn's count above).
++                    const uint32_t queueSize = uint32_t(workloads.size());
++                    const uint32_t restCount = frameWorkloadCount;
++                    mergeRest = frameRest && lastFrameDrawnEnd && (lastFrameCursor >= 0) && (frameBeforeCursor >= 0) &&
++                        (workloads[(threadCursor + queueSize - 1) % queueSize].presentId == workloads[threadCursor].presentId);
++                    if (mergeRest) {
++                        const uint32_t cutCount = (uint32_t(threadCursor) + queueSize - uint32_t(lastFrameCursor)) % queueSize;
++                        if (frameLog) {
++                            fprintf(stderr, "MR from=%llu cut=%u rest=%u\n", (unsigned long long)(workloads[lastFrameCursor].workloadId), cutCount, restCount);
++                        }
++
++                        processCursor = lastFrameCursor;
++                        frameWorkloadCount = cutCount + restCount;
++                    }
++                    else {
++                        processCursor = threadCursor;
++                        frameBeforeCursor = lastFrameCursor;
++                        lastFrameCursor = threadCursor;
++                    }
++
++                    lastFrameDrawnEnd = (frameEnd == GameFrameEnd::Drawn);
++                    keepFrameBefore = lastFrameDrawnEnd;
++                    threadCursor = (threadCursor + restCount) % queueSize;
++#               else
                      processCursor = threadCursor;
 -                    threadCursor = (threadCursor + 1) % workloads.size();
 +                    threadCursor = (threadCursor + frameWorkloadCount) % workloads.size();
++#               endif
                  }
              }
  
              if (processCursor >= 0) {
++#           if RT64_GAME_FRAME_WORKLOADS
++                // A frame drawn again with its rest takes the frame's place: its ticks as they were before it.
++                if (mergeRest) {
++                    logicalTicks = lastFrameLogicalTicks;
++                    displayTicks = lastFrameDisplayTicks;
++                    frameReduction = lastFrameReduction;
++                }
++                else {
++                    lastFrameLogicalTicks = logicalTicks;
++                    lastFrameDisplayTicks = displayTicks;
++                    lastFrameReduction = frameReduction;
++                }
++#           endif
++
 +                // The game waits for the prebuilt shaders (RasterShaderCache::startPrebuild()) here, past its first frame.
 +                // The present queue counts the waits, to leave the burst of presents after one out of its pacing.
 +                if (ext.rasterShaderCache->waitForPrebuild()) {
@@ -11560,7 +11619,7 @@ index 5a331aa..bc63fbf 100644
                  ext.presentQueue->waitForPresentId(workload.presentId);
  
                  if (!threadsRunning) {
-@@ -912,32 +1384,59 @@ namespace RT64 {
+@@ -912,32 +1443,65 @@ namespace RT64 {
  
                  ElapsedTimer workloadTimer;
                  workloadProfiler.start();
@@ -11568,7 +11627,14 @@ index 5a331aa..bc63fbf 100644
 +                threadConfigurationUpdate(lastWorkload.viFbSize, lastWorkload.viPixelAspect, workloadConfig);
  
                  // FIXME: This is a very hacky way to find out if we need to advance the frame if the workload was paused for the first time.
-                 if (!workload.paused || (!gameFrames[curFrameIndex].workloads.empty() && (gameFrames[curFrameIndex].workloads[0] != (uint32_t)processCursor))) {
+-                if (!workload.paused || (!gameFrames[curFrameIndex].workloads.empty() && (gameFrames[curFrameIndex].workloads[0] != (uint32_t)processCursor))) {
++                // A frame drawn again with its rest (mergeRest) takes the frame's place, against the frame before it.
++#           if RT64_GAME_FRAME_WORKLOADS
++                const bool advanceFrame = !mergeRest;
++#           else
++                const bool advanceFrame = true;
++#           endif
++                if (advanceFrame && (!workload.paused || (!gameFrames[curFrameIndex].workloads.empty() && (gameFrames[curFrameIndex].workloads[0] != (uint32_t)processCursor)))) {
                      prevFrameIndex = curFrameIndex;
                      curFrameIndex = (curFrameIndex + 1) % gameFrames.size();
                  }
@@ -11629,7 +11695,7 @@ index 5a331aa..bc63fbf 100644
                          bool interpolationCandidate = fbPair.earlyPresentCandidate();
                          if (fbPair.drawColorRect.isEmpty()) {
                              continue;
-@@ -959,12 +1458,17 @@ namespace RT64 {
+@@ -959,12 +1523,17 @@ namespace RT64 {
                              continue;
                          }
  
@@ -11647,7 +11713,7 @@ index 5a331aa..bc63fbf 100644
                              interpolationTargetFbPairIndex = f;
                          }
                      }
-@@ -979,6 +1483,11 @@ namespace RT64 {
+@@ -979,6 +1548,11 @@ namespace RT64 {
                  bool tileInterpolationUsed = false;
                  bool lookAtInterpolationUsed = false;
                  if (requiresFrameMatching) {
@@ -11659,7 +11725,7 @@ index 5a331aa..bc63fbf 100644
                      matchingProfiler.reset();
                      matchingProfiler.start();
                      curFrame.match(ext.workloadGraphicsWorker, *this, prevFrame, ext.workloadVelocityUploader, velocityUploaderUsed, tileInterpolationUsed, lookAtInterpolationUsed);
-@@ -987,6 +1496,16 @@ namespace RT64 {
+@@ -987,6 +1561,16 @@ namespace RT64 {
  
                      const bool displayRateAboveOriginal = (workload.viOriginalRate > 0) && (workloadConfig.targetRate > workload.viOriginalRate);
                      generateInterpolatedFrames = !workload.paused && displayRateAboveOriginal && !interpolationTargetKey.isEmpty();
@@ -11676,7 +11742,7 @@ index 5a331aa..bc63fbf 100644
  
                      const bool resetTicks = !generateInterpolatedFrames || (originalRateForTicks != workload.viOriginalRate) || (displayRateForTicks != workloadConfig.targetRate) || !displayRateAboveOriginal;
                      if (resetTicks) {
-@@ -1001,29 +1520,32 @@ namespace RT64 {
+@@ -1001,29 +1585,32 @@ namespace RT64 {
                  uint32_t displayFrames = 1;
                  if (generateInterpolatedFrames) {
                      logicalTicks += workloadConfig.targetRate;
@@ -11715,7 +11781,7 @@ index 5a331aa..bc63fbf 100644
                      ext.sharedResources->interpolatedFramesIndex = ext.sharedResources->interpolatedFramesIndex ^ 1;
                      lastPresentId = workload.presentId;
                  }
-@@ -1037,17 +1559,41 @@ namespace RT64 {
+@@ -1037,17 +1624,41 @@ namespace RT64 {
                  }
  
                  InterpolatedFrameCounters &curFrameCounters = ext.sharedResources->interpolatedFrames[ext.sharedResources->interpolatedFramesIndex];
@@ -11757,7 +11823,7 @@ index 5a331aa..bc63fbf 100644
                      uint32_t previousSize = uint32_t(interpolatedTargets.size());
                      interpolatedTargets.resize(requiredFrames);
                      for (uint32_t i = previousSize; i < requiredFrames; i++) {
-@@ -1055,7 +1601,7 @@ namespace RT64 {
+@@ -1055,7 +1666,7 @@ namespace RT64 {
                      }
                  }
                  
@@ -11766,7 +11832,7 @@ index 5a331aa..bc63fbf 100644
                  const int64_t setupTimeMicro = workloadTimer.elapsedMicroseconds();
                  const int64_t adjustedTimeWindowMicro = originalTimeMicro - setupTimeMicro;
                  const int64_t maxTimePerFrameMicro = adjustedTimeWindowMicro / displayFrames;
-@@ -1063,6 +1609,27 @@ namespace RT64 {
+@@ -1063,6 +1674,27 @@ namespace RT64 {
                  bool skipWorkloadNow = false;
                  uint32_t targetIndex = 0;
                  uint32_t framesRendered = 0;
@@ -11794,7 +11860,7 @@ index 5a331aa..bc63fbf 100644
                  int64_t renderTimeTotalMicro = 0;
                  for (uint32_t frame = 0; (frame < displayFrames) && !skipWorkloadNow; frame++) {
                      // Evaluate if this frame should be skipped. Measure the current time and compare it to what frame is estimated should be have been rendered by now.
-@@ -1071,7 +1638,7 @@ namespace RT64 {
+@@ -1071,7 +1703,7 @@ namespace RT64 {
                          const int64_t expectedTimeMicro = frame * maxTimePerFrameMicro;
                          const int64_t measuredFrameMicro = renderTimeTotalMicro / framesRendered;
                          if ((currentTimeMicro > expectedTimeMicro) || ((currentTimeMicro + measuredFrameMicro) > adjustedTimeWindowMicro)) {
@@ -11803,7 +11869,7 @@ index 5a331aa..bc63fbf 100644
                              skippedFrames = true;
                              continue;
                          }
-@@ -1081,20 +1648,53 @@ namespace RT64 {
+@@ -1081,20 +1713,53 @@ namespace RT64 {
                      uint32_t overrideModifier = 0;
                      if (generateInterpolatedFrames) {
                          prevFrameWeight = std::clamp((workloadConfig.targetRate + displayTicks - logicalTicks) / float(workloadConfig.targetRate), 0.0f, 1.0f);
@@ -11863,7 +11929,7 @@ index 5a331aa..bc63fbf 100644
                                  });
                              }
  
-@@ -1102,7 +1702,7 @@ namespace RT64 {
+@@ -1102,7 +1767,7 @@ namespace RT64 {
                          }
                      }
                      else if (workload.paused) {
@@ -11872,7 +11938,7 @@ index 5a331aa..bc63fbf 100644
                          prevFrameWeight = 1.0f - curFrameWeight;
                      }
                      else {
-@@ -1112,28 +1712,32 @@ namespace RT64 {
+@@ -1112,28 +1777,32 @@ namespace RT64 {
  
                      const bool uploadExtras = (frame == 0) && workloadConfig.raytracingEnabled;
                      if (uploadExtras) {
@@ -11914,7 +11980,7 @@ index 5a331aa..bc63fbf 100644
  
                          {
                              std::scoped_lock<std::mutex> managerLock(ext.sharedResources->interpolatedMutex);
-@@ -1143,12 +1747,30 @@ namespace RT64 {
+@@ -1143,12 +1812,30 @@ namespace RT64 {
  
                          // Add the amount of display ticks that correspond to the remaining frames.
                          if (skipWorkloadNow) {
@@ -11946,7 +12012,7 @@ index 5a331aa..bc63fbf 100644
                      framesRendered++;
                  }
  
-@@ -1164,8 +1786,43 @@ namespace RT64 {
+@@ -1164,8 +1851,45 @@ namespace RT64 {
  
                  threadConfigurationValidate();
  
@@ -11979,8 +12045,10 @@ index 5a331aa..bc63fbf 100644
                  if (!workload.paused) {
 +#               if RT64_GAME_FRAME_WORKLOADS
 +                    {
++                        // A frame that ended once drawn may be drawn again with its rest (mergeRest), against the frame
++                        // before it: the writer is kept short of that one's first workload too.
 +                        std::scoped_lock<std::mutex> cursorLock(cursorMutex);
-+                        barrierCursor = processCursor;
++                        barrierCursor = (keepFrameBefore && (frameBeforeCursor >= 0)) ? frameBeforeCursor : processCursor;
 +                    }
 +
 +                    cursorCondition.notify_all();
