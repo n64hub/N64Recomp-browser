@@ -1,4 +1,4 @@
-rt64: https://github.com/n64hub/rt64-web 5b82333b11c02f872bf55b00f0b24873c80a6f50
+rt64: https://github.com/n64hub/rt64-web b49efa0cb246a1cd6b6c2fd0bcd7cce7e6339f85
 on upstream 5473732a822a4423b5696e7cb18fecc425a59875 (tools/export_patches.sh)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
@@ -3963,7 +3963,7 @@ index 5c3c4d2..cba893c 100644
  
          uint32_t rdramUsed;
 diff --git a/src/hle/rt64_game_frame.cpp b/src/hle/rt64_game_frame.cpp
-index 87392d0..cd3464c 100644
+index 87392d0..9bed5f9 100644
 --- a/src/hle/rt64_game_frame.cpp
 +++ b/src/hle/rt64_game_frame.cpp
 @@ -2,6 +2,10 @@
@@ -4325,7 +4325,7 @@ index 87392d0..cd3464c 100644
      TransformMatchResult computeTransformMatch(const hlslpp::float4x4 &curTransform, const hlslpp::float4x4 &curViewProj, const hlslpp::float4x4 &prevTransform, const hlslpp::float4x4 &prevViewProj, const RigidBody *prevRigidBody) {
          TransformMatchResult matchResult;
  
-@@ -226,31 +546,2037 @@ namespace RT64 {
+@@ -226,31 +546,2077 @@ namespace RT64 {
              return matchResult;
          }
  
@@ -4906,21 +4906,61 @@ index 87392d0..cd3464c 100644
 +                (follows(a.gameRect.uly, a.gameRect.lry, b.gameRect.uly, b.gameRect.lry) || cutAt(ra, rb, true));
 +        };
 +
-+        // The same texels at its corners, within a texel each way: the least and most texcoord over its vertices. Or,
-+        // with either, the same at one of the two each way: the same glyph of a font page, a pixel wider or narrower as
-+        // the game rounds where it lands or cut at one edge, where another glyph of the page differs at both.
-+        auto sameCorners = [&](const RectCall &a, const RectCall &b, bool either) {
-+            const float *aTc = &curData.triTcFloats[a.rawVertex * 2];
-+            const float *bTc = &prevData.triTcFloats[b.rawVertex * 2];
++        // The least and most texcoord over a rect's vertices, each way. With RT64_SUBPIXEL_TEXRECTS, a texrect that steps
++        // a texture in 1 or 2 cycle mode has texcoords spanning its own size from its top (RDP::drawRect), so a rect
++        // whose top or bottom is inside a pixel has corners a fraction of a texel row off the ones it had on the whole
++        // pixels it rounds out to, with a row added for a top inside a pixel. Those are what the texel tolerance below
++        // was judged by, so they are what it compares: the texcoords such a rect had there, from its tile's start. With
++        // its own, a strip of Mario Party 3's 2D brick wall, re-cut into strips of other heights every game frame as the
++        // wall zooms out in Bobbing Bow-loons' intro, missed a strip it had paired by a few hundredths of a texel (16.03
++        // against 15.00, the frame before's top a quarter pixel above the screen: 16.00 with the row added), and the
++        // frames between drew that strip where the game put it while the strips beside it slid, a tear across the wall.
++        auto cornerTexcoords = [](const DrawCall &call, const float *tc, float tcMin[2], float tcMax[2]) {
 +            for (uint32_t axis = 0; axis < 2; axis++) {
-+                float aMin = aTc[axis], aMax = aTc[axis], bMin = bTc[axis], bMax = bTc[axis];
++                tcMin[axis] = tcMax[axis] = tc[axis];
 +                for (uint32_t v = 1; v < 6; v++) {
-+                    aMin = std::min(aMin, aTc[v * 2 + axis]);
-+                    aMax = std::max(aMax, aTc[v * 2 + axis]);
-+                    bMin = std::min(bMin, bTc[v * 2 + axis]);
-+                    bMax = std::max(bMax, bTc[v * 2 + axis]);
++                    tcMin[axis] = std::min(tcMin[axis], tc[v * 2 + axis]);
++                    tcMax[axis] = std::max(tcMax[axis], tc[v * 2 + axis]);
 +                }
++            }
 +
++#       if RT64_SUBPIXEL_TEXRECTS
++            const uint32_t cycleType = call.otherMode.cycleType();
++            if ((cycleType == G_CYC_FILL) || (cycleType == G_CYC_COPY) || ((call.rectDsdx == 0) && (call.rectDtdy == 0))) {
++                return;
++            }
++
++            // Its first vertex is the tile's start, its fourth the far corner, and a flipped rect's second shares the
++            // first's s (RDP::drawRect).
++            const bool flip = (tc[2] == tc[0]) && (tc[3] != tc[1]);
++            const int32_t uls = int32_t(lroundf(tc[0] * 32.0f));
++            const int32_t ult = int32_t(lroundf(tc[1] * 32.0f));
++            const int32_t rectWidth = call.rect.width(true, true);
++            const int32_t rectHeight = call.rect.height(true, true);
++            const int32_t uvWidth = (flip ? rectHeight : rectWidth) << 2;
++            const int32_t uvHeight = (flip ? rectWidth : rectHeight) << 2;
++            const float vFractionOffset = (call.rect.uly & 0x3) ? (call.rectDtdy >> 5) / 32.0f : 0.0f;
++            const float u1 = uls / 32.0f;
++            const float v1 = ult / 32.0f + vFractionOffset;
++            const float u2 = (((uls << 7) + call.rectDsdx * uvWidth) >> 7) / 32.0f;
++            const float v2 = (((ult << 7) + call.rectDtdy * uvHeight) >> 7) / 32.0f + vFractionOffset;
++            tcMin[0] = std::min(u1, u2);
++            tcMax[0] = std::max(u1, u2);
++            tcMin[1] = std::min(v1, v2);
++            tcMax[1] = std::max(v1, v2);
++#       endif
++        };
++
++        // The same texels at its corners, within a texel each way: the least and most texcoord over its vertices
++        // (cornerTexcoords). Or, with either, the same at one of the two each way: the same glyph of a font page, a pixel
++        // wider or narrower as the game rounds where it lands or cut at one edge, where another glyph of the page
++        // differs at both.
++        auto sameCorners = [&](const RectCall &a, const RectCall &b, bool either) {
++            float aMins[2], aMaxs[2], bMins[2], bMaxs[2];
++            cornerTexcoords(*a.call, &curData.triTcFloats[a.rawVertex * 2], aMins, aMaxs);
++            cornerTexcoords(*b.call, &prevData.triTcFloats[b.rawVertex * 2], bMins, bMaxs);
++            for (uint32_t axis = 0; axis < 2; axis++) {
++                const float aMin = aMins[axis], aMax = aMaxs[axis], bMin = bMins[axis], bMax = bMaxs[axis];
 +                const bool sameMin = (fabsf(aMin - bMin) <= 1.0f);
 +                const bool sameMax = (fabsf(aMax - bMax) <= 1.0f);
 +                if (either ? (!sameMin && !sameMax) : (!sameMin || !sameMax)) {
@@ -6383,7 +6423,7 @@ index 87392d0..cd3464c 100644
  
      void GameFrame::match(RenderWorker *worker, WorkloadQueue &workloadQueue, const GameFrame &prevFrame, BufferUploader *velocityUploader, bool &velocityUploaderUsed, bool &tileInterpolationUsed, bool &lookAtInterpolationUsed) {
          tileInterpolationUsed = false;
-@@ -260,17 +2586,49 @@ namespace RT64 {
+@@ -260,17 +2626,49 @@ namespace RT64 {
          thread_local std::unordered_map<uint32_t, ModifiedBuffers> workloadsModified;
          workloadsModified.clear();
  
@@ -6439,7 +6479,7 @@ index 87392d0..cd3464c 100644
              const Workload &prevWorkload = workloadQueue.workloads[workloadMap.prevWorkloadIndex];
              workloadMap.viewProjections.clear();
              workloadMap.viewProjections.resize(curWorkload.drawData.viewProjTransforms.size());
-@@ -290,7 +2648,7 @@ namespace RT64 {
+@@ -290,7 +2688,7 @@ namespace RT64 {
              buildTransformIdMap(curWorkload, curWorkload.transformIdMap, curWorkload.transformIgnoredIds);
  
              // Retrieve the matching maps for the current and previous workload.
@@ -6448,7 +6488,7 @@ index 87392d0..cd3464c 100644
              const GameFrameMap::WorkloadMap *prevWorkloadMap = nullptr;
              if (prevFrame.matched && prevFrame.frameMap.workloads[workloadMap.prevWorkloadIndex].mapped) {
                  prevWorkloadMap = &prevFrame.frameMap.workloads[workloadMap.prevWorkloadIndex];
-@@ -316,7 +2674,7 @@ namespace RT64 {
+@@ -316,7 +2714,7 @@ namespace RT64 {
              }
  
              if (!modifiedBuffers.empty()) {
@@ -6457,7 +6497,7 @@ index 87392d0..cd3464c 100644
              }
  
              // Any transforms tagged with the empty ID will be instantly marked as used and skipped.
-@@ -343,6 +2701,14 @@ namespace RT64 {
+@@ -343,6 +2741,14 @@ namespace RT64 {
                  const hlslpp::float4x4 &curProjTransform = curWorkload.drawData.projTransforms[curProj.transformsIndex];
                  for (uint32_t j = 0; j < prevScenes.size(); j++) {
                      const GameIndices::Projection prevFirstProj = prevScenes[j].projections[0];
@@ -6472,7 +6512,7 @@ index 87392d0..cd3464c 100644
                      const Workload &prevWorkload = workloadQueue.workloads[prevFirstProj.workloadIndex];
                      const FramebufferPair &prevFbPair = prevWorkload.fbPairs[prevFirstProj.fbPairIndex];
                      const Projection &prevProj = prevFbPair.projections[prevFirstProj.projectionIndex];
-@@ -356,6 +2722,59 @@ namespace RT64 {
+@@ -356,6 +2762,59 @@ namespace RT64 {
              prevScenesMatched.clear();
              curScenesMatched.resize(curScenes.size());
              prevScenesMatched.resize(prevScenes.size());
@@ -6532,7 +6572,7 @@ index 87392d0..cd3464c 100644
              std::stable_sort(matchCandidates.begin(), matchCandidates.end());
              for (const MatchCandidate &candidate : matchCandidates) {
                  if (curScenesMatched[candidate.curIndex]) {
-@@ -375,6 +2794,22 @@ namespace RT64 {
+@@ -375,6 +2834,22 @@ namespace RT64 {
          matchScenes(perspectiveScenes, prevFrame.perspectiveScenes);
          matchScenes(orthographicScenes, prevFrame.orthographicScenes);
  
@@ -6555,7 +6595,7 @@ index 87392d0..cd3464c 100644
          if (!workloadsModified.empty()) {
              thread_local std::vector<BufferUploader::Upload> uploads;
              uploads.clear();
-@@ -396,6 +2831,20 @@ namespace RT64 {
+@@ -396,6 +2871,20 @@ namespace RT64 {
          else {
              velocityUploaderUsed = false;
          }
@@ -6576,7 +6616,7 @@ index 87392d0..cd3464c 100644
      }
  
      void GameFrame::matchScene(WorkloadQueue &workloadQueue, const GameFrame &prevFrame, const GameScene &curScene, const GameScene &prevScene, std::unordered_map<uint32_t, ModifiedBuffers> &workloadsModified, bool &tileInterpolationUsed, bool &lookAtInterpolationUsed) {
-@@ -403,8 +2852,10 @@ namespace RT64 {
+@@ -403,8 +2892,10 @@ namespace RT64 {
              return;
          }
  
@@ -6589,7 +6629,7 @@ index 87392d0..cd3464c 100644
          curCallHashMap.clear();
          prevCallHashMap.clear();
  
-@@ -423,6 +2874,18 @@ namespace RT64 {
+@@ -423,6 +2914,18 @@ namespace RT64 {
              firstPrevWorkloadMap = &prevFrame.frameMap.workloads[firstPrevProjIndices.workloadIndex];
          }
  
@@ -6608,7 +6648,7 @@ index 87392d0..cd3464c 100644
          // Build a multimap with all potential compatibilities between draw calls in the projections.
          uint32_t mappedViewProjIndex = UINT32_MAX;
          for (uint32_t p = 0; p < curScene.projections.size(); p++) {
-@@ -480,6 +2943,56 @@ namespace RT64 {
+@@ -480,6 +2983,56 @@ namespace RT64 {
                      viewProjMap.mapped = (curProjGroup.matrixId == G_EX_ID_AUTO);
                  }
  
@@ -6665,7 +6705,7 @@ index 87392d0..cd3464c 100644
                  if (viewProjMap.mapped) {
                      if (firstPrevWorkloadMap != nullptr) {
                          const GameFrameMap::ViewProjectionMap &prevViewProjMap = firstPrevWorkloadMap->viewProjections[prevProj.transformsIndex];
-@@ -509,69 +3022,163 @@ namespace RT64 {
+@@ -509,69 +3062,163 @@ namespace RT64 {
              buildCallHashMap(p, prevWorkload, prevProj, prevCallHashMap);
          }
  
@@ -6875,7 +6915,7 @@ index 87392d0..cd3464c 100644
          }
  
          // Compute all the differences between transforms and insert them into a vector that will be sorted according to the differences.
-@@ -592,6 +3199,80 @@ namespace RT64 {
+@@ -592,6 +3239,80 @@ namespace RT64 {
              }
          }
  
@@ -6956,7 +6996,7 @@ index 87392d0..cd3464c 100644
          ModifiedBuffers modifiedBuffers;
          std::stable_sort(matchCandidates.begin(), matchCandidates.end());
          for (const MatchCandidate candidate : matchCandidates) {
-@@ -606,6 +3287,243 @@ namespace RT64 {
+@@ -606,6 +3327,243 @@ namespace RT64 {
              matchTransform(firstCurWorkload, firstPrevWorkload, firstCurWorkloadMap, firstPrevWorkloadMap, candidate.curIndex, candidate.prevIndex, modifiedBuffers);
          }
  
@@ -7200,7 +7240,7 @@ index 87392d0..cd3464c 100644
          if (!modifiedBuffers.empty()) {
              workloadsModified[firstCurProjIndices.workloadIndex].merge(modifiedBuffers);
          }
-@@ -669,17 +3587,160 @@ namespace RT64 {
+@@ -669,17 +3627,160 @@ namespace RT64 {
              const bool wrappedUlt = (curTile.cmt == G_TX_WRAP) && (modulo(integerUlt, curTile.maskt * 4) == modulo(expectedUlt, curTile.maskt * 4));
              const bool wrappedLrs = (curTile.cms == G_TX_WRAP) && (modulo(integerLrs, curTile.masks * 4) == modulo(expectedLrs, curTile.masks * 4));
              const bool wrappedLrt = (curTile.cmt == G_TX_WRAP) && (modulo(integerLrt, curTile.maskt * 4) == modulo(expectedLrt, curTile.maskt * 4));
@@ -7366,7 +7406,7 @@ index 87392d0..cd3464c 100644
          }
  
          // Check for look at matches.
-@@ -727,6 +3788,18 @@ namespace RT64 {
+@@ -727,6 +3828,18 @@ namespace RT64 {
          curTransformMap.mapped = true;
          curWorkloadMap.prevTransformsMapped[prevTransformIndex] = true;
  
@@ -7385,7 +7425,7 @@ index 87392d0..cd3464c 100644
          uint64_t curVertexHash = 0;
          uint64_t prevVertexHash = 0;
          uint32_t curVertexIndex = curWorkload.drawData.worldTransformVertexIndices[curTransformIndex];
-@@ -782,9 +3855,118 @@ namespace RT64 {
+@@ -782,9 +3895,118 @@ namespace RT64 {
  
              modifiedBuffers.texcoordVelocity = true;
          }
@@ -7505,7 +7545,7 @@ index 87392d0..cd3464c 100644
          for (uint32_t c = 0; c < proj.gameCallCount; c++) {
              const GameCall &call = proj.gameCalls[c];
              uint32_t matrixIdHash = 0;
-@@ -802,7 +3984,7 @@ namespace RT64 {
+@@ -802,7 +4024,7 @@ namespace RT64 {
                  doTileMatching = doTileMatching || (group.tileInterpolation == G_EX_COMPONENT_AUTO);
              }
  
