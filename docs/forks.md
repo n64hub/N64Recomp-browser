@@ -1874,4 +1874,9 @@ N64ModernRuntime       The VI thread's update and screen update are its lines ag
                        as a swap calls it on the game's thread too
 N64ModernRuntime       The swap's screen update sets its registers by name: WWF No Mercy's port puts a field of its
 a12b3b9                own before them in ScreenUpdateAction, where 78ee2c7's brace initializer stopped it building
+rt64 b49efa0           RT64_INTERPOLATE_RECT_SCROLLS with RT64_SUBPIXEL_TEXRECTS: a rect is paired by the texcoords
+                       at its corners on the whole pixels it rounds out to, which the texel tolerance was judged by,
+                       not its own from its top: Mario Party 3's brick wall, re-cut into strips every game frame as
+                       Bobbing Bow-loons' intro zooms out, missed a strip by hundredths of a texel, and the frames
+                       between drew it where the game put it while the strips beside it slid
 ```
