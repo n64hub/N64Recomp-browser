@@ -1,4 +1,4 @@
-rt64: https://github.com/n64hub/rt64-web 2131ad0907ef6e72306bb4a7751e22e53715be39
+rt64: https://github.com/n64hub/rt64-web be63379e1d3571e9a93c87a5f810ff4dc56842f9
 on upstream 5473732a822a4423b5696e7cb18fecc425a59875 (tools/export_patches.sh)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
@@ -10821,7 +10821,7 @@ index 8ea27d5..6c24741 100644
          void resetDrawDataRanges();
          void resetRSPOutputBuffers();
 diff --git a/src/hle/rt64_workload_queue.cpp b/src/hle/rt64_workload_queue.cpp
-index 5a331aa..4b0e786 100644
+index 5a331aa..b4d63e9 100644
 --- a/src/hle/rt64_workload_queue.cpp
 +++ b/src/hle/rt64_workload_queue.cpp
 @@ -8,6 +8,13 @@
@@ -11453,7 +11453,7 @@ index 5a331aa..4b0e786 100644
      void WorkloadQueue::renderThreadLoop() {
          Thread::setCurrentThreadName("RT64 Workload");
  
-@@ -888,22 +1278,163 @@ namespace RT64 {
+@@ -888,22 +1278,167 @@ namespace RT64 {
          uint32_t displayRateForTicks = 0;
          int processCursor = -1;
          bool frameReduction = false;
@@ -11593,6 +11593,12 @@ index 5a331aa..4b0e786 100644
              }
  
              if (processCursor >= 0) {
++                // The game waits for the prebuilt shaders (RasterShaderCache::startPrebuild()) here, past its first frame.
++                // The present queue counts the waits, to leave the burst of presents after one out of its pacing.
++                if (ext.rasterShaderCache->waitForPrebuild()) {
++                    ext.sharedResources->prebuildWaits++;
++                }
++
 +#           if RT64_GAME_FRAME_WORKLOADS
 +                // A frame drawn again with its rest takes the frame's place: its ticks as they were before it.
 +                if (mergeRest) {
@@ -11605,13 +11611,11 @@ index 5a331aa..4b0e786 100644
 +                    lastFrameDisplayTicks = displayTicks;
 +                    lastFrameReduction = frameReduction;
 +                }
++                // A frame drawn again with its rest (mergeRest) takes the frame's place, against the frame before it.
++                const bool advanceFrame = !mergeRest;
++#           else
++                const bool advanceFrame = true;
 +#           endif
-+
-+                // The game waits for the prebuilt shaders (RasterShaderCache::startPrebuild()) here, past its first frame.
-+                // The present queue counts the waits, to leave the burst of presents after one out of its pacing.
-+                if (ext.rasterShaderCache->waitForPrebuild()) {
-+                    ext.sharedResources->prebuildWaits++;
-+                }
 +
                  std::unique_lock<std::mutex> threadLock(threadMutex);
                  Workload &workload = workloads[processCursor];
@@ -11619,7 +11623,7 @@ index 5a331aa..4b0e786 100644
                  ext.presentQueue->waitForPresentId(workload.presentId);
  
                  if (!threadsRunning) {
-@@ -912,32 +1443,65 @@ namespace RT64 {
+@@ -912,32 +1447,61 @@ namespace RT64 {
  
                  ElapsedTimer workloadTimer;
                  workloadProfiler.start();
@@ -11627,16 +11631,13 @@ index 5a331aa..4b0e786 100644
 +                threadConfigurationUpdate(lastWorkload.viFbSize, lastWorkload.viPixelAspect, workloadConfig);
  
                  // FIXME: This is a very hacky way to find out if we need to advance the frame if the workload was paused for the first time.
--                if (!workload.paused || (!gameFrames[curFrameIndex].workloads.empty() && (gameFrames[curFrameIndex].workloads[0] != (uint32_t)processCursor))) {
-+                // A frame drawn again with its rest (mergeRest) takes the frame's place, against the frame before it.
-+#           if RT64_GAME_FRAME_WORKLOADS
-+                const bool advanceFrame = !mergeRest;
-+#           else
-+                const bool advanceFrame = true;
-+#           endif
-+                if (advanceFrame && (!workload.paused || (!gameFrames[curFrameIndex].workloads.empty() && (gameFrames[curFrameIndex].workloads[0] != (uint32_t)processCursor)))) {
-                     prevFrameIndex = curFrameIndex;
-                     curFrameIndex = (curFrameIndex + 1) % gameFrames.size();
+                 if (!workload.paused || (!gameFrames[curFrameIndex].workloads.empty() && (gameFrames[curFrameIndex].workloads[0] != (uint32_t)processCursor))) {
+-                    prevFrameIndex = curFrameIndex;
+-                    curFrameIndex = (curFrameIndex + 1) % gameFrames.size();
++                    if (advanceFrame) {
++                        prevFrameIndex = curFrameIndex;
++                        curFrameIndex = (curFrameIndex + 1) % gameFrames.size();
++                    }
                  }
 -                
 -                // TODO: The frame detection needs to be more elaborate than just matching one workload to one frame.

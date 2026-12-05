@@ -1879,7 +1879,7 @@ rt64 b49efa0           RT64_INTERPOLATE_RECT_SCROLLS with RT64_SUBPIXEL_TEXRECTS
                        not its own from its top: Mario Party 3's brick wall, re-cut into strips every game frame as
                        Bobbing Bow-loons' intro zooms out, missed a strip by hundredths of a texel, and the frames
                        between drew it where the game put it while the strips beside it slid
-rt64 2131ad0           Game frames: the rest of a frame that ended once drawn (GameFrameEnd::Drawn), coming with no
+rt64 be63379           Game frames: the rest of a frame that ended once drawn (GameFrameEnd::Drawn), coming with no
                        present between them, is drawn with the frame as one, in its place, against the frame before:
                        Mario Party 3's Frigid Bridges, 7-9 drawing workloads a race frame, was cut where the count
                        rose, and its rest drawn as a frame of its own showed the fourth quarter black under its
