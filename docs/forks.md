@@ -1884,4 +1884,7 @@ rt64 be63379           Game frames: the rest of a frame that ended once drawn (G
                        Mario Party 3's Frigid Bridges, 7-9 drawing workloads a race frame, was cut where the count
                        rose, and its rest drawn as a frame of its own showed the fourth quarter black under its
                        water, or the water opaque, for a frame
+RecompFrontend 5dd9e40 recompui::message_box's box owned by the game's window, on every build: shown with no parent, a
+                       box from the render thread (a wrong ROM picked at the launcher) opened behind the window on
+                       Windows, and the window stopped drawing while it waited on a box nobody could see
 ```

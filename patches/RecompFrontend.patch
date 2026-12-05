@@ -1,4 +1,4 @@
-RecompFrontend: https://github.com/n64hub/RecompFrontend-web fcf9e952be6bfcc1f505b853eb382295688cc790
+RecompFrontend: https://github.com/n64hub/RecompFrontend-web 5dd9e40e6f8ee4aa20983415f469a91459e4baa6
 on upstream b2c5c18d73054416c844486611fd2c2b9d8a4927 (tools/export_patches.sh)
 
 diff --git a/recompinput/CMakeLists.txt b/recompinput/CMakeLists.txt
@@ -924,10 +924,10 @@ index eb8833e..cdac768 100644
  
          std::vector<GameOption *> &get_options() { return options; }
 diff --git a/recompui/src/base/ui_state.cpp b/recompui/src/base/ui_state.cpp
-index 277a421..603418e 100644
+index 277a421..a28929a 100644
 --- a/recompui/src/base/ui_state.cpp
 +++ b/recompui/src/base/ui_state.cpp
-@@ -899,8 +899,19 @@ void deinit_hook() {
+@@ -899,12 +899,26 @@ void deinit_hook() {
      ui_state.reset();
  }
  
@@ -947,7 +947,15 @@ index 277a421..603418e 100644
  }
  
  void recompui::message_box(const char* msg) {
-@@ -1015,7 +1026,10 @@ void recompui::release_image(const std::string &src) {
+-    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, recompui::programconfig::get_program_name().data(), msg, nullptr);
++    // Owned by the game's window, so the box opens in front of it. Unowned, a box shown from the render thread (a
++    // wrong ROM picked at the launcher, in the file dialog's callback) opened behind the window on Windows, and the
++    // window stopped drawing while the render thread waited on a box nobody could see.
++    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, recompui::programconfig::get_program_name().data(), msg, window);
+     printf("[ERROR] %s\n", msg);
+ }
+ 
+@@ -1015,7 +1029,10 @@ void recompui::release_image(const std::string &src) {
  }
  
  void recompui::drop_files(const std::list<std::filesystem::path> &file_list) {
