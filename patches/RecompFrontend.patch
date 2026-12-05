@@ -1,4 +1,4 @@
-RecompFrontend: https://github.com/n64hub/RecompFrontend-web 5dd9e40e6f8ee4aa20983415f469a91459e4baa6
+RecompFrontend: https://github.com/n64hub/RecompFrontend-web 3412fec0307e956727e1c5ff3b88dd7ed6231752
 on upstream b2c5c18d73054416c844486611fd2c2b9d8a4927 (tools/export_patches.sh)
 
 diff --git a/recompinput/CMakeLists.txt b/recompinput/CMakeLists.txt
@@ -924,10 +924,30 @@ index eb8833e..cdac768 100644
  
          std::vector<GameOption *> &get_options() { return options; }
 diff --git a/recompui/src/base/ui_state.cpp b/recompui/src/base/ui_state.cpp
-index 277a421..a28929a 100644
+index 277a421..48a73dc 100644
 --- a/recompui/src/base/ui_state.cpp
 +++ b/recompui/src/base/ui_state.cpp
-@@ -899,12 +899,26 @@ void deinit_hook() {
+@@ -5,6 +5,7 @@
+ #include <SDL2/SDL_video.h>
+ #endif
+ #include <chrono>
++#include <thread>
+ 
+ #include "rt64_render_hooks.h"
+ 
+@@ -646,7 +647,11 @@ void recompui::activate_mouse() {
+     ui_state->update_focus(true, false);
+ }
+ 
++// The thread draw_hook runs on, which holds ui_state_mutex while it handles input and runs UI tasks (message_box).
++static thread_local bool on_ui_thread = false;
++
+ void draw_hook(plume::RenderCommandList* command_list, plume::RenderFramebuffer* swap_chain_framebuffer) {
++    on_ui_thread = true;
+ 
+     apply_background_input_mode();
+ 
+@@ -899,13 +904,37 @@ void deinit_hook() {
      ui_state.reset();
  }
  
@@ -948,14 +968,25 @@ index 277a421..a28929a 100644
  
  void recompui::message_box(const char* msg) {
 -    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, recompui::programconfig::get_program_name().data(), msg, nullptr);
-+    // Owned by the game's window, so the box opens in front of it. Unowned, a box shown from the render thread (a
-+    // wrong ROM picked at the launcher, in the file dialog's callback) opened behind the window on Windows, and the
-+    // window stopped drawing while the render thread waited on a box nobody could see.
-+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, recompui::programconfig::get_program_name().data(), msg, window);
      printf("[ERROR] %s\n", msg);
++    fflush(stdout);
++#ifndef __APPLE__
++    if (on_ui_thread) {
++        // The UI thread holds ui_state_mutex, which the main thread's event handling waits on, so blocking here left the
++        // game window not responding and the box free to sit behind it (a wrong file picked at Locate ROM). Shown from
++        // its own thread instead, owned by the game window so it stays in front and the game waits for it.
++        std::thread([text = std::string{ msg }]() {
++            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, recompui::programconfig::get_program_name().data(), text.c_str(), window);
++        }).detach();
++        return;
++    }
++#endif
++    // Other threads block until it's closed: some callers quit the game right after it.
++    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, recompui::programconfig::get_program_name().data(), msg, nullptr);
  }
  
-@@ -1015,7 +1029,10 @@ void recompui::release_image(const std::string &src) {
+ void recompui::show_context(ContextId context, std::string_view param) {
+@@ -1015,7 +1044,10 @@ void recompui::release_image(const std::string &src) {
  }
  
  void recompui::drop_files(const std::list<std::filesystem::path> &file_list) {
