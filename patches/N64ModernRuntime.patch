@@ -1,4 +1,4 @@
-N64ModernRuntime: https://github.com/n64hub/N64ModernRuntime-web a12b3b90f937a9c1dc446415f5d269834cd66775
+N64ModernRuntime: https://github.com/n64hub/N64ModernRuntime-web e68dd3a5727e215ba44ff880719d72f4702f154b
 on upstream cdf5abbd5026fef5c364c676e4667c45e42b6863 (tools/export_patches.sh)
 
 diff --git a/librecomp/CMakeLists.txt b/librecomp/CMakeLists.txt
@@ -266,31 +266,29 @@ index 748558c..075a601 100644
  }
  
 diff --git a/librecomp/src/config.cpp b/librecomp/src/config.cpp
-index 6bc03fd..04894fb 100644
+index 6bc03fd..2858520 100644
 --- a/librecomp/src/config.cpp
 +++ b/librecomp/src/config.cpp
-@@ -361,9 +361,20 @@ nlohmann::json Config::get_json_config() const {
+@@ -360,10 +360,17 @@ nlohmann::json Config::get_json_config() const {
+ }
  
  nlohmann::json Config::get_storage_json() const {
-     nlohmann::json json;
-+#ifdef __EMSCRIPTEN__
-+    json = nlohmann::json::object();
-+#endif
+-    nlohmann::json json;
++    nlohmann::json json = nlohmann::json::object();
      for (const auto& option : schema.options) {
          const ConfigValueVariant value = get_option_value(option.id);
  
-+#ifdef __EMSCRIPTEN__
-+        // A page's build changes under its player at every update, so only what the player changed is saved: an option
-+        // left at its default follows the default of the build that reads the file, not the one that first wrote it.
++        // Only what the player changed is saved: an option left at its default follows the default of the build that
++        // reads the file, not the one that first wrote it, as a page's build changes under its player at every update
++        // and a desktop build at every one its player installs.
 +        if (value == get_option_default_value(option.id)) {
 +            continue;
 +        }
-+#endif
 +
          if (json_serialize_option_map.contains(option.id)) {
              auto cb = json_serialize_option_map.at(option.id);
              json[option.id] = cb(value);
-@@ -462,6 +473,12 @@ void Config::derive_all_config_option_dependencies() {
+@@ -462,6 +469,12 @@ void Config::derive_all_config_option_dependencies() {
  }
  
  ConfigValueVariant Config::parse_config_option_json_value(const nlohmann::json& json_value, const ConfigOption &option) {
@@ -303,6 +301,19 @@ index 6bc03fd..04894fb 100644
      if (json_parse_option_map.contains(option.id)) {
          return json_parse_option_map[option.id](json_value);
      }
+@@ -535,7 +548,11 @@ bool Config::load_config(std::function<bool(nlohmann::json &)> validate_callback
+     for (const auto& option : schema.options) {
+         auto json_value = (*json_config_root)[option.id];
+ 
+-        auto value = parse_config_option_json_value(json_value, option);
++        // An option the file leaves out is at its default (get_storage_json), which an option's own parser isn't given
++        // (the Graphics tab's downsampling parser reads a number and would throw). Here, not in
++        // parse_config_option_json_value, whose lines recomps' own patches change.
++        auto value = json_value.is_null() ? get_option_default_value(option.id)
++                                          : parse_config_option_json_value(json_value, option);
+         storage.value_map[option.id] = value;
+ 
+         if (requires_confirmation) {
 diff --git a/librecomp/src/flash.cpp b/librecomp/src/flash.cpp
 index f46261c..0e9ef28 100644
 --- a/librecomp/src/flash.cpp
