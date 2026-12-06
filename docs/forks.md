@@ -18,7 +18,7 @@ bce5e11), `RT64_INTERPOLATE_CAMERA_EYE` (rt64 2c4230e),
 eda3964, 8314128, 21ed4b9, which it turns on too), `RT64_INTERPOLATE_RECT_SCROLLS` (rt64 566092b, c7a0ac4, 54e47fb,
 2d2db0c, d798d28, a17b46a, 952d327, 1ac724a, 0571b69, 55cb360, c8742c7, 8868f0d,
 55f42a3, e102336, 602dcd2, 9a1d37a, cf8bba7, ea78fc1, 12aa560, 84d36bd, 1d1a0ee, 3a0fdea,
-53ce431, fbf407f, a75df38, 1a688aa, db68b9d, 28e2fca, 690a188, 7b31af4, fccca93, 547f3ed, bf04670, 97c5521, a14f6f1, a5f65cb, feafb9d, 7d2a331,
+53ce431, fbf407f, a75df38, 1a688aa, db68b9d, 28e2fca, 690a188, 7b31af4, fccca93, 547f3ed, bf04670, 97c5521, a14f6f1, a5f65cb, feafb9d, 7d2a331, 04b4dd1,
 which it turns on
 too, as Mario Party 2's desktop build does),
 `RT64_EXPAND_SCREEN_VERTICES` (rt64 91a3cca, e81b6e4, 1682468, which it turns on too), `RT64_INTERPOLATE_SCREEN_VERTICES`
@@ -1904,4 +1904,11 @@ e68dd3a                Filtering, Nearest over the frontend's Original) never re
                        parse_config_option_json_value that Rush 2's port changes. A desktop file saved before it still
                        holds every option until its next save. Bindings are still saved in full on a desktop build:
                        Rush 2049's port patches the lines 3993399's guard is on
+rt64 04b4dd1           RT64_INTERPOLATE_RECT_SCROLLS: look-alikes that moved farther than their side pair by the far
+                       move they share, a rect left by the move of the paired look-alike nearest it on the screen, and
+                       a rect's own (drawn in the same order) is reserved for it: Mario Party 2's tree room turns
+                       between trees with its apples, sprites of one texture, moving 26-64 pixels a game frame, faster
+                       nearer the screen's edge, and RT64 paired them with their neighbours or left them unpaired, so
+                       the frames between shook them on their leaves or held them, then jumped (apples mispaired 29 to
+                       1, unpaired 64 to 19 over the room's six turns)
 ```
