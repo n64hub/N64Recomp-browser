@@ -60,12 +60,32 @@ function(_n64recomp_browser_fetch_base name top out)
     # fetches none of them for the merge ("repository lacks the necessary blob"). Older gits have no --refetch. It
     # fetches into no submodule: a project kept in a game's own tree fetches into the game's repository, whose
     # lib/N64Recomp-browser can be a symbolic link (CI's), which a newer git's fetch refuses to recurse into.
-    execute_process(COMMAND git fetch -q --no-recurse-submodules --depth 1 --refetch "${fork}" "${base}"
-        WORKING_DIRECTORY "${top}" RESULT_VARIABLE result ERROR_QUIET)
-    if (NOT result EQUAL 0)
-        execute_process(COMMAND git fetch -q --no-recurse-submodules --depth 1 "${fork}" "${base}"
-            WORKING_DIRECTORY "${top}" RESULT_VARIABLE result)
-    endif()
+    # Each try is protocol v2, git's default, then v0: GitHub answers most of an older git's (Ubuntu 24.04's 2.43, with
+    # its curl 8.5) protocol v2 fetches with a 103 Early Hints and then a 401, which has git ask for a user name it can't
+    # read ("could not read Username"), and v0 never had that. A fetch that fails both ways (a 502) is tried again,
+    # three tries 10 s apart, since one miss stops the whole build with the patch's conflicts.
+    foreach(try 1 2 3)
+        if (try GREATER 1)
+            message(STATUS "N64Recomp-browser: the fetch failed; trying again in 10 s")
+            execute_process(COMMAND ${CMAKE_COMMAND} -E sleep 10)
+        endif()
+        foreach(protocol 2 0)
+            execute_process(COMMAND git -c protocol.version=${protocol} fetch -q --no-recurse-submodules --depth 1 --refetch
+                "${fork}" "${base}"
+                WORKING_DIRECTORY "${top}" RESULT_VARIABLE result ERROR_QUIET)
+            if (NOT result EQUAL 0)
+                execute_process(COMMAND git -c protocol.version=${protocol} fetch -q --no-recurse-submodules --depth 1
+                    "${fork}" "${base}"
+                    WORKING_DIRECTORY "${top}" RESULT_VARIABLE result)
+            endif()
+            if (result EQUAL 0)
+                break()
+            endif()
+        endforeach()
+        if (result EQUAL 0)
+            break()
+        endif()
+    endforeach()
     if (result EQUAL 0)
         set(${out} ${base} PARENT_SCOPE)
     else()
