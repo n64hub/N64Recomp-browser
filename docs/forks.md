@@ -1897,9 +1897,11 @@ rt64 7d2a331           RT64_INTERPOLATE_RECT_SCROLLS: a rect drawn at another sc
                        Mario Party 3's Story Mode setup zooms each cloud puff a little every game frame, drawn at
                        about half its texture's size, and a puff a pixel narrower as its edges rounded ended 2 texels
                        off, went unpaired, and the frames between drew it where the game put it while Lakitu slid
-N64ModernRuntime       d98135e's and 3993399's settings and bindings on every build, not only a page's: a desktop build
-92ac891,               saved every option at its first start and every input whenever the Controls tab closed, so a
-RecompFrontend         default a newer build changed (a Mario Party's Texture Filtering, Nearest over the frontend's
-fbe5ea8                Original) never reached a player who had run an older one. A desktop file saved before it
-                       still holds every option and input until its next save
+N64ModernRuntime       d98135e's settings on every build, not only a page's: a desktop build saved every option at its
+92ac891,               first start and at every save, so a default a newer build changed (a Mario Party's Texture
+e68dd3a                Filtering, Nearest over the frontend's Original) never reached a player who had run an older
+                       one. load_config gives an option the file leaves out its default, clear of the lines of
+                       parse_config_option_json_value that Rush 2's port changes. A desktop file saved before it still
+                       holds every option until its next save. Bindings are still saved in full on a desktop build:
+                       Rush 2049's port patches the lines 3993399's guard is on
 ```
