@@ -1,4 +1,4 @@
-RecompFrontend: https://github.com/n64hub/RecompFrontend-web ad586bb41d7ada387d956693d3348aa49edc6e09
+RecompFrontend: https://github.com/n64hub/RecompFrontend-web fbe5ea8cdca700508d4b1f606b9c7dd780b00f35
 on upstream b2c5c18d73054416c844486611fd2c2b9d8a4927 (tools/export_patches.sh)
 
 diff --git a/recompinput/CMakeLists.txt b/recompinput/CMakeLists.txt
@@ -616,7 +616,7 @@ index 08cb3f3..3d5e121 100644
      auto player_array = PlayerState.get_player_array(temp_player);
      if (!player_array.player_is_assigned(player_index)) {
 diff --git a/recompinput/src/profiles.cpp b/recompinput/src/profiles.cpp
-index c89956e..24d499f 100644
+index c89956e..9f5a92e 100644
 --- a/recompinput/src/profiles.cpp
 +++ b/recompinput/src/profiles.cpp
 @@ -93,13 +93,33 @@ namespace recompinput {
@@ -757,14 +757,14 @@ index c89956e..24d499f 100644
  
                  const input_mapping_array &mappings = input_profiles[profile_index].mappings;
                  cur_x += recompinput::get_input_analog(player_index, mappings[(size_t)GameInput::X_AXIS_POS]) - recompinput::get_input_analog(player_index, mappings[(size_t)GameInput::X_AXIS_NEG]);
-@@ -415,6 +511,21 @@ namespace recompinput {
+@@ -415,6 +511,20 @@ namespace recompinput {
      }
  
      static void add_input_bindings(json& out, int profile_index, GameInput input) {
-+#ifdef __EMSCRIPTEN__
-+        // A page's build changes under its player at every update, so only the bindings the player changed are saved:
-+        // an input left at its defaults follows the defaults of the build that reads the file (load_input_device_from_json
-+        // gives an input the file leaves out its defaults), not those of the build that first wrote it.
++        // Only the bindings the player changed are saved: an input left at its defaults follows the defaults of the build
++        // that reads the file (load_input_device_from_json gives an input the file leaves out its defaults), not those of
++        // the build that first wrote it, as a page's build changes under its player at every update and a desktop build
++        // at every one its player installs.
 +        const std::vector<InputField>& defaults =
 +            recompinput::get_default_mapping_for_input(profiles::get_input_profile_device(profile_index), input);
 +        bool changed = false;
@@ -775,17 +775,15 @@ index c89956e..24d499f 100644
 +        if (!changed) {
 +            return;
 +        }
-+#endif
          const std::string& input_name = recompinput::get_game_input_enum_name(input);
          json& out_array = out[input_name];
          out_array = json::array();
-@@ -439,6 +550,9 @@ namespace recompinput {
+@@ -438,7 +548,7 @@ namespace recompinput {
+             profile["name"] = profiles::get_input_profile_name(i);
              profile["device"] = profiles::get_input_profile_device(i);
              profile["custom"] = profiles::is_input_profile_custom(i);
-             profile["mappings"] = json();
-+#ifdef __EMSCRIPTEN__
+-            profile["mappings"] = json();
 +            profile["mappings"] = json::object();
-+#endif
              
              for (int j = 0; j < (int)(GameInput::COUNT); j++) {
                  add_input_bindings(profile["mappings"], i, static_cast<GameInput>(j));
