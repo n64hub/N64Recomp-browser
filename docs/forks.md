@@ -18,7 +18,8 @@ bce5e11), `RT64_INTERPOLATE_CAMERA_EYE` (rt64 2c4230e),
 eda3964, 8314128, 21ed4b9, which it turns on too), `RT64_INTERPOLATE_RECT_SCROLLS` (rt64 566092b, c7a0ac4, 54e47fb,
 2d2db0c, d798d28, a17b46a, 952d327, 1ac724a, 0571b69, 55cb360, c8742c7, 8868f0d,
 55f42a3, e102336, 602dcd2, 9a1d37a, cf8bba7, ea78fc1, 12aa560, 84d36bd, 1d1a0ee, 3a0fdea,
-53ce431, fbf407f, a75df38, 1a688aa, db68b9d, 28e2fca, 690a188, 7b31af4, fccca93, 547f3ed, bf04670, 97c5521, a14f6f1, a5f65cb, feafb9d, which it turns on
+53ce431, fbf407f, a75df38, 1a688aa, db68b9d, 28e2fca, 690a188, 7b31af4, fccca93, 547f3ed, bf04670, 97c5521, a14f6f1, a5f65cb, feafb9d, 7d2a331,
+which it turns on
 too, as Mario Party 2's desktop build does),
 `RT64_EXPAND_SCREEN_VERTICES` (rt64 91a3cca, e81b6e4, 1682468, which it turns on too), `RT64_INTERPOLATE_SCREEN_VERTICES`
 (rt64 9ef2024, a86c053, ff78e32, which it turns on too), `RT64_TILE_COPY_TMEM_FALLBACK` (rt64 5e93849, which it turns on
@@ -1891,4 +1892,9 @@ RecompFrontend ad586bb The launcher's refusal of a picked file (not the game's R
                        ui_launcher.cpp, clear of the lines game forks patch: Rush 2's own patch rewrites message_box, and
                        PaxDino's, SSSV's and Beetle's add lines where a change to it would go. The web and macOS keep
                        message_box
+rt64 7d2a331           RT64_INTERPOLATE_RECT_SCROLLS: a rect drawn at another scale than the frame before's pairs if
+                       the texels at its corners are within what a pixel of each spans at its scale, not a texel:
+                       Mario Party 3's Story Mode setup zooms each cloud puff a little every game frame, drawn at
+                       about half its texture's size, and a puff a pixel narrower as its edges rounded ended 2 texels
+                       off, went unpaired, and the frames between drew it where the game put it while Lakitu slid
 ```
