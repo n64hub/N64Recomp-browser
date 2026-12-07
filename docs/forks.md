@@ -42,7 +42,7 @@ build turns on), `RECOMPINPUT_SINGLE_PLAYER_UNTIL_ASSIGNED` (RecompFrontend bf01
 
 Five are off with Emscripten too, on only where a game turns them on: `RT64_DRAW_LINES` (rt64 73a58f0, 18066b5) and
 `RT64_FILTER_BY_ALPHA` (rt64 11878b7, 18066b5), which Mario Party 3 turns on, `RT64_RDP_DECAL_TOLERANCE` (rt64
-bbc5ba1) and `RT64_DROP_CPU_WRITTEN_FRAMEBUFFERS` (rt64 61a544e, ac925ce), which Mario Party does, and
+bbc5ba1) and `RT64_DROP_CPU_WRITTEN_FRAMEBUFFERS` (rt64 61a544e, ac925ce, fc37405), which Mario Party does, and
 `RT64_SLERP_CAMERA_ROTATION` (rt64 bfdb651), which Turok 2 does.
 
 CI and the pages build none of these for Windows, so an option a game's desktop build turns on meets Windows' headers
@@ -1921,4 +1921,6 @@ rt64 61a544e           RT64_DROP_CPU_WRITTEN_FRAMEBUFFERS: without render to RAM
                        there, was drawn black or only its top rows
 rt64 ac925ce           RT64_DROP_CPU_WRITTEN_FRAMEBUFFERS: a framebuffer's RAM is kept as its pair's tiles load
                        (fullSyncFramebufferPairTiles()), outside the lines Rush 2049's split-screen sync moves
+rt64 fc37405           RT64_DROP_CPU_WRITTEN_FRAMEBUFFERS: std::equal and std::copy, no <cstring> include among
+                       the ones Jet Force Gemini's rt64 patch adds to
 ```
