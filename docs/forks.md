@@ -40,9 +40,10 @@ on too),
 build turns on), `RECOMPINPUT_SINGLE_PLAYER_UNTIL_ASSIGNED` (RecompFrontend bf01590) and
 `RECOMPINPUT_RECONNECT_PLAYERS` (RecompFrontend 9fc3d68, on with `RECOMPINPUT_PADS_IN_ORDER` too).
 
-Four are off with Emscripten too, on only where a game turns them on: `RT64_DRAW_LINES` (rt64 73a58f0, 18066b5) and
+Five are off with Emscripten too, on only where a game turns them on: `RT64_DRAW_LINES` (rt64 73a58f0, 18066b5) and
 `RT64_FILTER_BY_ALPHA` (rt64 11878b7, 18066b5), which Mario Party 3 turns on, `RT64_RDP_DECAL_TOLERANCE` (rt64
-bbc5ba1), which Mario Party does, and `RT64_SLERP_CAMERA_ROTATION` (rt64 bfdb651), which Turok 2 does.
+bbc5ba1) and `RT64_DROP_CPU_WRITTEN_FRAMEBUFFERS` (rt64 61a544e), which Mario Party does, and
+`RT64_SLERP_CAMERA_ROTATION` (rt64 bfdb651), which Turok 2 does.
 
 CI and the pages build none of these for Windows, so an option a game's desktop build turns on meets Windows' headers
 only in that game's Windows build, which is played before it lands. Those headers define `far` and `near` as nothing:
@@ -1911,4 +1912,11 @@ rt64 04b4dd1           RT64_INTERPOLATE_RECT_SCROLLS: look-alikes that moved far
                        nearer the screen's edge, and RT64 paired them with their neighbours or left them unpaired, so
                        the frames between shook them on their leaves or held them, then jumped (apples mispaired 29 to
                        1, unpaired 64 to 19 over the room's six turns)
+rt64 61a544e           RT64_DROP_CPU_WRITTEN_FRAMEBUFFERS: without render to RAM, a framebuffer is dropped once the CPU
+                       has changed a quarter of its bytes since a list last drew into it (what RDRAM held of it at the
+                       list's end against what it holds at the next list's start), as uploadRAM() does with render to
+                       RAM: nothing checked, so RT64 kept every framebuffer a game ever drew and drew a texture loaded
+                       from that RAM from its old picture. Mario Party draws a 320x240 framebuffer in its heap as it
+                       starts, and after about 40 minutes of a board the rules screen's minigame preview, decoded
+                       there, was drawn black or only its top rows
 ```
