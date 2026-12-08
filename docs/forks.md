@@ -1938,4 +1938,7 @@ rt64 4608dac           SkipBuffering: a present that finds its display frames al
                        frames never shown, against 0-1 and 1-2 after, the game's own frames as many
 rt64 f6065a2           SkipBuffering's present wait: after the presentThreadRunning check, outside the lines Jet
                        Force Gemini's rt64 patch changes
+rt64 b910d4d           SkipBuffering's drawing frame (drawingWorkloadId) an atomic, set in one statement: in a block
+                       of its own, WWF No Mercy's union merge with its own block beside it kept the closing brace both
+                       end with once
 ```
