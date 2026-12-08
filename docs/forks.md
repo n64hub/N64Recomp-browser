@@ -1923,4 +1923,10 @@ rt64 ac925ce           RT64_DROP_CPU_WRITTEN_FRAMEBUFFERS: a framebuffer's RAM i
                        (fullSyncFramebufferPairTiles()), outside the lines Rush 2049's split-screen sync moves
 rt64 fc37405           RT64_DROP_CPU_WRITTEN_FRAMEBUFFERS: std::equal and std::copy, no <cstring> include among
                        the ones Jet Force Gemini's rt64 patch adds to
+rt64 340c756           RT64_INTERPOLATE_RECT_SCROLLS: where both frames drew as many rects, a run of look-alikes
+                       stops only at a look-alike one place along in the draw order: nothing stopped a run then,
+                       so Mario Party 3's Vine With Me, whose canopy turns over in rows of 216 rects in both
+                       frames, paired each 150-pixel strip with its neighbour 148 pixels away, and the frames between
+                       slid the canopy sideways up to 139 pixels for three frames, then snapped it back (strips paired
+                       that far 126 to 0, canopy jumps 14 to 0 over one play of it)
 ```
