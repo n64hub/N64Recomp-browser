@@ -1929,4 +1929,16 @@ rt64 340c756           RT64_INTERPOLATE_RECT_SCROLLS: where both frames drew as 
                        frames, paired each 150-pixel strip with its neighbour 148 pixels away, and the frames between
                        slid the canopy sideways up to 139 pixels for three frames, then snapped it back (strips paired
                        that far 126 to 0, canopy jumps 14 to 0 over one play of it)
+rt64 4608dac           SkipBuffering: a present that finds its display frames all shown (shownAgain) waits, for at most
+                       a game frame, for the first display frame of the frame the workload thread is drawing
+                       (drawingWorkloadId, kept from past its wait for the present before it): aabee0e shows a frame
+                       once its first display frame is drawn, often a present early, so the present for the VI's own
+                       frame showed nothing and the interpolated screen held a game frame. Excitebike 64 on Direct3D
+                       12, a 4K target at 120 Hz, a race at Canyon Chasm: 34-38 holds of 40-58 ms and 64-95 game
+                       frames never shown, against 0-1 and 1-2 after, the game's own frames as many
+rt64 f6065a2           SkipBuffering's present wait: after the presentThreadRunning check, outside the lines Jet
+                       Force Gemini's rt64 patch changes
+rt64 b910d4d           SkipBuffering's drawing frame (drawingWorkloadId) an atomic, set in one statement: in a block
+                       of its own, WWF No Mercy's union merge with its own block beside it kept the closing brace both
+                       end with once
 ```

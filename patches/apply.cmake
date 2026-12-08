@@ -214,6 +214,45 @@ function(n64recomp_browser_apply_patch name dir)
     message(STATUS "N64Recomp-browser: patched ${name} (${dir})${how}")
 endfunction()
 
+# git merge-file --diff3's text with each conflict where both sides only added lines (the lines both started from are
+# none) made the two sides' lines whole, the first side's first.
+function(_n64recomp_browser_keep_both text out)
+    set(rest "\n${text}")
+    set(done "")
+    string(FIND "${rest}" "\n<<<<<<< " at)
+    while (NOT at EQUAL -1)
+        math(EXPR at "${at} + 1")
+        string(SUBSTRING "${rest}" 0 ${at} before)
+        string(APPEND done "${before}")
+        string(SUBSTRING "${rest}" ${at} -1 rest)
+        # <<<<<<< line, the first side, ||||||| line, ======= line, the second side, >>>>>>> line.
+        string(FIND "${rest}" "\n" at)
+        math(EXPR at "${at} + 1")
+        string(SUBSTRING "${rest}" ${at} -1 rest)
+        string(FIND "\n${rest}" "\n||||||| " at)
+        string(SUBSTRING "${rest}" 0 ${at} first)
+        string(SUBSTRING "${rest}" ${at} -1 rest)
+        string(FIND "${rest}" "\n=======\n" at)
+        math(EXPR at "${at} + 9")
+        string(SUBSTRING "${rest}" ${at} -1 rest)
+        string(FIND "\n${rest}" "\n>>>>>>> " at)
+        string(SUBSTRING "${rest}" 0 ${at} second)
+        string(SUBSTRING "${rest}" ${at} -1 rest)
+        string(FIND "${rest}" "\n" at)
+        if (at EQUAL -1)
+            set(rest "")
+        else()
+            math(EXPR at "${at} + 1")
+            string(SUBSTRING "${rest}" ${at} -1 rest)
+        endif()
+        string(APPEND done "${first}${second}")
+        string(FIND "${rest}" "\n<<<<<<< " at)
+    endwhile()
+    string(APPEND done "${rest}")
+    string(SUBSTRING "${done}" 1 -1 done)
+    set(${out} "${done}" PARENT_SCOPE)
+endfunction()
+
 # A recomp that leaves files out of <name>.patch where its own changes meet the web's (n64recomp_browser_apply_patch's
 # files left out) makes the web's change to them its own way, merged by hand with its own, from this repository's
 # <commit>. Run after its own change is in, this merges into those files of <dir> what the web has changed in them
@@ -347,8 +386,10 @@ function(n64recomp_browser_merge_since name dir commit)
         if (NOT EXISTS "${top}/${sub}${file}")
             file(WRITE "${top}/${sub}${file}" "")
         endif()
-        # Where both only added lines at the same place (an include beside an include), both are kept, the recomp's
-        # first; any other conflict is left in the file with the lines both started from.
+        # Where both only added lines at the same place (an include beside an include), both are kept whole, the
+        # recomp's first, from the --diff3 text; any other conflict is left in the file with the lines both started
+        # from. Not git merge-file --union: it takes the lines both additions end with out of each and keeps them
+        # once, so two blocks that each end in a closing brace came out with one, the recomp's left open.
         set(merge git merge-file -L "${dir} ${file}" -L "N64Recomp-browser ${commit}" -L "N64Recomp-browser"
             "${top}/${sub}${file}" "${work}/old" "${work}/new")
         execute_process(COMMAND ${merge} -p --diff3 WORKING_DIRECTORY "${top}" RESULT_VARIABLE result OUTPUT_VARIABLE text)
@@ -360,7 +401,8 @@ function(n64recomp_browser_merge_since name dir commit)
             execute_process(COMMAND ${merge} WORKING_DIRECTORY "${top}")
             list(APPEND merged "${file}")
         elseif (starts EQUAL added)
-            execute_process(COMMAND ${merge} --union WORKING_DIRECTORY "${top}")
+            _n64recomp_browser_keep_both("${text}" text)
+            file(WRITE "${top}/${sub}${file}" "${text}")
             list(APPEND merged "${file} (lines both added, kept)")
         else()
             execute_process(COMMAND ${merge} --diff3 WORKING_DIRECTORY "${top}")
