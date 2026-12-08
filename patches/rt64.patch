@@ -1,4 +1,4 @@
-rt64: https://github.com/n64hub/rt64-web 4608dac335dcf2060c186170f8e10f9baabe91bd
+rt64: https://github.com/n64hub/rt64-web f6065a2588f97fd2d9bbdfd561bca7a0211112dc
 on upstream 5473732a822a4423b5696e7cb18fecc425a59875 (tools/export_patches.sh)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
@@ -8069,7 +8069,7 @@ index e1889e5..3a6cb10 100644
  };
 \ No newline at end of file
 diff --git a/src/hle/rt64_present_queue.cpp b/src/hle/rt64_present_queue.cpp
-index 3227ab1..c352935 100644
+index 3227ab1..5dd2e04 100644
 --- a/src/hle/rt64_present_queue.cpp
 +++ b/src/hle/rt64_present_queue.cpp
 @@ -7,6 +7,10 @@
@@ -8677,7 +8677,7 @@ index 3227ab1..c352935 100644
                  }
              }
  
-@@ -501,15 +912,81 @@ namespace RT64 {
+@@ -501,15 +912,84 @@ namespace RT64 {
                      }
                  }
  
@@ -8695,7 +8695,14 @@ index 3227ab1..c352935 100644
 +                {
 +                    PhaseTimer phaseTimer(this, PhaseWorkload);
 +                    ext.workloadQueue->waitForWorkloadId(present.drawnWorkloadId);
-+
++                }
+ 
+                 if (!presentThreadRunning) {
+                     continue;
+                 }
+ 
++                {
++                    PhaseTimer phaseTimer(this, PhaseWorkload);
 +                    // SkipBuffering shows the newest frame drawn into a framebuffer the VI has shown, as soon as its first
 +                    // display frame is drawn: often the one after the VI's, a present early. So the present for the
 +                    // VI's own frame can find that frame's display frames all shown, and shows nothing (shownAgain in
@@ -8728,11 +8735,7 @@ index 3227ab1..c352935 100644
 +                        }
 +                    }
 +                }
- 
-                 if (!presentThreadRunning) {
-                     continue;
-                 }
- 
++
 +#           if defined(__EMSCRIPTEN__)
 +                // A present is dropped for a newer one only if the newer one's workload is done too, so it can be shown in
 +                // its place now. Decided when this one was taken from the queue, before its workload, a page whose workloads

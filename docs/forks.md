@@ -1936,4 +1936,6 @@ rt64 4608dac           SkipBuffering: a present that finds its display frames al
                        frame showed nothing and the interpolated screen held a game frame. Excitebike 64 on Direct3D
                        12, a 4K target at 120 Hz, a race at Canyon Chasm: 34-38 holds of 40-58 ms and 64-95 game
                        frames never shown, against 0-1 and 1-2 after, the game's own frames as many
+rt64 f6065a2           SkipBuffering's present wait: after the presentThreadRunning check, outside the lines Jet
+                       Force Gemini's rt64 patch changes
 ```
