@@ -1,4 +1,4 @@
-rt64: https://github.com/n64hub/rt64-web b910d4d89eedd360484910ed31ea4ce730d3e34e
+rt64: https://github.com/n64hub/rt64-web 09fc5c7f149b2e83d7ff5a5bcefe51aa802e460f
 on upstream 5473732a822a4423b5696e7cb18fecc425a59875 (tools/export_patches.sh)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
@@ -4040,7 +4040,7 @@ index 5c3c4d2..cba893c 100644
  
          uint32_t rdramUsed;
 diff --git a/src/hle/rt64_game_frame.cpp b/src/hle/rt64_game_frame.cpp
-index 87392d0..bb36c9b 100644
+index 87392d0..cbfecd5 100644
 --- a/src/hle/rt64_game_frame.cpp
 +++ b/src/hle/rt64_game_frame.cpp
 @@ -2,6 +2,12 @@
@@ -4404,7 +4404,7 @@ index 87392d0..bb36c9b 100644
      TransformMatchResult computeTransformMatch(const hlslpp::float4x4 &curTransform, const hlslpp::float4x4 &curViewProj, const hlslpp::float4x4 &prevTransform, const hlslpp::float4x4 &prevViewProj, const RigidBody *prevRigidBody) {
          TransformMatchResult matchResult;
  
-@@ -226,31 +548,2388 @@ namespace RT64 {
+@@ -226,31 +548,2407 @@ namespace RT64 {
              return matchResult;
          }
  
@@ -4778,8 +4778,12 @@ index 87392d0..bb36c9b 100644
 +        };
 +
 +        // The same textures, whatever the rect's size and scale; a tile copy's by what it holds, not by its ID, and a raw
-+        // TMEM tile's by what its texcoords sample of TMEM where it has that hash (DrawCallTile::sampledHash).
-+        auto sameTiles = [&](const DrawCall &a, const DrawCall &b) {
++        // TMEM tile's by what its texcoords sample of TMEM where it has that hash (DrawCallTile::sampledHash). Each call's
++        // tiles are its own frame's: aData's for a, bData's for b (sameTiles() is a rect of this frame against one of the
++        // frame before, sameLookNow() two of this frame). Two of this frame looked up as one of each read b's tiles past
++        // the end of the frame before's when this frame had more: Excitebike 64's Canyon Chasm at 4K and 120 Hz crashed
++        // there 15 s into its race in one run in six, and the game froze behind the crash.
++        auto sameTilesIn = [&](const DrawCall &a, const DrawData &aData, const DrawCall &b, const DrawData &bData) {
 +            if (a.tileCount != b.tileCount) {
 +                return false;
 +            }
@@ -4790,14 +4794,20 @@ index 87392d0..bb36c9b 100644
 +                    sameColor(a.rdpParams.envColor, b.rdpParams.envColor);
 +            }
 +
++            const size_t aEnd = size_t(a.tileIndex) + a.tileCount;
++            const size_t bEnd = size_t(b.tileIndex) + b.tileCount;
++            if ((aEnd > aData.callTiles.size()) || (aEnd > aData.rdpTiles.size()) || (bEnd > bData.callTiles.size()) || (bEnd > bData.rdpTiles.size())) {
++                return false;
++            }
++
 +            for (uint32_t t = 0; t < a.tileCount; t++) {
-+                const DrawCallTile &ca = curData.callTiles[a.tileIndex + t];
-+                const DrawCallTile &cb = prevData.callTiles[b.tileIndex + t];
++                const DrawCallTile &ca = aData.callTiles[a.tileIndex + t];
++                const DrawCallTile &cb = bData.callTiles[b.tileIndex + t];
 +                const bool sameTexels = (ca.tileCopyUsed || cb.tileCopyUsed) ?
 +                    (ca.tileCopyUsed && cb.tileCopyUsed && (ca.tileCopySource == cb.tileCopySource)) :
 +                    (((ca.sampledHash != 0) ? ca.sampledHash : ca.tmemHashOrID) == ((cb.sampledHash != 0) ? cb.sampledHash : cb.tmemHashOrID));
-+                const interop::RDPTile &ta = curData.rdpTiles[a.tileIndex + t];
-+                const interop::RDPTile &tb = prevData.rdpTiles[b.tileIndex + t];
++                const interop::RDPTile &ta = aData.rdpTiles[a.tileIndex + t];
++                const interop::RDPTile &tb = bData.rdpTiles[b.tileIndex + t];
 +                if (!sameTexels ||
 +                    (ta.fmt != tb.fmt) || (ta.siz != tb.siz) || (ta.palette != tb.palette) || (ta.masks != tb.masks) || (ta.maskt != tb.maskt) ||
 +                    (ta.cms != tb.cms) || (ta.cmt != tb.cmt) || (ta.shifts != tb.shifts) || (ta.shiftt != tb.shiftt) ||
@@ -4810,9 +4820,18 @@ index 87392d0..bb36c9b 100644
 +            return true;
 +        };
 +
-+        // The same textures at the same scale, whatever the rect's size.
++        auto sameTiles = [&](const DrawCall &a, const DrawCall &b) {
++            return sameTilesIn(a, curData, b, prevData);
++        };
++
++        // The same textures at the same scale, whatever the rect's size: a rect of this frame and one of the frame before.
 +        auto sameLook = [&](const DrawCall &a, const DrawCall &b) {
 +            return (a.rectDsdx == b.rectDsdx) && (a.rectDtdy == b.rectDtdy) && sameTiles(a, b);
++        };
++
++        // The same, for two rects of this frame.
++        auto sameLookNow = [&](const DrawCall &a, const DrawCall &b) {
++            return (a.rectDsdx == b.rectDsdx) && (a.rectDtdy == b.rectDtdy) && sameTilesIn(a, curData, b, curData);
 +        };
 +
 +        auto sameTextures = [&](const DrawCall &a, const DrawCall &b) {
@@ -5879,7 +5898,7 @@ index 87392d0..bb36c9b 100644
 +                const DrawCall &c = *curRects[n].call;
 +                const DrawCall &d = *prevRects[curFound[n]].call;
 +                const int32_t distance = abs(c.gameRect.ulx - a.gameRect.ulx) + abs(c.gameRect.uly - a.gameRect.uly);
-+                if ((distance < nearest) && sameLook(c, a)) {
++                if ((distance < nearest) && sameLookNow(c, a)) {
 +                    nearest = distance;
 +                    nearX = c.gameRect.ulx - d.gameRect.ulx;
 +                    nearY = c.gameRect.uly - d.gameRect.uly;
@@ -5951,7 +5970,7 @@ index 87392d0..bb36c9b 100644
 +                const DrawCall &n = *curRects[k].call;
 +                const DrawCall &m = *prevRects[curFound[k]].call;
 +                const int32_t distance = abs(n.gameRect.ulx - curCall.gameRect.ulx) + abs(n.gameRect.uly - curCall.gameRect.uly);
-+                if ((distance < nearest) && sameTextures(n, m) && sameLook(n, curCall)) {
++                if ((distance < nearest) && sameTextures(n, m) && sameLookNow(n, curCall)) {
 +                    nearest = distance;
 +                    nearX = n.gameRect.ulx - m.gameRect.ulx;
 +                    nearY = n.gameRect.uly - m.gameRect.uly;
@@ -6813,7 +6832,7 @@ index 87392d0..bb36c9b 100644
  
      void GameFrame::match(RenderWorker *worker, WorkloadQueue &workloadQueue, const GameFrame &prevFrame, BufferUploader *velocityUploader, bool &velocityUploaderUsed, bool &tileInterpolationUsed, bool &lookAtInterpolationUsed) {
          tileInterpolationUsed = false;
-@@ -260,17 +2939,49 @@ namespace RT64 {
+@@ -260,17 +2958,49 @@ namespace RT64 {
          thread_local std::unordered_map<uint32_t, ModifiedBuffers> workloadsModified;
          workloadsModified.clear();
  
@@ -6869,7 +6888,7 @@ index 87392d0..bb36c9b 100644
              const Workload &prevWorkload = workloadQueue.workloads[workloadMap.prevWorkloadIndex];
              workloadMap.viewProjections.clear();
              workloadMap.viewProjections.resize(curWorkload.drawData.viewProjTransforms.size());
-@@ -290,7 +3001,7 @@ namespace RT64 {
+@@ -290,7 +3020,7 @@ namespace RT64 {
              buildTransformIdMap(curWorkload, curWorkload.transformIdMap, curWorkload.transformIgnoredIds);
  
              // Retrieve the matching maps for the current and previous workload.
@@ -6878,7 +6897,7 @@ index 87392d0..bb36c9b 100644
              const GameFrameMap::WorkloadMap *prevWorkloadMap = nullptr;
              if (prevFrame.matched && prevFrame.frameMap.workloads[workloadMap.prevWorkloadIndex].mapped) {
                  prevWorkloadMap = &prevFrame.frameMap.workloads[workloadMap.prevWorkloadIndex];
-@@ -316,7 +3027,7 @@ namespace RT64 {
+@@ -316,7 +3046,7 @@ namespace RT64 {
              }
  
              if (!modifiedBuffers.empty()) {
@@ -6887,7 +6906,7 @@ index 87392d0..bb36c9b 100644
              }
  
              // Any transforms tagged with the empty ID will be instantly marked as used and skipped.
-@@ -343,6 +3054,14 @@ namespace RT64 {
+@@ -343,6 +3073,14 @@ namespace RT64 {
                  const hlslpp::float4x4 &curProjTransform = curWorkload.drawData.projTransforms[curProj.transformsIndex];
                  for (uint32_t j = 0; j < prevScenes.size(); j++) {
                      const GameIndices::Projection prevFirstProj = prevScenes[j].projections[0];
@@ -6902,7 +6921,7 @@ index 87392d0..bb36c9b 100644
                      const Workload &prevWorkload = workloadQueue.workloads[prevFirstProj.workloadIndex];
                      const FramebufferPair &prevFbPair = prevWorkload.fbPairs[prevFirstProj.fbPairIndex];
                      const Projection &prevProj = prevFbPair.projections[prevFirstProj.projectionIndex];
-@@ -356,6 +3075,59 @@ namespace RT64 {
+@@ -356,6 +3094,59 @@ namespace RT64 {
              prevScenesMatched.clear();
              curScenesMatched.resize(curScenes.size());
              prevScenesMatched.resize(prevScenes.size());
@@ -6962,7 +6981,7 @@ index 87392d0..bb36c9b 100644
              std::stable_sort(matchCandidates.begin(), matchCandidates.end());
              for (const MatchCandidate &candidate : matchCandidates) {
                  if (curScenesMatched[candidate.curIndex]) {
-@@ -375,6 +3147,22 @@ namespace RT64 {
+@@ -375,6 +3166,22 @@ namespace RT64 {
          matchScenes(perspectiveScenes, prevFrame.perspectiveScenes);
          matchScenes(orthographicScenes, prevFrame.orthographicScenes);
  
@@ -6985,7 +7004,7 @@ index 87392d0..bb36c9b 100644
          if (!workloadsModified.empty()) {
              thread_local std::vector<BufferUploader::Upload> uploads;
              uploads.clear();
-@@ -396,6 +3184,20 @@ namespace RT64 {
+@@ -396,6 +3203,20 @@ namespace RT64 {
          else {
              velocityUploaderUsed = false;
          }
@@ -7006,7 +7025,7 @@ index 87392d0..bb36c9b 100644
      }
  
      void GameFrame::matchScene(WorkloadQueue &workloadQueue, const GameFrame &prevFrame, const GameScene &curScene, const GameScene &prevScene, std::unordered_map<uint32_t, ModifiedBuffers> &workloadsModified, bool &tileInterpolationUsed, bool &lookAtInterpolationUsed) {
-@@ -403,8 +3205,10 @@ namespace RT64 {
+@@ -403,8 +3224,10 @@ namespace RT64 {
              return;
          }
  
@@ -7019,7 +7038,7 @@ index 87392d0..bb36c9b 100644
          curCallHashMap.clear();
          prevCallHashMap.clear();
  
-@@ -423,6 +3227,18 @@ namespace RT64 {
+@@ -423,6 +3246,18 @@ namespace RT64 {
              firstPrevWorkloadMap = &prevFrame.frameMap.workloads[firstPrevProjIndices.workloadIndex];
          }
  
@@ -7038,7 +7057,7 @@ index 87392d0..bb36c9b 100644
          // Build a multimap with all potential compatibilities between draw calls in the projections.
          uint32_t mappedViewProjIndex = UINT32_MAX;
          for (uint32_t p = 0; p < curScene.projections.size(); p++) {
-@@ -480,6 +3296,56 @@ namespace RT64 {
+@@ -480,6 +3315,56 @@ namespace RT64 {
                      viewProjMap.mapped = (curProjGroup.matrixId == G_EX_ID_AUTO);
                  }
  
@@ -7095,7 +7114,7 @@ index 87392d0..bb36c9b 100644
                  if (viewProjMap.mapped) {
                      if (firstPrevWorkloadMap != nullptr) {
                          const GameFrameMap::ViewProjectionMap &prevViewProjMap = firstPrevWorkloadMap->viewProjections[prevProj.transformsIndex];
-@@ -509,69 +3375,163 @@ namespace RT64 {
+@@ -509,69 +3394,163 @@ namespace RT64 {
              buildCallHashMap(p, prevWorkload, prevProj, prevCallHashMap);
          }
  
@@ -7305,7 +7324,7 @@ index 87392d0..bb36c9b 100644
          }
  
          // Compute all the differences between transforms and insert them into a vector that will be sorted according to the differences.
-@@ -592,6 +3552,80 @@ namespace RT64 {
+@@ -592,6 +3571,80 @@ namespace RT64 {
              }
          }
  
@@ -7386,7 +7405,7 @@ index 87392d0..bb36c9b 100644
          ModifiedBuffers modifiedBuffers;
          std::stable_sort(matchCandidates.begin(), matchCandidates.end());
          for (const MatchCandidate candidate : matchCandidates) {
-@@ -606,6 +3640,243 @@ namespace RT64 {
+@@ -606,6 +3659,243 @@ namespace RT64 {
              matchTransform(firstCurWorkload, firstPrevWorkload, firstCurWorkloadMap, firstPrevWorkloadMap, candidate.curIndex, candidate.prevIndex, modifiedBuffers);
          }
  
@@ -7630,7 +7649,7 @@ index 87392d0..bb36c9b 100644
          if (!modifiedBuffers.empty()) {
              workloadsModified[firstCurProjIndices.workloadIndex].merge(modifiedBuffers);
          }
-@@ -669,17 +3940,160 @@ namespace RT64 {
+@@ -669,17 +3959,160 @@ namespace RT64 {
              const bool wrappedUlt = (curTile.cmt == G_TX_WRAP) && (modulo(integerUlt, curTile.maskt * 4) == modulo(expectedUlt, curTile.maskt * 4));
              const bool wrappedLrs = (curTile.cms == G_TX_WRAP) && (modulo(integerLrs, curTile.masks * 4) == modulo(expectedLrs, curTile.masks * 4));
              const bool wrappedLrt = (curTile.cmt == G_TX_WRAP) && (modulo(integerLrt, curTile.maskt * 4) == modulo(expectedLrt, curTile.maskt * 4));
@@ -7796,7 +7815,7 @@ index 87392d0..bb36c9b 100644
          }
  
          // Check for look at matches.
-@@ -727,6 +4141,18 @@ namespace RT64 {
+@@ -727,6 +4160,18 @@ namespace RT64 {
          curTransformMap.mapped = true;
          curWorkloadMap.prevTransformsMapped[prevTransformIndex] = true;
  
@@ -7815,7 +7834,7 @@ index 87392d0..bb36c9b 100644
          uint64_t curVertexHash = 0;
          uint64_t prevVertexHash = 0;
          uint32_t curVertexIndex = curWorkload.drawData.worldTransformVertexIndices[curTransformIndex];
-@@ -782,9 +4208,118 @@ namespace RT64 {
+@@ -782,9 +4227,118 @@ namespace RT64 {
  
              modifiedBuffers.texcoordVelocity = true;
          }
@@ -7935,7 +7954,7 @@ index 87392d0..bb36c9b 100644
          for (uint32_t c = 0; c < proj.gameCallCount; c++) {
              const GameCall &call = proj.gameCalls[c];
              uint32_t matrixIdHash = 0;
-@@ -802,7 +4337,7 @@ namespace RT64 {
+@@ -802,7 +4356,7 @@ namespace RT64 {
                  doTileMatching = doTileMatching || (group.tileInterpolation == G_EX_COMPONENT_AUTO);
              }
  

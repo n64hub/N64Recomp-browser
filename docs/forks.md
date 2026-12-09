@@ -18,7 +18,7 @@ bce5e11), `RT64_INTERPOLATE_CAMERA_EYE` (rt64 2c4230e),
 eda3964, 8314128, 21ed4b9, which it turns on too), `RT64_INTERPOLATE_RECT_SCROLLS` (rt64 566092b, c7a0ac4, 54e47fb,
 2d2db0c, d798d28, a17b46a, 952d327, 1ac724a, 0571b69, 55cb360, c8742c7, 8868f0d,
 55f42a3, e102336, 602dcd2, 9a1d37a, cf8bba7, ea78fc1, 12aa560, 84d36bd, 1d1a0ee, 3a0fdea,
-53ce431, fbf407f, a75df38, 1a688aa, db68b9d, 28e2fca, 690a188, 7b31af4, fccca93, 547f3ed, bf04670, 97c5521, a14f6f1, a5f65cb, feafb9d, 7d2a331, 04b4dd1,
+53ce431, fbf407f, a75df38, 1a688aa, db68b9d, 28e2fca, 690a188, 7b31af4, fccca93, 547f3ed, bf04670, 97c5521, a14f6f1, a5f65cb, feafb9d, 7d2a331, 04b4dd1, 09fc5c7,
 which it turns on
 too, as Mario Party 2's desktop build does),
 `RT64_EXPAND_SCREEN_VERTICES` (rt64 91a3cca, e81b6e4, 1682468, which it turns on too), `RT64_INTERPOLATE_SCREEN_VERTICES`
@@ -1941,4 +1941,9 @@ rt64 f6065a2           SkipBuffering's present wait: after the presentThreadRunn
 rt64 b910d4d           SkipBuffering's drawing frame (drawingWorkloadId) an atomic, set in one statement: in a block
                        of its own, WWF No Mercy's union merge with its own block beside it kept the closing brace both
                        end with once
+rt64 09fc5c7           RT64_INTERPOLATE_RECT_SCROLLS: 04b4dd1's two look-alike searches compare two rects of this
+                       frame by their own tiles (sameLookNow, sameTilesIn): sameLook() took the second for one of the
+                       frame before and read its tiles there, past their end when this frame had more. Excitebike 64
+                       on Direct3D 12, a 4K target at 120 Hz, Canyon Chasm: the workload thread crashed 15 s into the
+                       race in 4 of 24 runs, 0 of 16 after
 ```
