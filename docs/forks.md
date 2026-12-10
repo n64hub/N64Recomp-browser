@@ -1946,4 +1946,13 @@ rt64 09fc5c7           RT64_INTERPOLATE_RECT_SCROLLS: 04b4dd1's two look-alike s
                        frame before and read its tiles there, past their end when this frame had more. Excitebike 64
                        on Direct3D 12, a 4K target at 120 Hz, Canyon Chasm: the workload thread crashed 15 s into the
                        race in 4 of 24 runs, 0 of 16 after
+rt64 954f5a9           RT64_INTERPOLATE_RECT_SCROLLS: a rect's nearest moved look-alike of another size is found once
+                       for it, not again for each rect of the frame before: cubic in the frame's rects, Mario Party's
+                       Memory Match intro (about 300 strips a frame) took 35-60 ms a frame, now about 6 ms
+rt64 a4d1a64           a coordinate with an extended origin on the left half or the centre already on the centered
+                       picture's grid of whole N64 pixels stays on it: snapped down to a multiple of the scale less the
+                       target's misalignment, it went a whole N64 pixel left wherever the picture doesn't start on a
+                       multiple of the scale (3840x2160, 4096x2160, 2560x1440), and Mario Party's Slot Machine drew the
+                       dimmed sides of its spotlight a pixel left of the light, a line undimmed and one dimmed twice.
+                       Every build
 ```
