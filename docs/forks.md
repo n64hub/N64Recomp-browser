@@ -1955,4 +1955,8 @@ rt64 a4d1a64           a coordinate with an extended origin on the left half or 
                        multiple of the scale (3840x2160, 4096x2160, 2560x1440), and Mario Party's Slot Machine drew the
                        dimmed sides of its spotlight a pixel left of the light, a line undimmed and one dimmed twice.
                        Every build
+rt64 a99c25b           RasterPS's snap of a 2D rect's UV to the native pixel takes fmod's result back by the scale
+                       where it reached it: a GPU that divides with an approximate reciprocal (AMD RDNA3 under RADV)
+                       gave the scale itself for a pixel on a multiple of 3x, 5x or 6x, a texel early, and drew thin
+                       lines through 2D art (1080 Snowboarding: Recompiled's own fix). Every build
 ```
