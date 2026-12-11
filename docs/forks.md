@@ -1955,4 +1955,10 @@ rt64 a4d1a64           a coordinate with an extended origin on the left half or 
                        multiple of the scale (3840x2160, 4096x2160, 2560x1440), and Mario Party's Slot Machine drew the
                        dimmed sides of its spotlight a pixel left of the light, a line undimmed and one dimmed twice.
                        Every build
+RecompFrontend 96408a6 recompui::opening_window_size(w, h), the size a game's window opens at when no --window gave
+                       one, for its create_window: the desktop's shape under Aspect Ratio Expand (4:3 at least), 4:3
+                       under Original, at most 1200 tall and inside the display's usable bounds (85% of their height,
+                       95% of their width). The template's 1600x1200 showed a 4:3 picture with Expand on, and runs
+                       past a 1080p screen. Desktop only: a page's canvas is the page's. Nothing calls it until a
+                       game's create_window does
 ```
