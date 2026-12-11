@@ -1,4 +1,4 @@
-RecompFrontend: https://github.com/n64hub/RecompFrontend-web 39adfa330270d7feeaa3c080a0064175ed353857
+RecompFrontend: https://github.com/n64hub/RecompFrontend-web 03b9f6312ab2fc18bbdd3170e383542bf7986186
 on upstream b2c5c18d73054416c844486611fd2c2b9d8a4927 (tools/export_patches.sh)
 
 diff --git a/recompinput/CMakeLists.txt b/recompinput/CMakeLists.txt
@@ -847,18 +847,18 @@ index 38b84f5..d11aa74 100644
                  inline const std::string msaa_option = "msaa_option";
                  inline const std::string rr_option = "rr_option";
 diff --git a/recompui/include/recompui/recompui.h b/recompui/include/recompui/recompui.h
-index 30c463b..d263e4c 100644
+index 30c463b..734dfa9 100644
 --- a/recompui/include/recompui/recompui.h
 +++ b/recompui/include/recompui/recompui.h
-@@ -98,6 +98,8 @@ namespace recompui {
-     bool get_cursor_visible();
-     void set_cursor_visible(bool visible);
-     void update_supported_options();
+@@ -117,6 +117,8 @@ namespace recompui {
+     void release_image(const std::string &src);
+ 
+     void drop_files(const std::list<std::filesystem::path> &file_list);
 +    // The size a game's window opens at under its graphics settings, when nothing gave one (util/window_size.cpp).
 +    void opening_window_size(int& width, int& height);
  
-     bool get_cont_active(void);
-     void set_cont_active(bool active);
+     namespace menu_action_mapping {
+         struct key_map {
 diff --git a/recompui/include/recompui/renderer.h b/recompui/include/recompui/renderer.h
 index 33f79ab..07a1612 100644
 --- a/recompui/include/recompui/renderer.h

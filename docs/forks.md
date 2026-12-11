@@ -1961,5 +1961,6 @@ RecompFrontend 96408a6 recompui::opening_window_size(w, h), the size a game's wi
                        95% of their width). The template's 1600x1200 showed a 4:3 picture with Expand on, and runs
                        past a 1080p screen. Desktop only: a page's canvas is the page's. Nothing calls it until a
                        game's create_window does.
-                       39adfa3 moves its declaration off the lines WWF No Mercy's own RecompFrontend changes
+                       39adfa3 and 03b9f63 move its declaration off the lines WWF No Mercy's own RecompFrontend
+                       and Rush 2049's patches change
 ```
