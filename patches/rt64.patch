@@ -1,4 +1,4 @@
-rt64: https://github.com/n64hub/rt64-web 9ee5e0dd9bea9c610507cd0edaaf2f8a3acd9cf0
+rt64: https://github.com/n64hub/rt64-web a1eb0ecb44b7b201ad9471d35bf1d58c91e83e9b
 on upstream 5473732a822a4423b5696e7cb18fecc425a59875 (tools/export_patches.sh)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
@@ -8104,7 +8104,7 @@ index e1889e5..3a6cb10 100644
  };
 \ No newline at end of file
 diff --git a/src/hle/rt64_present_queue.cpp b/src/hle/rt64_present_queue.cpp
-index 3227ab1..5dd2e04 100644
+index 3227ab1..f4cc7ee 100644
 --- a/src/hle/rt64_present_queue.cpp
 +++ b/src/hle/rt64_present_queue.cpp
 @@ -7,6 +7,10 @@
@@ -8393,7 +8393,7 @@ index 3227ab1..5dd2e04 100644
                  }
  
                  ext.sharedResources->interpolatedCondition.notify_all();
-@@ -391,19 +532,71 @@ namespace RT64 {
+@@ -391,19 +532,86 @@ namespace RT64 {
              if (presentFrame && swapChainValid) {
                  // Wait until the approximate time the next present should be at the current intended rate.
                  if ((presentTimestamp != Timestamp()) && (targetRate > 0) && (targetRate > viOriginalRate)) {
@@ -8427,11 +8427,11 @@ index 3227ab1..5dd2e04 100644
 +#               else
                      Timer::preciseSleepUntil(presentTimestamp + std::chrono::nanoseconds(1'000'000'000 / targetRate));
 +#               endif
-+                }
+                 }
 +#           if defined(__EMSCRIPTEN__)
 +                else {
 +                    presentSlot = Timestamp();
-                 }
++                }
 +#           endif
  
                  if (presentWaitEnabled) {
@@ -8443,7 +8443,22 @@ index 3227ab1..5dd2e04 100644
 +#           if defined(__EMSCRIPTEN__)
 +                pacingShown++;
 +#           endif
++                const Timestamp lastTimestamp = presentTimestamp;
                  presentTimestamp = Timer::current();
++#           if !defined(__EMSCRIPTEN__)
++                // With newestFrameFirst, a present after the game frame's first was drawn after its wait, so it goes out
++                // its draw later than the refresh it waited for. The next refresh is a period after that one, not after
++                // the present, or every period would be the draw longer: at 120 Hz 8.5 ms with a draw of 0.2 ms, and
++                // 12.5 with one of 4. A present a whole period past its refresh starts the refreshes from itself, and
++                // so does a game frame's first, which keeps them in step with the game's swaps.
++                if (newestFrameFirst && (i > 0) && (lastTimestamp != Timestamp()) && (targetRate > viOriginalRate)) {
++                    const auto presentPeriod = std::chrono::nanoseconds(1'000'000'000 / targetRate);
++                    if ((presentTimestamp - lastTimestamp) < (2 * presentPeriod)) {
++                        presentTimestamp = lastTimestamp + presentPeriod;
++                    }
++                }
++#           endif
++
 +                PhaseTimer phaseTimer(this, PhasePresent);
                  swapChainValid = ext.swapChain->present(swapChainIndex, &waitSemaphore, 1);
                  presentProfiler.logAndRestart();
@@ -8465,7 +8480,7 @@ index 3227ab1..5dd2e04 100644
      }
  
      void PresentQueue::skipInterpolation() {
-@@ -416,6 +609,205 @@ namespace RT64 {
+@@ -416,6 +624,205 @@ namespace RT64 {
          ext.sharedResources->interpolatedCondition.notify_all();
      }
  
@@ -8671,7 +8686,7 @@ index 3227ab1..5dd2e04 100644
      void PresentQueue::notifyPresentId(const Present &present) {
          {
              std::scoped_lock<std::mutex> cursorLock(presentIdMutex);
-@@ -446,12 +838,15 @@ namespace RT64 {
+@@ -446,12 +853,15 @@ namespace RT64 {
  
          int processCursor = -1;
          bool skipPresent = false;
@@ -8687,7 +8702,7 @@ index 3227ab1..5dd2e04 100644
                  cursorCondition.wait(cursorLock, [&]() {
                      return (writeCursor != threadCursor) || !presentThreadRunning;
                  });
-@@ -459,7 +854,23 @@ namespace RT64 {
+@@ -459,7 +869,23 @@ namespace RT64 {
                  if (presentThreadRunning) {
                      processCursor = threadCursor;
                      threadCursor = (threadCursor + 1) % presents.size();
@@ -8712,7 +8727,7 @@ index 3227ab1..5dd2e04 100644
                  }
              }
  
-@@ -501,15 +912,84 @@ namespace RT64 {
+@@ -501,15 +927,84 @@ namespace RT64 {
                      }
                  }
  
