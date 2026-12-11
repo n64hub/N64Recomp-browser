@@ -1972,7 +1972,7 @@ RecompFrontend 96408a6 recompui::opening_window_size(w, h), the size a game's wi
                        game's create_window does.
                        39adfa3 and 03b9f63 move its declaration off the lines WWF No Mercy's own RecompFrontend
                        and Rush 2049's patches change
-rt64 a1eb0ec           newestFrameFirst (af30e27): a game frame's presents after its first are counted from the refresh
+rt64 0a76358           newestFrameFirst (af30e27): a game frame's presents after its first are counted from the refresh
                        they waited for, not from when they went out, which is their draw later: every period was the
                        draw longer, so Mario Party 2 at Manual 120 Hz presented 116-118 a second, and 75-80 with
                        RT64_FRAME_DUMP's readback in the draw. Desktop builds only, as the option
