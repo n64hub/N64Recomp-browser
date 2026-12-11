@@ -1,4 +1,4 @@
-rt64: https://github.com/n64hub/rt64-web 9ee5e0dd9bea9c610507cd0edaaf2f8a3acd9cf0
+rt64: https://github.com/n64hub/rt64-web 1e64a0447df0540665bdeb672a60ee32932525ca
 on upstream 5473732a822a4423b5696e7cb18fecc425a59875 (tools/export_patches.sh)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
@@ -8104,7 +8104,7 @@ index e1889e5..3a6cb10 100644
  };
 \ No newline at end of file
 diff --git a/src/hle/rt64_present_queue.cpp b/src/hle/rt64_present_queue.cpp
-index 3227ab1..5dd2e04 100644
+index 3227ab1..1de63ad 100644
 --- a/src/hle/rt64_present_queue.cpp
 +++ b/src/hle/rt64_present_queue.cpp
 @@ -7,6 +7,10 @@
@@ -8269,7 +8269,29 @@ index 3227ab1..5dd2e04 100644
  
                  {
                      RenderWorkerExecution workerExecution(ext.presentGraphicsWorker);
-@@ -271,6 +345,7 @@ namespace RT64 {
+@@ -256,6 +330,21 @@ namespace RT64 {
+             }
+         }
+ 
++#   if !defined(__EMSCRIPTEN__)
++        // With newestFrameFirst, a present after the game frame's first is drawn after its wait, so it goes out its draw
++        // later than the refresh it waited for. The next refresh is a period after that one, not after the present, or
++        // every period would be the draw longer: at 120 Hz 8.5 ms with a draw of 0.2 ms, and 12.5 with one of 4. A present
++        // a whole period past its refresh starts the refreshes from itself, and so does a game frame's first, which keeps
++        // them in step with the game's swaps.
++        Timestamp refreshWaited;
++        const auto countFromRefresh = [&]() {
++            if ((refreshWaited != Timestamp()) && (presentTimestamp >= refreshWaited) &&
++                ((presentTimestamp - refreshWaited) < std::chrono::nanoseconds(1'000'000'000 / targetRate))) {
++                presentTimestamp = refreshWaited;
++            }
++        };
++#   endif
++
+         // Create the framebuffers if necessary.
+         if (swapChainFramebuffers.empty()) {
+             uint32_t textureCount = ext.swapChain->getTextureCount();
+@@ -271,6 +360,7 @@ namespace RT64 {
              if ((framesToPresent > 1) && (usingMSAA || (i > 0))) {
                  // Stall until the interpolated color target is available.
                  const uint32_t targetIndex = usingMSAA ? i : (i - 1);
@@ -8277,7 +8299,7 @@ index 3227ab1..5dd2e04 100644
                  std::unique_lock<std::mutex> interpolatedLock(ext.sharedResources->interpolatedMutex);
                  ext.sharedResources->interpolatedCondition.wait(interpolatedLock, [&]() {
                      return (frameCounters.available > targetIndex) || ((frameCounters.available == targetIndex) && frameCounters.skipped);
-@@ -282,12 +357,61 @@ namespace RT64 {
+@@ -282,12 +372,63 @@ namespace RT64 {
                      frameCountersNextPresented = frameCounters.count;
                  }
                  else {
@@ -8306,7 +8328,9 @@ index 3227ab1..5dd2e04 100644
 +                        interpolatedLock.unlock();
 +                        if ((presentTimestamp != Timestamp()) && (targetRate > 0) && (targetRate > viOriginalRate)) {
 +                            PhaseTimer sleepTimer(this, PhaseSleep);
-+                            Timer::preciseSleepUntil(presentTimestamp + std::chrono::nanoseconds(1'000'000'000 / targetRate));
++                            countFromRefresh();
++                            refreshWaited = presentTimestamp + std::chrono::nanoseconds(1'000'000'000 / targetRate);
++                            Timer::preciseSleepUntil(refreshWaited);
 +                        }
 +
 +                        NewerFrame newer = newerFrame();
@@ -8340,7 +8364,7 @@ index 3227ab1..5dd2e04 100644
                  }
                  else {
                      colorTarget = nullptr;
-@@ -299,7 +423,9 @@ namespace RT64 {
+@@ -299,7 +440,9 @@ namespace RT64 {
  
              uint32_t swapChainIndex = 0;
              const bool presentFrame = (i < framesToPresent) && swapChainValid;
@@ -8350,7 +8374,7 @@ index 3227ab1..5dd2e04 100644
                  swapChainValid = ext.swapChain->acquireTexture(acquiredSemaphore.get(), &swapChainIndex);
              }
  
-@@ -313,6 +439,7 @@ namespace RT64 {
+@@ -313,6 +456,7 @@ namespace RT64 {
                  
                  VIRenderer::RenderParams renderParams;
                  if (colorTarget != nullptr) {
@@ -8358,7 +8382,7 @@ index 3227ab1..5dd2e04 100644
                      renderParams.device = ext.device;
                      renderParams.commandList = commandList;
                      renderParams.swapChain = ext.swapChain;
-@@ -353,6 +480,18 @@ namespace RT64 {
+@@ -353,6 +497,18 @@ namespace RT64 {
                      drawHook(commandList, swapChainFramebuffer);
                  }
  
@@ -8377,7 +8401,7 @@ index 3227ab1..5dd2e04 100644
                  {
                      const std::scoped_lock lock(inspectorMutex);
                      if (inspector != nullptr) {
-@@ -369,6 +508,7 @@ namespace RT64 {
+@@ -369,6 +525,7 @@ namespace RT64 {
                  }
              }
  
@@ -8385,7 +8409,7 @@ index 3227ab1..5dd2e04 100644
              if (lockedWorkloadMutex) {
                  ext.sharedResources->workloadMutex.unlock();
                  lockedWorkloadMutex = false;
-@@ -378,6 +518,7 @@ namespace RT64 {
+@@ -378,6 +535,7 @@ namespace RT64 {
                  {
                      std::unique_lock<std::mutex> interpolatedLock(ext.sharedResources->interpolatedMutex);
                      frameCounters.presented = frameCountersNextPresented;
@@ -8393,7 +8417,7 @@ index 3227ab1..5dd2e04 100644
                  }
  
                  ext.sharedResources->interpolatedCondition.notify_all();
-@@ -391,19 +532,71 @@ namespace RT64 {
+@@ -391,19 +549,75 @@ namespace RT64 {
              if (presentFrame && swapChainValid) {
                  // Wait until the approximate time the next present should be at the current intended rate.
                  if ((presentTimestamp != Timestamp()) && (targetRate > 0) && (targetRate > viOriginalRate)) {
@@ -8450,6 +8474,10 @@ index 3227ab1..5dd2e04 100644
              }
          }
 +
++#   if !defined(__EMSCRIPTEN__)
++        countFromRefresh();
++#   endif
++
 +        if (shownAgain) {
 +            notifyPresentId(present);
 +        }
@@ -8465,7 +8493,7 @@ index 3227ab1..5dd2e04 100644
      }
  
      void PresentQueue::skipInterpolation() {
-@@ -416,6 +609,205 @@ namespace RT64 {
+@@ -416,6 +630,205 @@ namespace RT64 {
          ext.sharedResources->interpolatedCondition.notify_all();
      }
  
@@ -8671,7 +8699,7 @@ index 3227ab1..5dd2e04 100644
      void PresentQueue::notifyPresentId(const Present &present) {
          {
              std::scoped_lock<std::mutex> cursorLock(presentIdMutex);
-@@ -446,12 +838,15 @@ namespace RT64 {
+@@ -446,12 +859,15 @@ namespace RT64 {
  
          int processCursor = -1;
          bool skipPresent = false;
@@ -8687,7 +8715,7 @@ index 3227ab1..5dd2e04 100644
                  cursorCondition.wait(cursorLock, [&]() {
                      return (writeCursor != threadCursor) || !presentThreadRunning;
                  });
-@@ -459,7 +854,23 @@ namespace RT64 {
+@@ -459,7 +875,23 @@ namespace RT64 {
                  if (presentThreadRunning) {
                      processCursor = threadCursor;
                      threadCursor = (threadCursor + 1) % presents.size();
@@ -8712,7 +8740,7 @@ index 3227ab1..5dd2e04 100644
                  }
              }
  
-@@ -501,15 +912,84 @@ namespace RT64 {
+@@ -501,15 +933,84 @@ namespace RT64 {
                      }
                  }
  
