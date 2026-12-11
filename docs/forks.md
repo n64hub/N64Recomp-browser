@@ -1976,4 +1976,10 @@ rt64 1e64a04           newestFrameFirst (af30e27): a game frame's presents after
                        they waited for, not from when they went out, which is their draw later: every period was the
                        draw longer, so Mario Party 2 at Manual 120 Hz presented 116-118 a second, and 75-80 with
                        RT64_FRAME_DUMP's readback in the draw. Desktop builds only, as the option
+rt64 850ed55           RT64_INTERPOLATE_RECT_SCROLLS: the group pass's shared move counts only the rects that drew,
+                       not one wholly outside its scissor. Mario Party 3's Vine With Me draws a canopy row as four
+                       strips 150 wide on a scissor 320 wide, the last past its right edge, and where a row scrolled
+                       2 pixels past a strip (-149 to -1) the step of 148 took four strips onto a look-alike and the
+                       row's own step three: the frames between drew the canopy up to 111 pixels left, twice a race.
+                       Direct3D 12 at 4K and 120 Hz: 20 strips at each wrap 74 / 37 pixels off before, none after
 ```
