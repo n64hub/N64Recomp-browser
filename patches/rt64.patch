@@ -1,4 +1,4 @@
-rt64: https://github.com/n64hub/rt64-web a4d1a64879d74c8e812d66c060901238ac853a75
+rt64: https://github.com/n64hub/rt64-web 9ee5e0dd9bea9c610507cd0edaaf2f8a3acd9cf0
 on upstream 5473732a822a4423b5696e7cb18fecc425a59875 (tools/export_patches.sh)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
@@ -19312,7 +19312,7 @@ index 205dc4c..2aeed21 100644
      dstNorm[vertexOffsetIndex] = worldNorm;
      dstVel[vertexOffsetIndex] = worldPos - prevWorldPos;
 diff --git a/src/shaders/RasterPS.hlsl b/src/shaders/RasterPS.hlsl
-index e7895c3..1e19557 100644
+index e7895c3..8f24794 100644
 --- a/src/shaders/RasterPS.hlsl
 +++ b/src/shaders/RasterPS.hlsl
 @@ -5,6 +5,7 @@
@@ -19430,7 +19430,7 @@ index e7895c3..1e19557 100644
      const float4 vertexColor = renderFlagSmoothShade(rp.flags) ? vertexSmoothColor : float4(vertexFlatColor.rgb, vertexSmoothColor.a);
      const ColorCombiner colorCombiner = { rp.ccL, rp.ccH };
      const bool depthClampNear = renderFlagNoN(rp.flags);
-@@ -89,37 +178,93 @@ LIBRARY_EXPORT bool RasterPS(const RenderParams rp, float4 vertexPosition, float
+@@ -89,37 +178,105 @@ LIBRARY_EXPORT bool RasterPS(const RenderParams rp, float4 vertexPosition, float
      }
  
      if (depthDecal) {
@@ -19481,7 +19481,20 @@ index e7895c3..1e19557 100644
 -    float2 ddyVertexUV = ddy(vertexUV);
      float2 lowResUV = vertexUV;
      if (!renderFlagUpscale2D(rp.flags)) {
-         float2 screenPos = floor(vertexPosition.xy);
+-        float2 screenPos = floor(vertexPosition.xy);
++        // fmod divides, and a GPU that divides with an approximate reciprocal (AMD RDNA3 under RADV) gives back the
++        // scale, or a hair less where fmod is frac(x / y) * y (DXIL's), instead of 0 for a pixel on a multiple of a scale
++        // that isn't a power of two (3x, 5x, 6x), as any GPU does for a Manual scale that rounds up as a float (3.2):
++        // that pixel's UV lands a texel early and the first column of each 2D strip samples outside its tile. So the
++        // position is first taken down by whole native pixels to below the scale, where the fmod below can't wrap. A
++        // remainder within 1/64 of the scale is the division's error, under 1/128 at any texture width (16384), and is
++        // none: Auto's scale is whole, so a real remainder is a whole number. The misalignment the next line adds is
++        // taken off here (it is whole), so a recomp's own version of the fmod line still takes this one in.
++        float2 nativeScale = FbParams.resolutionScale.yy;
++        float2 alignedPos = floor(vertexPosition.xy) + float2(FbParams.horizontalMisalignment, 0.0f);
++        float2 subPixel = alignedPos - floor(alignedPos / nativeScale) * nativeScale;
++        subPixel = select(subPixel > nativeScale - 1.0f / 64.0f, subPixel - nativeScale, subPixel);
++        float2 screenPos = subPixel - float2(FbParams.horizontalMisalignment, 0.0f);
          screenPos.x += FbParams.horizontalMisalignment;
          lowResUV -= fmod(screenPos.xy, FbParams.resolutionScale.yy) * float2(ddxVertexUV.x, ddyVertexUV.y);
      }
@@ -19535,7 +19548,7 @@ index e7895c3..1e19557 100644
      int tileIndex0 = 0;
      int tileIndex1 = 1;
      float lodFraction;
-@@ -128,12 +273,46 @@ LIBRARY_EXPORT bool RasterPS(const RenderParams rp, float4 vertexPosition, float
+@@ -128,12 +285,46 @@ LIBRARY_EXPORT bool RasterPS(const RenderParams rp, float4 vertexPosition, float
          lodScale = FbParams.resolutionScale.y;
      }
      
@@ -19584,7 +19597,7 @@ index e7895c3..1e19557 100644
          RDPTile rdpTile = RDPTiles[globalTileIndex];
          if (!renderFlagDynamicTiles(rp.flags)) {
              rdpTile.cms = renderCMS0(rp.flags);
-@@ -141,14 +320,15 @@ LIBRARY_EXPORT bool RasterPS(const RenderParams rp, float4 vertexPosition, float
+@@ -141,14 +332,15 @@ LIBRARY_EXPORT bool RasterPS(const RenderParams rp, float4 vertexPosition, float
              rdpTile.nativeSampler = renderFlagNativeSampler0(rp.flags);
          }
          
@@ -19603,7 +19616,7 @@ index e7895c3..1e19557 100644
          RDPTile rdpTile = RDPTiles[globalTileIndex];
          if (!renderFlagDynamicTiles(rp.flags)) {
              rdpTile.cms = oneCycleHardwareBug ? renderCMS0(rp.flags) : renderCMS1(rp.flags);
-@@ -156,12 +336,13 @@ LIBRARY_EXPORT bool RasterPS(const RenderParams rp, float4 vertexPosition, float
+@@ -156,12 +348,13 @@ LIBRARY_EXPORT bool RasterPS(const RenderParams rp, float4 vertexPosition, float
              rdpTile.nativeSampler = oneCycleHardwareBug ? renderFlagNativeSampler0(rp.flags) : renderFlagNativeSampler1(rp.flags);
          }
          
@@ -19620,7 +19633,7 @@ index e7895c3..1e19557 100644
      // Color combiner.
      float4 shadeColor = vertexColor;
      float4 combinerColor;
-@@ -254,8 +435,16 @@ LIBRARY_EXPORT bool RasterPS(const RenderParams rp, float4 vertexPosition, float
+@@ -254,8 +447,16 @@ LIBRARY_EXPORT bool RasterPS(const RenderParams rp, float4 vertexPosition, float
          resultColor.a = resultCvg;
      }
      
@@ -19638,7 +19651,7 @@ index e7895c3..1e19557 100644
      if (highlightColorUint > 0) {
          float4 highlightColor = RGBA32ToFloat4(highlightColorUint);
          resultColor = lerp(resultColor, highlightColor, highlightColor.a);
-@@ -272,7 +461,7 @@ LIBRARY_EXPORT bool RasterPS(const RenderParams rp, float4 vertexPosition, float
+@@ -272,7 +473,7 @@ LIBRARY_EXPORT bool RasterPS(const RenderParams rp, float4 vertexPosition, float
  
  #if defined(DYNAMIC_RENDER_PARAMS)
  RenderParams getRenderParams() {
@@ -19647,7 +19660,7 @@ index e7895c3..1e19557 100644
      return DynamicRenderParams[instanceIndex];
  }
  #elif defined(SPEC_CONSTANT_RENDER_PARAMS)
-@@ -287,13 +476,26 @@ void PSMain(
+@@ -287,13 +488,26 @@ void PSMain(
  #if defined(DYNAMIC_RENDER_PARAMS) || defined(VERTEX_FLAT_COLOR)
      , nointerpolation in float4 vertexFlatColor : COLOR1
  #endif
@@ -19674,7 +19687,7 @@ index e7895c3..1e19557 100644
  #if !defined(DYNAMIC_RENDER_PARAMS)
  #if !defined(VERTEX_FLAT_COLOR)
      float4 vertexFlatColor = 0.0f;
-@@ -308,6 +510,11 @@ void PSMain(
+@@ -308,6 +522,11 @@ void PSMain(
      }
  
      pixelColor = resultColor;
