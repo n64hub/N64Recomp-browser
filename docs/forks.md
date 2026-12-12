@@ -19,7 +19,7 @@ eda3964, 8314128, 21ed4b9, which it turns on too), `RT64_INTERPOLATE_RECT_SCROLL
 2d2db0c, d798d28, a17b46a, 952d327, 1ac724a, 0571b69, 55cb360, c8742c7, 8868f0d,
 55f42a3, e102336, 602dcd2, 9a1d37a, cf8bba7, ea78fc1, 12aa560, 84d36bd, 1d1a0ee, 3a0fdea,
 53ce431, fbf407f, a75df38, 1a688aa, db68b9d, 28e2fca, 690a188, 7b31af4, fccca93, 547f3ed, bf04670, 97c5521, a14f6f1, a5f65cb, feafb9d, 7d2a331, 04b4dd1, 09fc5c7,
-which it turns on
+954f5a9, 850ed55, 73e28b1, 14f58c5, which it turns on
 too, as Mario Party 2's desktop build does),
 `RT64_EXPAND_SCREEN_VERTICES` (rt64 91a3cca, e81b6e4, 1682468, which it turns on too), `RT64_INTERPOLATE_SCREEN_VERTICES`
 (rt64 9ef2024, a86c053, ff78e32, which it turns on too), `RT64_TILE_COPY_TMEM_FALLBACK` (rt64 5e93849, which it turns on
@@ -1991,4 +1991,10 @@ rt64 a60599a           Refresh Rate Original: each present waits for a slot a ga
                        25 s, Excitebike 64's race 33-103 such pairs before, 5-12 after (its own runtime patch until
                        then), Mario Golf's intro 0-54 before, 1-7 after. Only on a display at 1.5 times the game's
                        rate or more. Desktop builds only
+rt64 73e28b1, 14f58c5  RT64_INTERPOLATE_RECT_SCROLLS: a raw TMEM tile's sampled hash is taken from what the call's
+                       rects span as the game drew them, not as the scissor cut them, so a rect the screen's edge cuts
+                       hashes alike every frame. Mario Party 3's Awful Tower sky: strips crossing line 240 sampled a
+                       row more or less each frame and went unpaired, opening a black seam between its two pictures.
+                       4K climb: 771 of 1962 moved strips unpaired before, none of 2645 after. drawRect keeps the
+                       drawn bounds itself, so ports' patches to updateCallTexcoords still apply
 ```
