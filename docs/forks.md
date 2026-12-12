@@ -1964,6 +1964,8 @@ rt64 9ee5e0d           ... done before upstream's fmod line instead, which stays
                        can't wrap. DXIL's fmod (frac(x / y) * y) with an approximate reciprocal gave a hair less than the
                        scale, as every GPU does for a Manual scale that rounds up as a float (3.2), and a recomp's own
                        fmod line (its own derivatives) now takes the fix in by itself. Every build
+                       0eaafd0 names its locals apart from a99c25b's subPixel, which a recomp that carries a99c25b's
+                       lines declares beside them: 1080 Snowboarding's every RasterPS shader failed to build
 RecompFrontend 96408a6 recompui::opening_window_size(w, h), the size a game's window opens at when no --window gave
                        one, for its create_window: the desktop's shape under Aspect Ratio Expand (4:3 at least), 4:3
                        under Original, at most 1200 tall and inside the display's usable bounds (85% of their height,
