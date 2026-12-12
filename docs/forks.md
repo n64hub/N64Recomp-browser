@@ -8,7 +8,7 @@ moves `forks.txt` onto it.
 
 ## Options off on a desktop build
 
-Thirty-five options are off on a desktop build, on with Emscripten, and settable natively, each by the commit that adds it:
+Thirty-six options are off on a desktop build, on with Emscripten, and settable natively, each by the commit that adds it:
 `RT64_FLIPPED_RECT_HIGH_RES` (rt64 fe91344), `RT64_UNEVEN_FRAME_RATES` (rt64 179adb8), `RT64_GAME_FRAME_WORKLOADS` (rt64
 bce5e11), `RT64_INTERPOLATE_CAMERA_EYE` (rt64 2c4230e),
 `RT64_SCISSOR_INSIDE_FRAMEBUFFER` (rt64 cad03e4), `RT64_SKIP_COLLAPSED_MATCHES` (rt64 f6a01be),
@@ -31,6 +31,7 @@ f754c0d, 401c02e, a9ac524, which it turns on too), `RT64_FIX_LR_SPANNING_RECTS` 
 ed92d38, 1bb9cc0, 347020c, 9b3355b, which it turns on too), `RT64_PAIR_SCENES_BY_ID` (rt64 9ea5d17, which it turns
 on too),
 `RT64_DRAW_PAST_SIDES` (rt64 a015de0, 3c9ac88, which Mario Party 2's desktop build turns on),
+`RT64_DROP_FOR_DRAWN_PRESENTS` (rt64 707ac48, which it turns on too),
 `ULTRAMODERN_LIBULTRA_THREAD_STOP` (N64ModernRuntime 0df8334),
 `ULTRAMODERN_HOLD_BLOCKED_MESSAGES` (N64ModernRuntime 66539ab), `ULTRAMODERN_LOADS_WAIT_FOR_DISPLAY_LISTS`
 (N64ModernRuntime bf96a62), `ULTRAMODERN_RSP_TASKS_COPIED` (N64ModernRuntime 0ec6c51),
@@ -1997,4 +1998,11 @@ rt64 73e28b1, 14f58c5  RT64_INTERPOLATE_RECT_SCROLLS: a raw TMEM tile's sampled 
                        row more or less each frame and went unpaired, opening a black seam between its two pictures.
                        4K climb: 771 of 1962 moved strips unpaired before, none of 2645 after. drawRect keeps the
                        drawn bounds itself, so ports' patches to updateCallTexcoords still apply
+rt64 707ac48           RT64_DROP_FOR_DRAWN_PRESENTS: a desktop build can drop a present for a newer one only once
+                       the newer one's workload is done, as b173eb3 made a page do. Deciding it as a present is taken,
+                       before its workload, a desktop game whose workloads end after its next present comes dropped
+                       every present: Mario Party 2's Coffin Congestion on Direct3D 12 at 120 Hz showed nothing for
+                       18 s while it ran on. There with 8x MSAA and 2x downsampling (RTX 2070), workloads 9-11 behind
+                       for 8 s in both: the picture changed 3.5 times a second and held 7.9 s before, 25.3 a second
+                       and at most 0.46 s after. The web decides as before
 ```
