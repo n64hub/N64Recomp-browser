@@ -443,8 +443,8 @@ N64ModernRuntime-web's `N64Recomp` at N64Recomp-web. Every web
 change is behind `__EMSCRIPTEN__` or `__wasm__` (or a CMake option on by default with Emscripten), so a desktop build
 of the forks is the upstream one, but for the declarations N64Recomp-web adds to `funcs.h` and plume-web's
 `RenderSwapChain::isWaitReady()` (always true but on WebGPU) and `waitOnCaller()` (always false but on WebGPU), which
-change nothing there, fixes to bugs a desktop build has too (a crash, a hang, a wrong frame), which docs/forks.md
-says are "on every build", and `RT64_STRETCH_CPU_CHANGES` and `RT64_SUBPIXEL_TEXRECTS`, off on every build until a game
+change nothing there, fixes to bugs a desktop build has too (a crash, a hang, a wrong frame, frames held unevenly), which docs/forks.md
+says are "on every build" or "desktop builds only", and `RT64_STRETCH_CPU_CHANGES` and `RT64_SUBPIXEL_TEXRECTS`, off on every build until a game
 turns them on, and the Graphics tab's Texture LOD (RecompFrontend 08b3685) and Texture Filtering (RecompFrontend
 4a5780b), on every build, whose defaults, Sharp and Original, are what upstream always does. Each commit's message
 says what it does and why.

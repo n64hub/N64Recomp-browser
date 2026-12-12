@@ -1036,7 +1036,8 @@ jobs:
   # runtime-patches/<project>-<n>-*.patch to its upstream submodules after patches/apply.cmake, and they change files
   # the patches change too (RecompFrontend's renderer). Each project a patch is for is patched here as there, and the
   # game's patches go on top. Red on a PR means one stopped applying: it is made again over the new patches in the
-  # game's repo, in that PR's work.
+  # game's repo, in that PR's work. One the PR takes into the forks (it is already there: it applies in reverse) only
+  # warns, since the game keeps it until it moves its pin onto them, and drops it then.
   sm64-patches:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -1058,6 +1059,10 @@ jobs:
             if [ ! -e "$sm64/lib/$project/.git" ]; then
               git -C "$sm64" -c protocol.version=2 submodule update -q --init --depth 1 "lib/$project"
               cmake -P patches/apply.cmake "$project" "$sm64/lib/$project"
+            fi
+            if git -C "$sm64/lib/$project" apply --whitespace=nowarn --reverse --check "$patch" 2>/dev/null; then
+              echo "::warning::$(basename "$patch") is already in the patches: the game drops it as it moves onto them"
+              continue
             fi
             git -C "$sm64/lib/$project" apply --whitespace=nowarn "$patch"
             echo "$(basename "$patch") applies"
@@ -1096,6 +1101,10 @@ jobs:
               git -C "$fzx" -c protocol.version=2 submodule update -q --init --depth 1 "lib/$project"
               cmake -P patches/apply.cmake "$project" "$fzx/lib/$project"
             fi
+            if git -C "$fzx/lib/$project" apply --whitespace=nowarn --reverse --check "$patch" 2>/dev/null; then
+              echo "::warning::$(basename "$patch") is already in the patches: the game drops it as it moves onto them"
+              continue
+            fi
             git -C "$fzx/lib/$project" apply --whitespace=nowarn "$patch"
             echo "$(basename "$patch") applies"
           done
@@ -1133,6 +1142,10 @@ jobs:
               git -C "$mg" -c protocol.version=2 submodule update -q --init --depth 1 "lib/$project"
               cmake -P patches/apply.cmake "$project" "$mg/lib/$project"
             fi
+            if git -C "$mg/lib/$project" apply --whitespace=nowarn --reverse --check "$patch" 2>/dev/null; then
+              echo "::warning::$(basename "$patch") is already in the patches: the game drops it as it moves onto them"
+              continue
+            fi
             git -C "$mg/lib/$project" apply --whitespace=nowarn "$patch"
             echo "$(basename "$patch") applies"
           done
@@ -1169,6 +1182,10 @@ jobs:
             if [ ! -e "$eb/lib/$project/.git" ]; then
               git -C "$eb" -c protocol.version=2 submodule update -q --init --depth 1 "lib/$project"
               cmake -P patches/apply.cmake "$project" "$eb/lib/$project"
+            fi
+            if git -C "$eb/lib/$project" apply --whitespace=nowarn --reverse --check "$patch" 2>/dev/null; then
+              echo "::warning::$(basename "$patch") is already in the patches: the game drops it as it moves onto them"
+              continue
             fi
             git -C "$eb/lib/$project" apply --whitespace=nowarn "$patch"
             echo "$(basename "$patch") applies"
