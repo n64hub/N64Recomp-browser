@@ -1984,4 +1984,11 @@ rt64 850ed55           RT64_INTERPOLATE_RECT_SCROLLS: the group pass's shared mo
                        2 pixels past a strip (-149 to -1) the step of 148 took four strips onto a look-alike and the
                        row's own step three: the frames between drew the canopy up to 111 pixels left, twice a race.
                        Direct3D 12 at 4K and 120 Hz: 20 strips at each wrap 74 / 37 pixels off before, none after
+rt64 a60599a           Refresh Rate Original: each present waits for a slot a game frame after the last one's
+                       (PresentQueue::waitForOriginalSlot()), on Windows in the middle of a refresh as DWM times
+                       them, and a frame drawn late moves the slots after it rather than being followed by a short one.
+                       Nothing spaced them before, so a 30 fps game at 120 Hz held frames 5 refreshes beside 3: per
+                       25 s, Excitebike 64's race 33-103 such pairs before, 5-12 after (its own runtime patch until
+                       then), Mario Golf's intro 0-54 before, 1-7 after. Only on a display at 1.5 times the game's
+                       rate or more. Desktop builds only
 ```
