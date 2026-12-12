@@ -1989,5 +1989,6 @@ rt64 a60599a           Refresh Rate Original: each present waits for a slot a ga
                        them, and a frame drawn late moves the slots after it rather than being followed by a short one.
                        Nothing spaced them before, so a 30 fps game at 120 Hz held frames 5 refreshes beside 3: per
                        25 s, Excitebike 64's race 33-103 such pairs before, 5-12 after (its own runtime patch until
-                       then), MG_NUMBERS. Only on a display 1.5 times the game's rate or more. Desktop builds only
+                       then), Mario Golf's intro 0-54 before, 1-7 after. Only on a display at 1.5 times the game's
+                       rate or more. Desktop builds only
 ```
