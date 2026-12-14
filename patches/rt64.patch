@@ -1,4 +1,4 @@
-rt64: https://github.com/n64hub/rt64-web 58ec6f9028c3722766db3926ad79e9f63962bd98
+rt64: https://github.com/n64hub/rt64-web 47b62d029bdd45bc37028b5cad8105ef489a1342
 on upstream 5473732a822a4423b5696e7cb18fecc425a59875 (tools/export_patches.sh)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
@@ -1748,7 +1748,7 @@ index 558f1ee..40a2e09 100644
      };
  };
 diff --git a/src/hle/rt64_application.cpp b/src/hle/rt64_application.cpp
-index 785de27..9054e18 100644
+index 785de27..2c11d1f 100644
 --- a/src/hle/rt64_application.cpp
 +++ b/src/hle/rt64_application.cpp
 @@ -16,12 +16,18 @@
@@ -1983,9 +1983,9 @@ index 785de27..9054e18 100644
          };
      }
  
-+    // Stops a queue's threads: their flag is set, and then each mutex their waits hold is taken and let go before their
++    // Stops a queue's threads, or a shader compilation thread: their flag is set, and then each mutex their waits hold is taken and let go before their
 +    // conditions are notified. A thread between a wait's check and its sleep holds that mutex, so by then it sleeps and
-+    // the notify wakes it. The flag set and notified alone, as the queues' destructors do, a thread there slept through
++    // the notify wakes it. The flag set and notified alone, as their destructors do, a thread there slept through
 +    // it for good, and the quit hung on its join: a game's window closed, or the process told to end.
 +    static void stopThreads(std::atomic<bool> &running, std::initializer_list<std::mutex *> mutexes,
 +        std::initializer_list<std::condition_variable *> conditions) {
@@ -2053,7 +2053,22 @@ index 785de27..9054e18 100644
          }
  
          drawDataUploader.reset();
-@@ -702,7 +862,75 @@ namespace RT64 {
+@@ -686,6 +846,14 @@ namespace RT64 {
+         workloadVelocityUploader.reset();
+         workloadTilesUploader.reset();
+         sharedQueueResources.reset();
++
++        // The shader compilation threads are stopped the same way before their destructors join them.
++        if (rasterShaderCache != nullptr) {
++            for (const std::unique_ptr<RasterShaderCache::CompilationThread> &compilationThread : rasterShaderCache->compilationThreads) {
++                stopThreads(compilationThread->threadRunning, { &rasterShaderCache->descQueueMutex }, { &rasterShaderCache->descQueueChanged });
++            }
++        }
++
+         rasterShaderCache.reset();
+ #   if RT_ENABLED
+         rtShaderCache.reset();
+@@ -702,7 +870,75 @@ namespace RT64 {
          device.reset();
          renderInterface.reset();
  
@@ -16443,7 +16458,7 @@ index 3b991ff..c17d089 100644
          static std::unique_ptr<RenderPipeline> createPipeline(const PipelineCreation &c);
          static RenderMultisampling generateMultisamplingPattern(uint32_t sampleCount, bool sampleLocationsSupported);
 diff --git a/src/render/rt64_raster_shader_cache.cpp b/src/render/rt64_raster_shader_cache.cpp
-index bf7b669..645183f 100644
+index bf7b669..eed7ad5 100644
 --- a/src/render/rt64_raster_shader_cache.cpp
 +++ b/src/render/rt64_raster_shader_cache.cpp
 @@ -6,6 +6,52 @@
@@ -16508,21 +16523,9 @@ index bf7b669..645183f 100644
  
                  {
                      const std::unique_lock<std::mutex> lock(shaderCache->GPUShadersMutex);
-@@ -92,7 +138,22 @@ namespace RT64 {
-     }
+@@ -93,6 +139,10 @@ namespace RT64 {
  
      RasterShaderCache::~RasterShaderCache() {
-+        // The compilation threads are stopped under the queue's mutex before their destructors join them. One between
-+        // its wait's check and its sleep would otherwise miss the notify and sleep for good, and the join would wait on
-+        // it: a game's window closed, or the process told to end.
-+        {
-+            const std::unique_lock<std::mutex> queueLock(descQueueMutex);
-+            for (const std::unique_ptr<CompilationThread> &compilationThread : compilationThreads) {
-+                compilationThread->threadRunning = false;
-+            }
-+        }
-+
-+        descQueueChanged.notify_all();
          compilationThreads.clear();
 +        stopPrebuild();
 +        for (std::thread &thread : prebuildThreads) {
@@ -16531,7 +16534,7 @@ index bf7b669..645183f 100644
      }
  
      void RasterShaderCache::setup(RenderDevice *device, RenderShaderFormat shaderFormat, const ShaderLibrary *shaderLibrary, const RenderMultisampling &multisampling) {
-@@ -105,13 +166,516 @@ namespace RT64 {
+@@ -105,13 +155,516 @@ namespace RT64 {
          shaderUber = std::make_unique<RasterShaderUber>(device, shaderFormat, multisampling, shaderLibrary, ubershaderThreadCount);
          usesHDR = shaderLibrary->usesHDR;
  
@@ -17049,7 +17052,7 @@ index bf7b669..645183f 100644
          {
              std::unique_lock<std::mutex> queueLock(submissionMutex);
  
-@@ -125,6 +689,28 @@ namespace RT64 {
+@@ -125,6 +678,28 @@ namespace RT64 {
              found = true;
          }
  
@@ -17078,7 +17081,7 @@ index bf7b669..645183f 100644
          // Push a new shader compilation to the queue.
          {
              const std::unique_lock<std::mutex> queueLock(descQueueMutex);
-@@ -134,6 +720,42 @@ namespace RT64 {
+@@ -134,6 +709,42 @@ namespace RT64 {
          descQueueChanged.notify_all();
      }
      
@@ -17121,7 +17124,7 @@ index bf7b669..645183f 100644
      void RasterShaderCache::waitForAll() {
          {
              std::unique_lock<std::mutex> queueLock(descQueueMutex);
-@@ -165,6 +787,18 @@ namespace RT64 {
+@@ -165,6 +776,18 @@ namespace RT64 {
          const std::unique_lock<std::mutex> lock(GPUShadersMutex);
          auto shaderIt = GPUShaders.find(shaderHash);
          if (shaderIt == GPUShaders.end()) {
