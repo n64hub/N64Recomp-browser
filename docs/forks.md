@@ -2005,7 +2005,7 @@ rt64 707ac48           RT64_DROP_FOR_DRAWN_PRESENTS: a desktop build can drop a 
                        18 s while it ran on. There with 8x MSAA and 2x downsampling (RTX 2070), workloads 9-11 behind
                        for 8 s in both: the picture changed 3.5 times a second and held 7.9 s before, 25.3 a second
                        and at most 0.46 s after. The web decides as before
-rt64 e1ab519           quit: every RT64 worker thread is stopped under the mutex its wait holds, and Application::end()
+rt64 8bc8c2c           quit: every RT64 worker thread is stopped under the mutex its wait holds, and Application::end()
                        stops the workload and present threads before joining either, on every build. The shader
                        compilation, texture stream, texture upload and buffer upload threads were told to stop without that
                        mutex, so one that had just found its queue empty slept through the notify for good and the quit
