@@ -2005,14 +2005,14 @@ rt64 707ac48           RT64_DROP_FOR_DRAWN_PRESENTS: a desktop build can drop a 
                        18 s while it ran on. There with 8x MSAA and 2x downsampling (RTX 2070), workloads 9-11 behind
                        for 8 s in both: the picture changed 3.5 times a second and held 7.9 s before, 25.3 a second
                        and at most 0.46 s after. The web decides as before
-rt64 8bc8c2c           quit: every RT64 worker thread is stopped under the mutex its wait holds, and Application::end()
-                       stops the workload and present threads before joining either, on every build. The shader
-                       compilation, texture stream, texture upload and buffer upload threads were told to stop without that
-                       mutex, so one that had just found its queue empty slept through the notify for good and the quit
-                       hung on its join, every thread asleep: Mario Party 2's Linux build told to end with SIGTERM, and a
-                       window's close the same way. Each flag is now also set to running before its thread starts, so an
-                       early stop isn't overwritten by the loop. The workload and present threads wait on each other, and
-                       were stopped only as each queue was destroyed: both are now stopped first, every wait on the
-                       interpolated frame counters ends once its thread is stopped, and a frame held for a round of
-                       prebuilt shaders is let go rather than waited out
+rt64 b35f24a           quit: every RT64 worker thread is stopped without a lost wakeup, on every build. The shader
+                       compilation, texture stream, texture upload and buffer upload threads, and the workload and present
+                       threads, were told to stop without the mutex their wait holds, so one that had just found nothing to
+                       do slept through the notify for good and the quit hung on its join, every thread asleep: Mario Party
+                       2's Linux build told to end with SIGTERM, and a window's close the same way. The first four set
+                       their flag under that mutex, and to running before their thread starts, so an early stop isn't
+                       overwritten by the loop. Application::end() stops the workload and present threads itself before
+                       each queue's destructor joins them, taking each mutex their waits hold before the notify, so the
+                       queues' own files are as they were. A frame held for a round of prebuilt shaders is let go rather
+                       than waited out
 ```
