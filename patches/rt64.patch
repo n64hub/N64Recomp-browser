@@ -1,4 +1,4 @@
-rt64: https://github.com/n64hub/rt64-web 47b62d029bdd45bc37028b5cad8105ef489a1342
+rt64: https://github.com/n64hub/rt64-web 67b418b715492bfdaf43f473f554fa284ec749b4
 on upstream 5473732a822a4423b5696e7cb18fecc425a59875 (tools/export_patches.sh)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
@@ -646,7 +646,7 @@ index 1fdd873..88f1d84 100644
  
          Dither dither;
 diff --git a/src/common/rt64_enhancement_configuration.h b/src/common/rt64_enhancement_configuration.h
-index 9ac8087..9556cf2 100644
+index 9ac8087..ed5340f 100644
 --- a/src/common/rt64_enhancement_configuration.h
 +++ b/src/common/rt64_enhancement_configuration.h
 @@ -20,6 +20,12 @@ namespace RT64 {
@@ -662,14 +662,15 @@ index 9ac8087..9556cf2 100644
              bool removeBlackBorders;
          };
          
-@@ -40,12 +46,19 @@ namespace RT64 {
+@@ -40,12 +46,20 @@ namespace RT64 {
              bool scale;
          };
  
 +        // Every draw's texture sampled at its nearest texel, whatever filter the game set (G_TF_BILERP, G_TF_AVERAGE
-+        // or G_TF_POINT), for a game that mixes point-sampled and filtered art and a player who wants it one way.
++        // or G_TF_POINT), for a game that mixes point-sampled and filtered art and a player who wants it one way. Off
++        // unless a game sets it: the constructor sets only upstream's fields.
 +        struct TextureFilter {
-+            bool forcePoint;
++            bool forcePoint = false;
 +        };
 +
          Framebuffer framebuffer;

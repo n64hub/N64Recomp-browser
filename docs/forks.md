@@ -2015,4 +2015,7 @@ rt64 47b62d0           quit: every RT64 worker thread is stopped without a lost 
                        compilation, workload and present threads' by Application::end() before their destructors join them,
                        whose own code is as it was, so the ports' patches over it keep applying. A frame held for a round
                        of prebuilt shaders is let go rather than waited out
+rt64 67b418b           Texture filter: textureFilter.forcePoint starts false. 06543e1 left it unset and the constructor
+                       sets only upstream's fields, so a recomp that drives RT64 itself and never sets it (Rogue
+                       Squadron's) drew some draws point-sampled, and its prebuilt shader list missed them
 ```
