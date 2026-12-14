@@ -2005,14 +2005,15 @@ rt64 707ac48           RT64_DROP_FOR_DRAWN_PRESENTS: a desktop build can drop a 
                        18 s while it ran on. There with 8x MSAA and 2x downsampling (RTX 2070), workloads 9-11 behind
                        for 8 s in both: the picture changed 3.5 times a second and held 7.9 s before, 25.3 a second
                        and at most 0.46 s after. The web decides as before
-rt64 b35f24a           quit: every RT64 worker thread is stopped without a lost wakeup, on every build. The shader
+rt64 58ec6f9           quit: every RT64 worker thread is stopped without a lost wakeup, on every build. The shader
                        compilation, texture stream, texture upload and buffer upload threads, and the workload and present
                        threads, were told to stop without the mutex their wait holds, so one that had just found nothing to
                        do slept through the notify for good and the quit hung on its join, every thread asleep: Mario Party
-                       2's Linux build told to end with SIGTERM, and a window's close the same way. The first four set
-                       their flag under that mutex, and to running before their thread starts, so an early stop isn't
-                       overwritten by the loop. Application::end() stops the workload and present threads itself before
-                       each queue's destructor joins them, taking each mutex their waits hold before the notify, so the
-                       queues' own files are as they were. A frame held for a round of prebuilt shaders is let go rather
-                       than waited out
+                       2's Linux build told to end with SIGTERM, and a window's close the same way. Each stop is now set
+                       under that mutex: the texture and buffer threads' by their own destructors, which also set them to
+                       running before their thread starts, so an early stop isn't overwritten by the loop; the shader
+                       compilation threads' by ~RasterShaderCache() before their destructors join them; and the workload
+                       and present threads' by Application::end() before each queue's destructor joins them. The
+                       compilation threads' and the queues' own code is as it was, so the ports' patches over it keep
+                       applying. A frame held for a round of prebuilt shaders is let go rather than waited out
 ```
