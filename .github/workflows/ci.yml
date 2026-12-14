@@ -427,9 +427,8 @@ jobs:
         run: |
           rt64="$RUNNER_TEMP/jfg/web-build/lib/rt64"
           flags=(-std=c++17 -pthread -fwasm-exceptions -msimd128 -sUSE_SDL=2 --use-port=emdawnwebgpu -fsyntax-only
-            -DFFX_GCC -DHLSL_CPU -DIMGUI_IMPL_VULKAN_NO_PROTOTYPES -DRT64_FREE_DISCARDED_TARGETS=1
-            -DRT64_GAME_FRAME_WORKLOADS=1 -DRT64_PACKED_RSP_INPUTS=1 -DRT64_PREBUILT_SHADERS -DRT64_UNEVEN_FRAME_RATES=1
-            -DRT64_WGSL=1 "-DXXH_HAS_INCLUDE(x)=0")
+            -DFFX_GCC -DHLSL_CPU -DIMGUI_IMPL_VULKAN_NO_PROTOTYPES -DRT64_PACKED_RSP_INPUTS=1 -DRT64_PREBUILT_SHADERS
+            -DRT64_WGSL=1 "-DXXH_HAS_INCLUDE(x)=0" $(bash tools/ci_web_options.sh "$rt64/CMakeLists.txt"))
           for dir in src src/contrib src/contrib/plume src/contrib/imgui src/contrib/hlslpp/include \
             src/contrib/mupen64plus-core/src/api src/contrib/nativefiledialog-extended/src/include \
             src/contrib/re-spirv/external/SPIRV-Headers/include src/contrib/zstd/lib src/contrib/plume/contrib/volk \
@@ -530,17 +529,14 @@ jobs:
           rt64="$snap/lib/rt64" runtime="$snap/lib/N64ModernRuntime"
           common=(-pthread -fwasm-exceptions -msimd128 -sUSE_SDL=2 -fsyntax-only "-DXXH_HAS_INCLUDE(x)=0" "-I$stubs")
           rt64_flags=(-std=c++17 --use-port=emdawnwebgpu -DFFX_GCC -DHLSL_CPU -DIMGUI_IMPL_VULKAN_NO_PROTOTYPES
-            -DRT64_FREE_DISCARDED_TARGETS=1 -DRT64_GAME_FRAME_WORKLOADS=1 -DRT64_INTERPOLATE_CAMERA_EYE=1
-            -DRT64_PACKED_RSP_INPUTS=1 -DRT64_PARTIAL_SCREEN_PAIRS=1 -DRT64_PER_DRAW_TEXTURES=1
-            -DRT64_PREBUILT_SHADERS -DRT64_SCISSOR_INSIDE_FRAMEBUFFER=1 -DRT64_SKIP_COLLAPSED_MATCHES=1
-            -DRT64_STRETCH_SCREEN_COVERS=1 -DRT64_UNEVEN_FRAME_RATES=1 -DRT64_WGSL=1)
+            -DRT64_PACKED_RSP_INPUTS=1 -DRT64_PREBUILT_SHADERS -DRT64_WGSL=1
+            $(bash tools/ci_web_options.sh "$rt64/CMakeLists.txt"))
           for dir in src src/contrib src/contrib/plume src/contrib/imgui src/contrib/hlslpp/include \
             src/contrib/mupen64plus-core/src/api src/contrib/nativefiledialog-extended/src/include src/contrib/zstd/lib; do
             rt64_flags+=("-I$rt64/$dir")
           done
-          runtime_flags=(-std=c++20 -DULTRAMODERN_HOLD_BLOCKED_MESSAGES=1 -DULTRAMODERN_LIBULTRA_THREAD_STOP=1
-            -DULTRAMODERN_LOADS_WAIT_FOR_DISPLAY_LISTS=1 -DULTRAMODERN_RSP_TASKS_COPIED=1
-            -DULTRAMODERN_SCREEN_UPDATE_AFTER_VI=1 -DULTRAMODERN_VIS_WAIT_FOR_RENDERER=1)
+          runtime_flags=(-std=c++20
+            $(bash tools/ci_web_options.sh "$runtime/ultramodern/CMakeLists.txt" "$runtime/librecomp/CMakeLists.txt"))
           for dir in ultramodern/include librecomp/include librecomp/include/librecomp librecomp/src thirdparty \
             thirdparty/concurrentqueue thirdparty/miniz thirdparty/o1heap N64Recomp/include \
             N64Recomp/lib/rabbitizer/include N64Recomp/lib/rabbitizer/cplusplus/include; do
@@ -716,19 +712,16 @@ jobs:
           rt64="$game/lib/rt64" runtime="$game/lib/N64ModernRuntime"
           common=(-pthread -fwasm-exceptions -msimd128 -sUSE_SDL=2 -fsyntax-only "-DXXH_HAS_INCLUDE(x)=0" "-I$stubs")
           rt64_flags=(-std=c++17 --use-port=emdawnwebgpu -DFFX_GCC -DHLSL_CPU -DIMGUI_IMPL_VULKAN_NO_PROTOTYPES
-            -DRT64_FREE_DISCARDED_TARGETS=1 -DRT64_GAME_FRAME_WORKLOADS=1 -DRT64_INTERPOLATE_CAMERA_EYE=1
-            -DRT64_PACKED_RSP_INPUTS=1 -DRT64_PARTIAL_SCREEN_PAIRS=1 -DRT64_PER_DRAW_TEXTURES=1
-            -DRT64_PREBUILT_SHADERS -DRT64_SCISSOR_INSIDE_FRAMEBUFFER=1 -DRT64_SKIP_COLLAPSED_MATCHES=1
-            -DRT64_STRETCH_SCREEN_COVERS=1 -DRT64_UNEVEN_FRAME_RATES=1 -DRT64_WGSL=1)
+            -DRT64_PACKED_RSP_INPUTS=1 -DRT64_PREBUILT_SHADERS -DRT64_WGSL=1
+            $(bash tools/ci_web_options.sh "$rt64/CMakeLists.txt"))
           for dir in src src/contrib src/contrib/plume src/contrib/imgui src/contrib/hlslpp/include src/contrib/stb \
             src/contrib/ddspp src/contrib/mupen64plus-core/src/api src/contrib/nativefiledialog-extended/src/include \
             src/contrib/zstd/lib src/contrib/plume/contrib/volk src/contrib/plume/contrib/Vulkan-Headers/include \
             src/contrib/plume/contrib/VulkanMemoryAllocator/include; do
             rt64_flags+=("-I$rt64/$dir")
           done
-          runtime_flags=(-std=c++20 -DULTRAMODERN_HOLD_BLOCKED_MESSAGES=1 -DULTRAMODERN_LIBULTRA_THREAD_STOP=1
-            -DULTRAMODERN_LOADS_WAIT_FOR_DISPLAY_LISTS=1 -DULTRAMODERN_RSP_TASKS_COPIED=1
-            -DULTRAMODERN_SCREEN_UPDATE_AFTER_VI=1 -DULTRAMODERN_VIS_WAIT_FOR_RENDERER=1)
+          runtime_flags=(-std=c++20
+            $(bash tools/ci_web_options.sh "$runtime/ultramodern/CMakeLists.txt" "$runtime/librecomp/CMakeLists.txt"))
           for dir in ultramodern/include librecomp/include librecomp/include/librecomp librecomp/src thirdparty \
             thirdparty/concurrentqueue thirdparty/miniz thirdparty/o1heap N64Recomp/include \
             N64Recomp/lib/rabbitizer/include N64Recomp/lib/rabbitizer/cplusplus/include; do
@@ -1292,9 +1285,8 @@ jobs:
             recompui/lib/lunasvg
           common=(-pthread -fwasm-exceptions -msimd128 -fsyntax-only "-DXXH_HAS_INCLUDE(x)=0" -DHLSL_CPU "-I$stubs")
           rt64_flags=(-std=c++17 -sUSE_SDL=2 --use-port=emdawnwebgpu -DFFX_GCC -DIMGUI_IMPL_VULKAN_NO_PROTOTYPES
-            -DRT64_FREE_DISCARDED_TARGETS=1 -DRT64_INTERPOLATE_CAMERA_EYE=1 -DRT64_PACKED_RSP_INPUTS=1
-            -DRT64_PARTIAL_SCREEN_PAIRS=1 -DRT64_SCISSOR_INSIDE_FRAMEBUFFER=1 -DRT64_SKIP_COLLAPSED_MATCHES=1
-            -DRT64_STRETCH_SCREEN_COVERS=1 -DRT64_UNEVEN_FRAME_RATES=1 -DRT64_WGSL=1)
+            -DRT64_PACKED_RSP_INPUTS=1 -DRT64_WGSL=1
+            $(bash tools/ci_web_options.sh --without RT64_GAME_FRAME_WORKLOADS "$rt64/CMakeLists.txt"))
           for dir in src src/contrib src/contrib/plume src/contrib/imgui src/contrib/hlslpp/include \
             src/contrib/mupen64plus-core/src/api src/contrib/nativefiledialog-extended/src/include src/contrib/zstd/lib \
             src/contrib/re-spirv/external/SPIRV-Headers/include src/contrib/plume/contrib/volk \
@@ -1302,9 +1294,8 @@ jobs:
             rt64_flags+=("-I$rt64/$dir")
           done
           plume_flags=(-std=c++17 --use-port=emdawnwebgpu "-I$rt64/src/contrib/plume")
-          runtime_flags=(-std=c++20 -DMINIZ_STATIC_DEFINE -DULTRAMODERN_HOLD_BLOCKED_MESSAGES=1
-            -DULTRAMODERN_LIBULTRA_THREAD_STOP=1 -DULTRAMODERN_LOADS_WAIT_FOR_DISPLAY_LISTS=1
-            -DULTRAMODERN_RSP_TASKS_COPIED=1 -DULTRAMODERN_SCREEN_UPDATE_AFTER_VI=1 -DULTRAMODERN_VIS_WAIT_FOR_RENDERER=1)
+          runtime_flags=(-std=c++20 -DMINIZ_STATIC_DEFINE
+            $(bash tools/ci_web_options.sh "$runtime/ultramodern/CMakeLists.txt" "$runtime/librecomp/CMakeLists.txt"))
           for dir in ultramodern/include librecomp/include librecomp/include/librecomp librecomp/src thirdparty \
             thirdparty/concurrentqueue thirdparty/miniz thirdparty/o1heap thirdparty/sse2neon N64Recomp/include \
             N64Recomp/lib/fmt/include N64Recomp/lib/rabbitizer/include N64Recomp/lib/rabbitizer/cplusplus/include; do
