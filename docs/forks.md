@@ -2018,4 +2018,8 @@ rt64 47b62d0           quit: every RT64 worker thread is stopped without a lost 
 rt64 67b418b           Texture filter: textureFilter.forcePoint starts false. 06543e1 left it unset and the constructor
                        sets only upstream's fields, so a recomp that drives RT64 itself and never sets it (Rogue
                        Squadron's) drew some draws point-sampled, and its prebuilt shader list missed them
+rt64 08e74e2           TMEM regions: an RGBA32 load discards the regions it overwrote in TMEM's upper half too, where
+                       insertRegionsTMEM() tags them; palette loads split those into fragments nothing removed, so
+                       the list grew without bound and slowed every texture load (Mario Party 3's board after a
+                       few turns: 34,032 entries, 30 -> 4 frames/s; 11 entries and 30 frames/s with this)
 ```
