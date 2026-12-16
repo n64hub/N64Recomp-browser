@@ -1,4 +1,4 @@
-rt64: https://github.com/n64hub/rt64-web d2308c30c4afe7d23494e37d6ee0ecf0666f3e49
+rt64: https://github.com/n64hub/rt64-web cb6df39bc3ef202c1c1ea518862f516a762940c4
 on upstream 5473732a822a4423b5696e7cb18fecc425a59875 (tools/export_patches.sh)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
@@ -573,10 +573,10 @@ index 0000000..f52f539
 +  `rt64_frame_dump.cpp`). `RT64_FRAME_DUMP_SECONDS=<from>-<to>` keeps those seconds after the first present,
 +  `RT64_FRAME_DUMP_RATE=<n>` how many frames a second.
 diff --git a/include/rt64_extended_gbi.h b/include/rt64_extended_gbi.h
-index d387090..9317669 100644
+index d387090..4ccd08b 100644
 --- a/include/rt64_extended_gbi.h
 +++ b/include/rt64_extended_gbi.h
-@@ -509,6 +509,41 @@ typedef union {
+@@ -509,6 +509,43 @@ typedef union {
          0 \
      )
  
@@ -591,7 +591,9 @@ index d387090..9317669 100644
 +// What is drawn between gEXPushDepth and gEXPopDepth tests and writes depth as usual among itself, but the depth
 +// buffer after gEXPopDepth is what it was at gEXPushDepth: a see-through model drawn as a depth pre-pass and then its
 +// colour where that depth is its nearest gets one blend a pixel, and what is drawn after it still sees through it as
-+// the console draws it. Groups don't nest: only the outermost pair counts.
++// the console draws it. Groups don't nest: only the outermost pair counts. In a group, what compares depth and writes
++// none draws a hair nearer, so the model's colour drawn with its own see-through material over the pre-pass passes on
++// the surface the pre-pass wrote and nowhere behind it, as a decal would, without the depth buffer read as a texture.
 +#define gEXPushDepth(cmd) \
 +    G_EX_COMMAND1(cmd, \
 +        PARAM(RT64_EXTENDED_OPCODE, 8, 24) | PARAM(G_EX_PUSHDEPTH_V1, 24, 0), \
@@ -14278,7 +14280,7 @@ index 69a82ac..1dd31f7 100644
              dstNorm = builder.addReadWriteStructuredBuffer(9);
              dstVel = builder.addReadWriteStructuredBuffer(10);
 diff --git a/src/render/rt64_framebuffer_renderer.cpp b/src/render/rt64_framebuffer_renderer.cpp
-index 9fae0d4..7258d7e 100644
+index 9fae0d4..6fdf56c 100644
 --- a/src/render/rt64_framebuffer_renderer.cpp
 +++ b/src/render/rt64_framebuffer_renderer.cpp
 @@ -10,6 +10,8 @@
@@ -14290,7 +14292,19 @@ index 9fae0d4..7258d7e 100644
  #include "shared/rt64_framebuffer_params.h"
  #include "shared/rt64_raster_params.h"
  
-@@ -63,17 +65,41 @@ namespace RT64 {
+@@ -50,6 +52,11 @@ namespace interop {
+ };
+ 
+ namespace RT64 {
++    // How much nearer a depth group's call that compares depth and writes none draws (InstanceDrawCall::triangles.
++    // groupNearer): its depth times this, 2^-16 of it nearer, many times a float depth's precision (2^-24 of it) and
++    // far less than a decal's tolerance.
++    static const float GroupNearerScale = 1.0f - 1.0f / 65536.0f;
++
+     // Helper functions.
+     
+     RenderRect convertFixedRect(FixedRect rect, hlslpp::float2 resScale, int32_t fbWidth, float aspectRatioScale, float extOriginPercentage, int32_t horizontalMisalignment, uint16_t leftOrigin, uint16_t rightOrigin) {
+@@ -63,17 +70,41 @@ namespace RT64 {
                  }
              };
  
@@ -14335,7 +14349,7 @@ index 9fae0d4..7258d7e 100644
              int32_t top = lround(rect.top(true) * resScale.y);
              int32_t bottom = lround(rect.bottom(true) * resScale.y);
              left = correctMisalignment(left, leftOrigin);
-@@ -95,9 +121,16 @@ namespace RT64 {
+@@ -95,9 +126,16 @@ namespace RT64 {
              }
          };
          
@@ -14353,7 +14367,7 @@ index 9fae0d4..7258d7e 100644
              }
              else {
                  return coord;
-@@ -151,6 +184,7 @@ namespace RT64 {
+@@ -151,6 +189,7 @@ namespace RT64 {
  
          shaderUploader = std::make_unique<BufferUploader>(worker->device);
          descCommonSet = std::make_unique<FramebufferRendererDescriptorCommonSet>(shaderLibrary->samplerLibrary, worker->device->getCapabilities().raytracing, worker->device);
@@ -14361,7 +14375,7 @@ index 9fae0d4..7258d7e 100644
  
  #   if RT_ENABLED
          if (rtSupport) {
-@@ -161,6 +195,8 @@ namespace RT64 {
+@@ -161,6 +200,8 @@ namespace RT64 {
      }
  
      FramebufferRenderer::~FramebufferRenderer() {
@@ -14370,7 +14384,7 @@ index 9fae0d4..7258d7e 100644
          dummyColorTargetView.reset();
          dummyDepthTargetView.reset();
          dummyColorTarget.reset();
-@@ -187,7 +223,7 @@ namespace RT64 {
+@@ -187,7 +228,7 @@ namespace RT64 {
  
          // Create dummy depth target if it hasn't been created yet.
          if (dummyDepthTarget == nullptr) {
@@ -14379,7 +14393,7 @@ index 9fae0d4..7258d7e 100644
              dummyDepthTarget = worker->device->createTexture(dummyDepthDesc);
              dummyDepthTarget->setName("Framebuffer Renderer Depth Dummy");
              dummyDepthTargetView = dummyDepthTarget->createTextureView(RenderTextureViewDesc::Texture2D(dummyDepthDesc.format));
-@@ -310,12 +346,12 @@ namespace RT64 {
+@@ -310,12 +351,12 @@ namespace RT64 {
          assert(worker != nullptr);
          assert(drawBuffers != nullptr);
          
@@ -14394,7 +14408,7 @@ index 9fae0d4..7258d7e 100644
              descriptorTextureVersions.clear();
              descriptorTextureGlobalVersion = 0;
              descriptorTextureReplacementMapEnabled = textureCacheReplacementMapEnabled;
-@@ -373,10 +409,36 @@ namespace RT64 {
+@@ -373,10 +414,36 @@ namespace RT64 {
  
          descCommonSet->setBuffer(descCommonSet->FrParams, frameParamsBuffer.get(), sizeof(interop::FrameParams));
          descCommonSet->setBuffer(descCommonSet->instanceRenderIndices, renderIndicesBuffer.get(), RenderBufferStructuredView(sizeof(interop::RenderIndices)));
@@ -14431,7 +14445,7 @@ index 9fae0d4..7258d7e 100644
  
          // Make sure the versions vector matches the texture cache size.
          descriptorTextureVersions.resize(textureCacheSize, 0);
-@@ -473,16 +535,30 @@ namespace RT64 {
+@@ -473,16 +540,30 @@ namespace RT64 {
          interop::RasterParams rasterParams;
          RenderDescriptorSet *descRealFbSet = framebuffer.descRealFbSet->get();
          RenderDescriptorSet *descDummyFbSet = framebuffer.descDummyFbSet->get();
@@ -14464,7 +14478,7 @@ index 9fae0d4..7258d7e 100644
              worker->commandList->setGraphicsDescriptorSet(depthState ? descRealFbSet : descDummyFbSet, 3);
              worker->commandList->setViewports(framebuffer.viewport);
          };
-@@ -499,12 +575,45 @@ namespace RT64 {
+@@ -499,12 +580,45 @@ namespace RT64 {
              }
          };
  
@@ -14512,7 +14526,7 @@ index 9fae0d4..7258d7e 100644
              }
          };
  
-@@ -551,13 +660,14 @@ namespace RT64 {
+@@ -551,13 +665,14 @@ namespace RT64 {
                  }
  
                  // A new pass must be started if decals are required and something wrote to the depth buffer before this call.
@@ -14529,7 +14543,7 @@ index 9fae0d4..7258d7e 100644
                      switchToDepthWrite();
                  }
  
-@@ -570,10 +680,49 @@ namespace RT64 {
+@@ -570,12 +685,67 @@ namespace RT64 {
                      worker->commandList->setPipeline(triangles.pipeline);
                      previousPipeline = triangles.pipeline;
                  }
@@ -14578,8 +14592,40 @@ index 9fae0d4..7258d7e 100644
 +
                  worker->commandList->setGraphicsPushConstants(0, &rasterParams);
  
++                // A depth group's call drawn a hair nearer (InstanceDrawCall::triangles.groupNearer): its depth range
++                // scaled towards the near end, which moves a depth by the same fraction of itself wherever it is, as a
++                // float depth's precision does.
++                if (triangles.groupNearer) {
++                    RenderViewport nearerViewport = framebuffer.viewport;
++#               if RT64_EXACT_PRIM_DEPTH
++                    if (triangles.primDepth >= 0.0f) {
++                        nearerViewport.minDepth = triangles.primDepth;
++                        nearerViewport.maxDepth = triangles.primDepth;
++                    }
++#               endif
++                    nearerViewport.minDepth *= GroupNearerScale;
++                    nearerViewport.maxDepth *= GroupNearerScale;
++                    worker->commandList->setViewports(nearerViewport);
++                }
++
                  drawCallTriangles(drawCall);
-@@ -618,7 +767,12 @@ namespace RT64 {
+ 
+                 // Simulate dither noise.
+@@ -594,6 +764,13 @@ namespace RT64 {
+                     previousPipeline = nullptr;
+                 }
+ 
++                if (triangles.groupNearer) {
++                    worker->commandList->setViewports(framebuffer.viewport);
++#               if RT64_EXACT_PRIM_DEPTH
++                    previousPrimDepth = -1.0f;
++#               endif
++                }
++
+                 break;
+             };
+             case InstanceDrawCall::Type::FillRect: {
+@@ -618,7 +795,12 @@ namespace RT64 {
                  const interop::RSPVertexTestZCB &testZCB = drawCall.vertexTestZ;
                  switchToDepthRead();
  
@@ -14592,7 +14638,7 @@ index 9fae0d4..7258d7e 100644
                  const auto &rspVertexTestZ = useMSAA ? shaderLibrary->rspVertexTestZMS : shaderLibrary->rspVertexTestZ;
                  worker->commandList->barriers(RenderBarrierStage::COMPUTE, RenderBufferBarrier(testZIndexBuffer, RenderBufferAccess::WRITE));
                  worker->commandList->setPipeline(rspVertexTestZ.pipeline.get());
-@@ -632,6 +786,55 @@ namespace RT64 {
+@@ -632,6 +814,55 @@ namespace RT64 {
                  switchToGraphicsPipeline();
                  break;
              };
@@ -14648,7 +14694,7 @@ index 9fae0d4..7258d7e 100644
              default:
                  // Do nothing.
                  break;
-@@ -1335,12 +1538,22 @@ namespace RT64 {
+@@ -1335,12 +1566,22 @@ namespace RT64 {
          }
  
          Framebuffer &framebuffer = framebufferVector[framebufferCount - 1];
@@ -14673,7 +14719,7 @@ index 9fae0d4..7258d7e 100644
          framebuffer.descRealFbSet->setBuffer(framebuffer.descRealFbSet->FbParams, framebuffer.paramsBuffer.get(), sizeof(interop::FramebufferParams));
          framebuffer.descRealFbSet->setTexture(framebuffer.descRealFbSet->gBackgroundColor, backgroundColorTexture, RenderTextureLayout::SHADER_READ, backgroundColorTextureView);
          framebuffer.descRealFbSet->setTexture(framebuffer.descRealFbSet->gBackgroundDepth, p.fbStorage->depthTarget->texture.get(), RenderTextureLayout::DEPTH_READ, p.fbStorage->depthTarget->textureView.get());
-@@ -1393,7 +1606,134 @@ namespace RT64 {
+@@ -1393,7 +1634,156 @@ namespace RT64 {
          testZIndexBufferView = RenderIndexBufferView(testZIndexBuffer, uint32_t(outputBuffers.testZIndexBuffer.allocatedSize), RenderFormat::R32_UINT);
  
          RasterScene rasterScene;
@@ -14718,10 +14764,32 @@ index 9fae0d4..7258d7e 100644
 +                renderIndicesVector.push_back(interop::RenderIndices());
 +            };
 +
++            // A group's call that compares depth and writes none draws a hair nearer: a see-through model's colour,
++            // drawn with its own material over the group's depth pre-pass of it, passes on the surface the pre-pass
++            // wrote and nowhere behind it, as a decal (ZMODE_DEC) would, without reading the depth buffer as a texture,
++            // which the depth buffer leaves its layout for and goes back from at a cost for every group.
++            auto nearerInGroup = [&](InstanceDrawCall &call) {
++                switch (call.type) {
++                case InstanceDrawCall::Type::IndexedTriangles:
++                case InstanceDrawCall::Type::RawTriangles:
++                case InstanceDrawCall::Type::RegularRect: {
++                    const interop::OtherMode otherMode = call.triangles.shaderDesc.otherMode;
++                    call.triangles.groupNearer = otherMode.zCmp() && !otherMode.zUpd() && (otherMode.zMode() != ZMODE_DEC);
++                    break;
++                }
++                default:
++                    break;
++                }
++            };
++
 +            depthGroupIndices.clear();
 +            int group = 0;
 +            for (uint32_t i : scene.instanceIndices) {
 +                const int callGroup = groupOf(i);
++                if (callGroup != 0) {
++                    nearerInGroup(instanceDrawCallVector[i]);
++                }
++
 +                if (callGroup != group) {
 +                    if (group != 0) {
 +                        addDepthOp(InstanceDrawCall::Type::DepthRestore);
@@ -14808,7 +14876,7 @@ index 9fae0d4..7258d7e 100644
              if (!rasterScene.instanceIndices.empty()) {
                  uint32_t sceneIndex = static_cast<uint32_t>(targetDrawCall.rasterScenes.size());
                  targetDrawCall.rasterScenes.push_back(rasterScene);
-@@ -1442,11 +1782,22 @@ namespace RT64 {
+@@ -1442,11 +1832,22 @@ namespace RT64 {
          const float originalWidth = p.fbWidth * p.resolutionScale.y;
          const float commonHeight = float(p.targetHeight);
          framebuffer.viewport = RenderViewport(0.0f, 0.0f, wideWidth, commonHeight);
@@ -14831,7 +14899,7 @@ index 9fae0d4..7258d7e 100644
          uint32_t vertexTestZFaceIndicesStart = 0;
          int32_t vertexTestZCallIndex = -1;
          RenderViewport viewportClip;
-@@ -1608,8 +1959,28 @@ namespace RT64 {
+@@ -1608,8 +2009,28 @@ namespace RT64 {
                          triangles.shaderDesc = call.shaderDesc;
  
                          RasterShader *gpuShader = p.ubershadersOnly ? nullptr : p.rasterShaderCache->getGPUShader(call.shaderDesc);
@@ -14860,16 +14928,18 @@ index 9fae0d4..7258d7e 100644
                          }
                          else {
                              const bool copyMode = (call.shaderDesc.otherMode.cycleType() == G_CYC_COPY);
-@@ -1619,7 +1990,7 @@ namespace RT64 {
+@@ -1619,8 +2040,9 @@ namespace RT64 {
                                  (call.shaderDesc.otherMode.cvgDst() == CVG_DST_WRAP) || (call.shaderDesc.otherMode.cvgDst() == CVG_DST_SAVE));
                          }
                          
 -                        triangles.faceCount = call.callDesc.triangleCount;
 +                        triangles.faceCount = p.drawsNothing ? 0 : call.callDesc.triangleCount;
                          triangles.vertexTestZ = (vertexTestZCallIndex >= 0);
++                        triangles.groupNearer = false;
                          triangles.postBlendDitherNoise = false;
  
-@@ -1628,6 +1999,24 @@ namespace RT64 {
+                         float invRatioScale = 1.0f / aspectRatioScale;
+@@ -1628,6 +2050,24 @@ namespace RT64 {
                          switch (proj.type) {
                          case Projection::Type::Perspective:
                          case Projection::Type::Orthographic: {
@@ -14894,7 +14964,7 @@ index 9fae0d4..7258d7e 100644
                              instanceDrawCall.type = InstanceDrawCall::Type::IndexedTriangles;
                              triangles.indexStart = triangles.vertexTestZ ? vertexTestZFaceIndicesStart : call.meshDesc.faceIndicesStart;
                              invRatioScale = projInvRatioScale;
-@@ -1656,6 +2045,110 @@ namespace RT64 {
+@@ -1656,6 +2096,110 @@ namespace RT64 {
                              triangles.screenScale = { viewportRect.width / framebuffer.viewport.width, viewportRect.height / framebuffer.viewport.height };
                              triangles.screenOffset.x = halfPixelOffset.x + ((viewportRect.x + viewportRect.width / 2.0f) - halfViewportSize.x) / halfViewportSize.x;
                              triangles.screenOffset.y = halfPixelOffset.y + (halfViewportSize.y - (viewportRect.y + viewportRect.height / 2.0f)) / halfViewportSize.y;
@@ -15005,7 +15075,7 @@ index 9fae0d4..7258d7e 100644
  
                              if (p.postBlendNoise) {
                                  // Indicate if post blend dither noise should be applied.
-@@ -1683,6 +2176,17 @@ namespace RT64 {
+@@ -1683,6 +2227,17 @@ namespace RT64 {
                              triangles.scissor = viewportScissorIntersection(viewportClip, triangles.scissor);
                          }
                          
@@ -15023,7 +15093,7 @@ index 9fae0d4..7258d7e 100644
                          if (triangles.vertexTestZ && usesViewport) {
                              instanceDrawCallVector[vertexTestZCallIndex].vertexTestZ.indexCount += call.callDesc.triangleCount * 3;
                              vertexTestZFaceIndicesStart += call.callDesc.triangleCount * 3;
-@@ -1749,6 +2253,16 @@ namespace RT64 {
+@@ -1749,6 +2304,16 @@ namespace RT64 {
                      rasterScene.instanceIndices.push_back(instanceIndex);
                  }
  
@@ -15040,7 +15110,7 @@ index 9fae0d4..7258d7e 100644
                  instanceDrawCallVector.push_back(instanceDrawCall);
                  globalCallIndex++;
              }
-@@ -1760,7 +2274,215 @@ namespace RT64 {
+@@ -1760,7 +2325,215 @@ namespace RT64 {
          checkRasterScene(rasterScene);
      }
  
@@ -15257,7 +15327,7 @@ index 9fae0d4..7258d7e 100644
          bool shaderViewRtEnabled = false;
          std::vector<BufferUploader::Upload> shaderUploads = {
              { renderIndicesVector.data(), { 0, renderIndicesVector.size() }, sizeof(interop::RenderIndices), RenderBufferFlag::STORAGE, { }, &renderIndicesBuffer},
-@@ -1816,8 +2538,16 @@ namespace RT64 {
+@@ -1816,8 +2589,16 @@ namespace RT64 {
          }
  #   endif
  
@@ -15368,7 +15438,7 @@ index 3add9c3..c26db79 100644
          void recordFramebuffer(RenderWorker *worker, uint32_t framebufferIndex);
          void waitForUploaders();
 diff --git a/src/render/rt64_framebuffer_renderer_call.h b/src/render/rt64_framebuffer_renderer_call.h
-index f2eee70..71201e6 100644
+index f2eee70..750c281 100644
 --- a/src/render/rt64_framebuffer_renderer_call.h
 +++ b/src/render/rt64_framebuffer_renderer_call.h
 @@ -9,8 +9,20 @@
@@ -15403,7 +15473,7 @@ index f2eee70..71201e6 100644
          };
  
          Type type;
-@@ -33,9 +47,25 @@ namespace RT64 {
+@@ -33,12 +47,33 @@ namespace RT64 {
              struct {
                  ShaderDescription shaderDesc;
                  const RenderPipeline *pipeline;
@@ -15429,7 +15499,15 @@ index f2eee70..71201e6 100644
                  uint32_t indexStart;
                  uint32_t faceCount;
                  bool vertexTestZ : 1;
-@@ -53,6 +83,15 @@ namespace RT64 {
++
++                // A call in a depth group that compares depth and writes none draws a hair nearer (GroupNearerScale in
++                // FramebufferRenderer::submitRasterScene()), so that it passes where its group wrote the same surface's
++                // depth before it.
++                bool groupNearer : 1;
+                 bool postBlendDitherNoise : 1;
+                 bool postBlendDitherNoiseNegative : 1;
+             } triangles;
+@@ -53,6 +88,15 @@ namespace RT64 {
              } clearRect;
  
              interop::RSPVertexTestZCB vertexTestZ;
