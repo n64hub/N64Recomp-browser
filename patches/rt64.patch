@@ -1,4 +1,4 @@
-rt64: https://github.com/n64hub/rt64-web de899e1b957dd804571d7e3bcf31d9477cf2626e
+rt64: https://github.com/n64hub/rt64-web d2308c30c4afe7d23494e37d6ee0ecf0666f3e49
 on upstream 5473732a822a4423b5696e7cb18fecc425a59875 (tools/export_patches.sh)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
@@ -14278,7 +14278,7 @@ index 69a82ac..1dd31f7 100644
              dstNorm = builder.addReadWriteStructuredBuffer(9);
              dstVel = builder.addReadWriteStructuredBuffer(10);
 diff --git a/src/render/rt64_framebuffer_renderer.cpp b/src/render/rt64_framebuffer_renderer.cpp
-index 9fae0d4..66f616f 100644
+index 9fae0d4..7258d7e 100644
 --- a/src/render/rt64_framebuffer_renderer.cpp
 +++ b/src/render/rt64_framebuffer_renderer.cpp
 @@ -10,6 +10,8 @@
@@ -14592,7 +14592,7 @@ index 9fae0d4..66f616f 100644
                  const auto &rspVertexTestZ = useMSAA ? shaderLibrary->rspVertexTestZMS : shaderLibrary->rspVertexTestZ;
                  worker->commandList->barriers(RenderBarrierStage::COMPUTE, RenderBufferBarrier(testZIndexBuffer, RenderBufferAccess::WRITE));
                  worker->commandList->setPipeline(rspVertexTestZ.pipeline.get());
-@@ -632,6 +786,51 @@ namespace RT64 {
+@@ -632,6 +786,55 @@ namespace RT64 {
                  switchToGraphicsPipeline();
                  break;
              };
@@ -14604,16 +14604,14 @@ index 9fae0d4..66f616f 100644
 +                }
 +
 +                // Copying the whole target costs a frame its pace at a high resolution once a scene has dozens of groups,
-+                // so the copy draws the group's own triangles again and only covers where they land. Save and restore
-+                // decide the same from the same calls. A group with any other call, or one whose indices a compute
-+                // shader writes later in the scene (vertexTestZ), copies the whole target.
-+                const bool save = (drawCall.type == InstanceDrawCall::Type::DepthSave);
-+                bool copyByTriangles = (drawCall.depthGroup.count > 0);
-+                for (uint32_t c = 0; copyByTriangles && (c < drawCall.depthGroup.count); c++) {
-+                    const InstanceDrawCall &groupCall = instanceDrawCallVector[rasterScene.instanceIndices[drawCall.depthGroup.first + c]];
-+                    copyByTriangles = (groupCall.type == InstanceDrawCall::Type::IndexedTriangles) && !groupCall.triangles.vertexTestZ;
++                // so the copy draws the group's own triangles again and only covers where they land, and a run of groups
++                // shares one save (which copy each op makes: addDepthGroups in FramebufferRenderer::addFramebuffer()).
++                if (drawCall.depthGroup.copy == InstanceDrawCall::DepthGroupCopy::None) {
++                    break;
 +                }
 +
++                const bool save = (drawCall.type == InstanceDrawCall::Type::DepthSave);
++                const bool copyByTriangles = (drawCall.depthGroup.copy == InstanceDrawCall::DepthGroupCopy::Triangles);
 +                if (copyByTriangles && fbStorage->depthTarget->beginDepthGroupCopy(worker, save, framebuffer.viewport, shaderLibrary)) {
 +                    worker->commandList->setVertexBuffers(0, indexedVertexViews.data(), 1, vertexInputSlots.data());
 +                    worker->commandList->setIndexBuffer(&indexBufferView);
@@ -14622,7 +14620,13 @@ index 9fae0d4..66f616f 100644
 +                    copyCB.resolution = framebuffer.resolution;
 +                    copyCB.padding = { 0.0f, 0.0f };
 +                    for (uint32_t c = 0; c < drawCall.depthGroup.count; c++) {
++                        // A run's save also passes the ops between its groups and the calls there, which keep depth: it
++                        // draws only the indexed ones its index buffer holds, and those only copy more than it needs.
 +                        const InstanceDrawCall &groupCall = instanceDrawCallVector[rasterScene.instanceIndices[drawCall.depthGroup.first + c]];
++                        if ((groupCall.type != InstanceDrawCall::Type::IndexedTriangles) || groupCall.triangles.vertexTestZ) {
++                            continue;
++                        }
++
 +                        copyCB.screenScale = groupCall.triangles.screenScale;
 +                        copyCB.screenOffset = groupCall.triangles.screenOffset;
 +                        worker->commandList->setGraphicsPushConstants(0, &copyCB);
@@ -14644,7 +14648,7 @@ index 9fae0d4..66f616f 100644
              default:
                  // Do nothing.
                  break;
-@@ -1335,12 +1534,22 @@ namespace RT64 {
+@@ -1335,12 +1538,22 @@ namespace RT64 {
          }
  
          Framebuffer &framebuffer = framebufferVector[framebufferCount - 1];
@@ -14669,7 +14673,7 @@ index 9fae0d4..66f616f 100644
          framebuffer.descRealFbSet->setBuffer(framebuffer.descRealFbSet->FbParams, framebuffer.paramsBuffer.get(), sizeof(interop::FramebufferParams));
          framebuffer.descRealFbSet->setTexture(framebuffer.descRealFbSet->gBackgroundColor, backgroundColorTexture, RenderTextureLayout::SHADER_READ, backgroundColorTextureView);
          framebuffer.descRealFbSet->setTexture(framebuffer.descRealFbSet->gBackgroundDepth, p.fbStorage->depthTarget->texture.get(), RenderTextureLayout::DEPTH_READ, p.fbStorage->depthTarget->textureView.get());
-@@ -1393,7 +1602,74 @@ namespace RT64 {
+@@ -1393,7 +1606,134 @@ namespace RT64 {
          testZIndexBufferView = RenderIndexBufferView(testZIndexBuffer, uint32_t(outputBuffers.testZIndexBuffer.allocatedSize), RenderFormat::R32_UINT);
  
          RasterScene rasterScene;
@@ -14701,6 +14705,7 @@ index 9fae0d4..66f616f 100644
 +                    saveOpIndex = uint32_t(instanceDrawCallVector.size());
 +                    depthOp.depthGroup.first = uint32_t(depthGroupIndices.size()) + 1;
 +                    depthOp.depthGroup.count = 0;
++                    depthOp.depthGroup.copy = InstanceDrawCall::DepthGroupCopy::Whole;
 +                }
 +                else {
 +                    InstanceDrawCall &saveOp = instanceDrawCallVector[saveOpIndex];
@@ -14737,6 +14742,65 @@ index 9fae0d4..66f616f 100644
 +            }
 +
 +            scene.instanceIndices.swap(depthGroupIndices);
++
++            // Which copy each op makes. A copy by triangles draws the group's own calls again and covers only where they
++            // land. A group with any other call, or one whose indices a compute shader writes later in the scene
++            // (vertexTestZ), copies the whole target.
++            //
++            // A save still reads the whole depth target as a texture, which at a high resolution costs about as much as
++            // copying it, so one save serves a run of groups. After a group's restore the depth buffer is what it was at
++            // its save, so if nothing until the next group's save writes depth, it is still what the run's first save
++            // read. That save covers every group in the run, and the others copy nothing. The run ends at a call that may
++            // write depth, and at a group that copies the whole target, which overwrites the saved copy.
++            const std::vector<uint32_t> &sceneIndices = scene.instanceIndices;
++            auto copiesByTriangles = [&](const InstanceDrawCall &depthOp) {
++                bool byTriangles = (depthOp.depthGroup.count > 0);
++                for (uint32_t c = 0; byTriangles && (c < depthOp.depthGroup.count); c++) {
++                    const InstanceDrawCall &groupCall = instanceDrawCallVector[sceneIndices[depthOp.depthGroup.first + c]];
++                    byTriangles = (groupCall.type == InstanceDrawCall::Type::IndexedTriangles) && !groupCall.triangles.vertexTestZ;
++                }
++
++                return byTriangles;
++            };
++
++            auto keepsDepth = [&](const InstanceDrawCall &call) {
++                switch (call.type) {
++                case InstanceDrawCall::Type::IndexedTriangles:
++                case InstanceDrawCall::Type::RawTriangles:
++                case InstanceDrawCall::Type::RegularRect:
++                    return !call.triangles.shaderDesc.otherMode.zUpd() && (call.triangles.decalMarkPipeline == nullptr);
++                default:
++                    return false;
++                }
++            };
++
++            uint32_t runSaveIndex = 0;
++            bool runOpen = false;
++            for (uint32_t i : sceneIndices) {
++                InstanceDrawCall &call = instanceDrawCallVector[i];
++                if (call.type == InstanceDrawCall::Type::DepthSave) {
++                    const bool byTriangles = copiesByTriangles(call);
++                    if (byTriangles && runOpen) {
++                        InstanceDrawCall &runSave = instanceDrawCallVector[runSaveIndex];
++                        runSave.depthGroup.count = call.depthGroup.first + call.depthGroup.count - runSave.depthGroup.first;
++                        call.depthGroup.copy = InstanceDrawCall::DepthGroupCopy::None;
++                    }
++                    else {
++                        call.depthGroup.copy = byTriangles ? InstanceDrawCall::DepthGroupCopy::Triangles : InstanceDrawCall::DepthGroupCopy::Whole;
++                        runSaveIndex = i;
++                    }
++
++                    runOpen = false;
++                }
++                else if (call.type == InstanceDrawCall::Type::DepthRestore) {
++                    const bool byTriangles = copiesByTriangles(call);
++                    call.depthGroup.copy = byTriangles ? InstanceDrawCall::DepthGroupCopy::Triangles : InstanceDrawCall::DepthGroupCopy::Whole;
++                    runOpen = byTriangles;
++                }
++                else if (runOpen && !keepsDepth(call)) {
++                    runOpen = false;
++                }
++            }
 +        };
 +
          auto checkRasterScene = [&](RasterScene &rasterScene) {
@@ -14744,7 +14808,7 @@ index 9fae0d4..66f616f 100644
              if (!rasterScene.instanceIndices.empty()) {
                  uint32_t sceneIndex = static_cast<uint32_t>(targetDrawCall.rasterScenes.size());
                  targetDrawCall.rasterScenes.push_back(rasterScene);
-@@ -1442,11 +1718,22 @@ namespace RT64 {
+@@ -1442,11 +1782,22 @@ namespace RT64 {
          const float originalWidth = p.fbWidth * p.resolutionScale.y;
          const float commonHeight = float(p.targetHeight);
          framebuffer.viewport = RenderViewport(0.0f, 0.0f, wideWidth, commonHeight);
@@ -14767,7 +14831,7 @@ index 9fae0d4..66f616f 100644
          uint32_t vertexTestZFaceIndicesStart = 0;
          int32_t vertexTestZCallIndex = -1;
          RenderViewport viewportClip;
-@@ -1608,8 +1895,28 @@ namespace RT64 {
+@@ -1608,8 +1959,28 @@ namespace RT64 {
                          triangles.shaderDesc = call.shaderDesc;
  
                          RasterShader *gpuShader = p.ubershadersOnly ? nullptr : p.rasterShaderCache->getGPUShader(call.shaderDesc);
@@ -14796,7 +14860,7 @@ index 9fae0d4..66f616f 100644
                          }
                          else {
                              const bool copyMode = (call.shaderDesc.otherMode.cycleType() == G_CYC_COPY);
-@@ -1619,7 +1926,7 @@ namespace RT64 {
+@@ -1619,7 +1990,7 @@ namespace RT64 {
                                  (call.shaderDesc.otherMode.cvgDst() == CVG_DST_WRAP) || (call.shaderDesc.otherMode.cvgDst() == CVG_DST_SAVE));
                          }
                          
@@ -14805,7 +14869,7 @@ index 9fae0d4..66f616f 100644
                          triangles.vertexTestZ = (vertexTestZCallIndex >= 0);
                          triangles.postBlendDitherNoise = false;
  
-@@ -1628,6 +1935,24 @@ namespace RT64 {
+@@ -1628,6 +1999,24 @@ namespace RT64 {
                          switch (proj.type) {
                          case Projection::Type::Perspective:
                          case Projection::Type::Orthographic: {
@@ -14830,7 +14894,7 @@ index 9fae0d4..66f616f 100644
                              instanceDrawCall.type = InstanceDrawCall::Type::IndexedTriangles;
                              triangles.indexStart = triangles.vertexTestZ ? vertexTestZFaceIndicesStart : call.meshDesc.faceIndicesStart;
                              invRatioScale = projInvRatioScale;
-@@ -1656,6 +1981,110 @@ namespace RT64 {
+@@ -1656,6 +2045,110 @@ namespace RT64 {
                              triangles.screenScale = { viewportRect.width / framebuffer.viewport.width, viewportRect.height / framebuffer.viewport.height };
                              triangles.screenOffset.x = halfPixelOffset.x + ((viewportRect.x + viewportRect.width / 2.0f) - halfViewportSize.x) / halfViewportSize.x;
                              triangles.screenOffset.y = halfPixelOffset.y + (halfViewportSize.y - (viewportRect.y + viewportRect.height / 2.0f)) / halfViewportSize.y;
@@ -14941,7 +15005,7 @@ index 9fae0d4..66f616f 100644
  
                              if (p.postBlendNoise) {
                                  // Indicate if post blend dither noise should be applied.
-@@ -1683,6 +2112,17 @@ namespace RT64 {
+@@ -1683,6 +2176,17 @@ namespace RT64 {
                              triangles.scissor = viewportScissorIntersection(viewportClip, triangles.scissor);
                          }
                          
@@ -14959,7 +15023,7 @@ index 9fae0d4..66f616f 100644
                          if (triangles.vertexTestZ && usesViewport) {
                              instanceDrawCallVector[vertexTestZCallIndex].vertexTestZ.indexCount += call.callDesc.triangleCount * 3;
                              vertexTestZFaceIndicesStart += call.callDesc.triangleCount * 3;
-@@ -1749,6 +2189,16 @@ namespace RT64 {
+@@ -1749,6 +2253,16 @@ namespace RT64 {
                      rasterScene.instanceIndices.push_back(instanceIndex);
                  }
  
@@ -14976,7 +15040,7 @@ index 9fae0d4..66f616f 100644
                  instanceDrawCallVector.push_back(instanceDrawCall);
                  globalCallIndex++;
              }
-@@ -1760,7 +2210,215 @@ namespace RT64 {
+@@ -1760,7 +2274,215 @@ namespace RT64 {
          checkRasterScene(rasterScene);
      }
  
@@ -15193,7 +15257,7 @@ index 9fae0d4..66f616f 100644
          bool shaderViewRtEnabled = false;
          std::vector<BufferUploader::Upload> shaderUploads = {
              { renderIndicesVector.data(), { 0, renderIndicesVector.size() }, sizeof(interop::RenderIndices), RenderBufferFlag::STORAGE, { }, &renderIndicesBuffer},
-@@ -1816,8 +2474,16 @@ namespace RT64 {
+@@ -1816,8 +2538,16 @@ namespace RT64 {
          }
  #   endif
  
@@ -15304,10 +15368,10 @@ index 3add9c3..c26db79 100644
          void recordFramebuffer(RenderWorker *worker, uint32_t framebufferIndex);
          void waitForUploaders();
 diff --git a/src/render/rt64_framebuffer_renderer_call.h b/src/render/rt64_framebuffer_renderer_call.h
-index f2eee70..55914e3 100644
+index f2eee70..71201e6 100644
 --- a/src/render/rt64_framebuffer_renderer_call.h
 +++ b/src/render/rt64_framebuffer_renderer_call.h
-@@ -9,6 +9,10 @@
+@@ -9,8 +9,20 @@
  #include "render/rt64_shader_common.h"
  #include "shared/rt64_rsp_vertex_test_z.h"
  
@@ -15317,8 +15381,18 @@ index f2eee70..55914e3 100644
 +
  namespace RT64 {
      struct InstanceDrawCall {
++        // How a depth group's save or restore copies: the whole target, where the group's own triangles land, or not at
++        // all (a save whose run's first save already copied where the group draws).
++        enum class DepthGroupCopy : uint32_t {
++            Whole,
++            Triangles,
++            None
++        };
++
          enum class Type {
-@@ -18,7 +22,9 @@ namespace RT64 {
+             Unknown,
+             Raytracing,
+@@ -18,7 +30,9 @@ namespace RT64 {
              RawTriangles,
              RegularRect,
              FillRect,
@@ -15329,7 +15403,7 @@ index f2eee70..55914e3 100644
          };
  
          Type type;
-@@ -33,9 +39,25 @@ namespace RT64 {
+@@ -33,9 +47,25 @@ namespace RT64 {
              struct {
                  ShaderDescription shaderDesc;
                  const RenderPipeline *pipeline;
@@ -15355,16 +15429,18 @@ index f2eee70..55914e3 100644
                  uint32_t indexStart;
                  uint32_t faceCount;
                  bool vertexTestZ : 1;
-@@ -53,6 +75,13 @@ namespace RT64 {
+@@ -53,6 +83,15 @@ namespace RT64 {
              } clearRect;
  
              interop::RSPVertexTestZCB vertexTestZ;
 +
 +            // A depth group's save or restore: where its calls are in the scene's instance indices, count of them from
-+            // first, so that the copy covers only where they draw (FramebufferRenderer::submitRasterScene()).
++            // first, and which copy it makes (FramebufferRenderer::submitRasterScene()). A save that begins a run of
++            // groups covers every group in the run, and the run's other saves copy nothing.
 +            struct {
 +                uint32_t first;
 +                uint32_t count;
++                DepthGroupCopy copy;
 +            } depthGroup;
          };
  
@@ -18032,7 +18108,7 @@ index 25c0cf9..9bb9d2e 100644
          RSPProcessor(RenderDevice *device);
          ~RSPProcessor();
 diff --git a/src/render/rt64_shader_library.cpp b/src/render/rt64_shader_library.cpp
-index d1c5273..665c94f 100644
+index d1c5273..cc65879 100644
 --- a/src/render/rt64_shader_library.cpp
 +++ b/src/render/rt64_shader_library.cpp
 @@ -4,54 +4,112 @@
@@ -18587,7 +18663,7 @@ index d1c5273..665c94f 100644
              }
          }
  
-+        // Copy a depth group's depth where its own triangles land (RenderTarget::copyDepthGroup): the group's calls are
++        // Copy a depth group's depth where its own triangles land (RenderTarget::beginDepthGroupCopy()): the group's calls are
 +        // drawn again with their own positions, and each sample they cover takes the depth of the input at that sample.
 +        {
 +            static const RenderInputSlot DepthGroupCopyInputSlots[1] = {
