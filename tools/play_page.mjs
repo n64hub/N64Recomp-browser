@@ -198,7 +198,8 @@
 // Presents aren't compared for a run at the display's rate whose browser drew fewer than 57 animation frames a second:
 // the host had no display to pace them, and every page that interpolates reads the same. Nor are they, or the gaps
 // between presents, for a run whose host reading has a build or another job on the GPU (tools/compare_runs.mjs,
-// which judges, says why); tools/play_job.mjs judges its play again so once the queue has said what ran beside it.
+// which judges, says why); tools/play_job.mjs judges its play again so once the queue has said what ran beside it, and
+// tools/remote_play_page.sh one its $PLAY_RUNNER says shared the GPU.
 import fs from 'fs';
 import os from 'os';
 import path from 'path';

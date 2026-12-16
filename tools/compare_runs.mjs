@@ -8,6 +8,15 @@
 // them as much as a change could (Mario Party 2's page in Firefox beside a frame check, a build and another play
 // presented 239.7 a second where its runs alone read 299.6-356.2, and 344.2 played again with only a frame dump
 // beside it). Its failures, WebGPU errors and shader waits are judged as any run's.
+//
+//   node tools/compare_runs.mjs --gpu-others <n> <file of runs> <runs before> <the play's exit code>
+//
+// gives the runs a play appended to the file after its first <runs before> (non-empty lines) a host reading of <n>
+// other jobs on the GPU and, for a play flagged as a regression (3), judges it again (rejudge, below), exiting with
+// the play's code then. tools/remote_play_page.sh runs it for a play its $PLAY_RUNNER ran beside other GPU jobs, by
+// the runner's account; tools/play_job.mjs calls rejudge with the queue's.
+import fs from 'node:fs';
+import { pathToFileURL } from 'node:url';
 
 export const sharedGpu = (run) => Boolean(run.hostReading?.building || run.hostReading?.gpuOthers);
 
@@ -51,4 +60,32 @@ export function compare(run, lines) {
     found.push(`${waited(run).toFixed(1)} s of shader waits, against at most ${Math.max(...waits).toFixed(1)} s before`);
   }
   return found;
+}
+
+// A recorded play, once what ran beside it is known: the runs it appended to <recordFile> after its first <linesBefore>
+// (non-empty lines) are given that hostReading, and a play flagged as a regression (exit code 3) that shared the GPU is
+// judged again against the runs before it, which play_page.mjs judged it by before anybody knew. Returns the play's
+// exit code then: 3 for what is still flagged, 4 for a fault that didn't come through, 0 for neither.
+export function rejudge(recordFile, linesBefore, hostReading, code) {
+  const lines = fs.readFileSync(recordFile, 'utf8').split('\n').filter(Boolean);
+  for (let i = linesBefore; i < lines.length; i++) {
+    try { lines[i] = JSON.stringify({ ...JSON.parse(lines[i]), hostReading }); } catch { /* not a run */ }
+  }
+  fs.writeFileSync(recordFile, lines.join('\n') + '\n');
+  if (code !== 3 || !sharedGpu({ hostReading }) || lines.length <= linesBefore) return code;
+  const run = JSON.parse(lines.at(-1));
+  const found = compare(run, lines.slice(0, linesBefore).join('\n'));
+  for (const r of found) console.log(`regression: ${r}`);
+  const now = found.length ? 3 : (run.faults ?? []).some((f) => !f.recovered) ? 4 : 0;
+  console.log(`judged again with what shared the GPU, ${found.length ? `still ${found.length} regression${found.length > 1 ? 's' : ''}` : 'no regression'}, exit ${now}`);
+  return now;
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+  const [flag, others, file, before, code] = process.argv.slice(2);
+  if (flag !== '--gpu-others' || !/^\d+$/.test(others ?? '') || !file || !/^\d+$/.test(before ?? '') || !/^\d+$/.test(code ?? '')) {
+    console.error("usage: node tools/compare_runs.mjs --gpu-others <n> <file of runs> <runs before> <the play's exit code>");
+    process.exit(2);
+  }
+  process.exit(rejudge(file, Number(before), { gpuOthers: Number(others) }, Number(code)));
 }

@@ -32,7 +32,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import { pathToFileURL } from 'node:url';
-import { compare, sharedGpu } from './compare_runs.mjs';
+import { rejudge } from './compare_runs.mjs';
 
 const args = process.argv.slice(2);
 const split = args.indexOf('--');
@@ -150,17 +150,6 @@ if (recordFile && job?.run && fs.existsSync(recordFile)) {
   const hostReading = { gpuOthers: beside.filter((b) => b.vramMiB !== 0).length, building: beside.some((b) => b.vramMiB === 0) };
   console.log(`play_job: ran ${Math.round(job.run.ranMs / 1000)} s, ${Math.round(job.run.aloneMs / 1000)} s of it alone on the GPU; ` +
     `beside it: ${Object.entries(Object.groupBy(beside, (b) => b.type)).map(([t, l]) => `${l.length} ${t}`).join(', ') || 'nothing'}`);
-  for (let i = linesBefore; i < lines.length; i++) {
-    try { lines[i] = JSON.stringify({ ...JSON.parse(lines[i]), hostReading }); } catch { /* not a run */ }
-  }
-  fs.writeFileSync(recordFile, lines.join('\n') + '\n');
-  // play_page.mjs judged the run before anybody knew what ran beside it: judged again with that, against the same lines.
-  if (code === 3 && sharedGpu({ hostReading }) && lines.length > linesBefore) {
-    const run = JSON.parse(lines.at(-1));
-    const found = compare(run, lines.slice(0, linesBefore).join('\n'));
-    for (const r of found) console.log(`regression: ${r}`);
-    code = found.length ? 3 : (run.faults ?? []).some((f) => !f.recovered) ? 4 : 0;
-    console.log(`play_job: judged again with what shared the GPU, ${found.length ? `still ${found.length} regression${found.length > 1 ? 's' : ''}` : 'no regression'}, exit ${code}`);
-  }
+  code = rejudge(recordFile, linesBefore, hostReading, code);
 }
 process.exit(code);
