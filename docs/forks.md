@@ -2022,4 +2022,10 @@ rt64 08e74e2           TMEM regions: an RGBA32 load discards the regions it over
                        insertRegionsTMEM() tags them; palette loads split those into fragments nothing removed, so
                        the list grew without bound and slowed every texture load (Mario Party 3's board after a
                        few turns: 34,032 entries, 30 -> 4 frames/s; 11 entries and 30 frames/s with this)
+rt64 a65feaa           RT64_INTERPOLATE_RECT_SCROLLS with RT64_SUBPIXEL_TEXRECTS: at another scale a rect's corners are
+                       compared without the row a top inside a pixel adds, itself a pixel's texels, there in one frame
+                       and not the next as a zooming rect's top moves between a quarter pixel and a whole one: Mario
+                       Party 2's GOAL and MISS! banners, strips of one picture zooming every game frame, lost a strip
+                       2.94 texels off against the 2.59 its pixels span, and the frames between tore the banner into
+                       bands (1.72 at most without the row)
 ```
