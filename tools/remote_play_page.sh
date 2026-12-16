@@ -51,6 +51,13 @@
 # command that makes the same run here (NUL-separated: this script's --here form, below), and $PLAY_MODEL the job's
 # --model. The container then never started (it marks /work/.ran first thing), so nothing comes back from the host and
 # the exit code is the runner's. A --measure play isn't given to one: it takes the queue's client, the host's GPU alone.
+# A runner that ends with the queue's account of the job, a line `GPU job <id> ran alone <a> of <r> s` with a
+# `, SHARING THE GPU with job <id> ...` for each job that held GPU memory beside it, gives a --record play that
+# shared the GPU what play_job.mjs gives one it filed itself: its runs get a host reading of those other jobs
+# (gpuOthers), and one flagged as a regression is judged again with its presents a second and gaps between presents
+# left out (tools/compare_runs.mjs). A build beside it isn't counted: the runs a runner's play is compared with never
+# said whether one ran. Two pages on one GPU halve each other's presents: Mario Party 2's page in Chrome beside another
+# page's play read 197.6 a second, where its runs before read 230.2-247.4.
 #
 #   tools/remote_play_page.sh --here <dir> <out dir> <tool> <its args...>
 #
@@ -139,7 +146,7 @@ trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage/tools" "$stage/in" "$stage/out" "$stage/home"
 cp "$here"/*.mjs "$here"/*.js "$stage/tools/"
 cp -r "$out/." "$stage/out/"
-mounts=() targs=() record="" record_lines=0 n=0
+mounts=() targs=() record="" record_lines=0 record_runs=0 n=0
 prev=""
 for a in "$@"; do
     n=$((n + 1))
@@ -147,6 +154,7 @@ for a in "$@"; do
         record="$a"
         [[ -f "$record" ]] && cp "$record" "$stage/in/record.jsonl" || : > "$stage/in/record.jsonl"
         record_lines=$(wc -l < "$stage/in/record.jsonl")
+        record_runs=$(grep -c . "$stage/in/record.jsonl" || true)
         targs+=(/work/in/record.jsonl)
     elif named "$prev"; then
         targs+=("$a")
@@ -223,6 +231,17 @@ run=(docker run --rm --name "page-play-$key" --gpus all --cpus "${PLAY_CPUS:-4}"
 [[ -n "${GPU_QUEUE_URL:-}" ]] && run+=(-e "GPU_QUEUE_URL=$GPU_QUEUE_URL")
 [[ -n "${GPU_QUEUE_BOARD:-}" ]] && run+=(-e "GPU_QUEUE_BOARD=$GPU_QUEUE_BOARD")
 cmd=(node /work/tools/play_job.mjs "${job[@]}" -- node "/work/tools/$tool" "${targs[@]}")
+# beside_judge: the runs a --record play appended, given the GPU jobs the runner says ran beside it (above), and the
+# play judged again, $code then its new exit code. Nothing for a play with its own --host-reading.
+gpu_others=0
+beside_judge() {
+    [[ -n "$record" && -f "$record" && $((gpu_others)) -gt 0 && " ${targs[*]} " != *" --host-reading "* ]] || return 0
+    echo "shared the GPU with $gpu_others other job(s): its runs say so"
+    set +e
+    "${NODE:-node}" "$here/compare_runs.mjs" --gpu-others "$gpu_others" "$record" "$record_runs" "$code"
+    code=$?
+    set -e
+}
 if [[ -n "$runner" ]]; then
     # The runner names, caps and stops the container; the play goes as play_job.mjs runs it with no queue. Or it makes
     # the run here, by the --here form of this one.
@@ -230,12 +249,15 @@ if [[ -n "$runner" ]]; then
     printf '%s\0' "$BASH" "$here/remote_play_page.sh" --here "$PWD" "$out" "$tool" "$@" > "$stage/here"
     set +e
     PLAY_HERE="$stage/here" PLAY_MODEL="$model" ${runner} "docker run $(q "${run[@]:5}")--user \$(id -u):\$(id -g) -v \$HOME/$dir:/work ${mounts[*]} $image \
-$(q sh -c 'touch /work/.ran && exec "$@"' sh "${cmd[@]}")"
-    code=$?
+$(q sh -c 'touch /work/.ran && exec "$@"' sh "${cmd[@]}")" | tee "$stage/runner.log"
+    code=${PIPESTATUS[0]}
     set -e
+    # How many jobs held GPU memory beside it, by the runner's account (above): none where it gives none.
+    gpu_others=$(grep -m1 '^GPU job .* ran alone ' "$stage/runner.log" | grep -o 'SHARING THE GPU with job' | wc -l || true)
     if ! remote "test -e $dir/.ran"; then
         remote "rm -rf $dir"
         echo "not played on $host: the runner played it elsewhere (exit $code)"
+        beside_judge
         exit $code
     fi
 else
@@ -255,6 +277,7 @@ remote "tar -C $dir/out -cf - ." 2>/dev/null | tar -C "$out" -xf - || echo "noth
 if [[ -n "$record" ]]; then
     remote "tail -n +$((record_lines + 1)) $dir/in/record.jsonl" >> "$record" || echo "no runs came back from $host" >&2
 fi
+beside_judge
 remote "rm -rf $dir"
 echo "results in $out (exit $code)"
 exit $code
