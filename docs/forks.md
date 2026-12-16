@@ -2036,4 +2036,17 @@ rt64 3032dc0           RT64_INTERPOLATE_RECT_SCROLLS: rects pair by the tile fie
                        and there: Mario Party 3's message boxes, file select and title picture held for a present where
                        the frame between should have moved them halfway, and a box whose strips the game split anew drew
                        ticks along its top
+rt64 35ef716           RT64_INTERPOLATE_RECT_SCROLLS: a 4-bit tile's palette counts only when drawn through the TLUT:
+                       Mario Party 2's MISS! banner draws its outline, a 4-bit intensity picture with the TLUT off,
+                       with palette 1 in some game frames and 0 in others, and the frame between drew it a step ahead
+                       of the letters
+rt64 262c25f           RT64_INTERPOLATE_RECT_SCROLLS: a rect of colour of another size than its look-alike before it
+                       pairs when each edge stayed or is and was on an edge of a textured rect given a move, so a
+                       frame of colour around a zooming picture grows and shrinks with it: Mario Party 2's star wipe
+                       into a board showed a square ring of the board between the star and the white around it
+rt64 7812a41           RT64_INTERPOLATE_RECT_SCROLLS: two rects paired at another scale that meet here and did not
+                       meet before are drawn meeting between, and a zooming picture whose rect of colour of the frame
+                       before is gone is drawn where the game put it: Mario Party 2's speech box, its strips re-cut as
+                       it shrinks closed, showed a row of what is behind across the text at each join, and the star
+                       wipe's last frame between showed the board above and below the star
 ```
