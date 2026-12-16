@@ -2028,4 +2028,12 @@ rt64 a65feaa           RT64_INTERPOLATE_RECT_SCROLLS with RT64_SUBPIXEL_TEXRECTS
                        Party 2's GOAL and MISS! banners, strips of one picture zooming every game frame, lost a strip
                        2.94 texels off against the 2.59 its pixels span, and the frames between tore the banner into
                        bands (1.72 at most without the row)
+rt64 3032dc0           RT64_INTERPOLATE_RECT_SCROLLS: rects pair by the tile fields the RDP samples (with a mask of 0 it
+                       clamps whatever the mirror bit says, and a palette matters only to a 4-bit texture); one at
+                       another scale pairs by its centre moving less than its longer side and half the scissor, its
+                       corners within a texel more; one given a move from those it meets moves each edge as theirs do,
+                       so it grows with them; and one cut at an edge with its texels where they were keeps them a pixel
+                       and there: Mario Party 3's message boxes, file select and title picture held for a present where
+                       the frame between should have moved them halfway, and a box whose strips the game split anew drew
+                       ticks along its top
 ```
