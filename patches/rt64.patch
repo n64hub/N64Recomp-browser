@@ -1,8 +1,8 @@
-rt64: https://github.com/n64hub/rt64-web 08e74e2677e3a72e0d26f631168da779e3125306
+rt64: https://github.com/n64hub/rt64-web a51bb09f8072fbb9d97b27e529f43d667ec2a8e1
 on upstream 5473732a822a4423b5696e7cb18fecc425a59875 (tools/export_patches.sh)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 79dfc38..46a7119 100644
+index 79dfc38..f2cf75a 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -11,7 +11,44 @@ endif()
@@ -496,6 +496,16 @@ index 79dfc38..46a7119 100644
  build_compute_shader(rt64 "src/shaders/FbChangesClearCS.hlsl")
  build_pixel_shader(  rt64 "src/shaders/FbChangesDrawColorPS.hlsl")
  build_pixel_shader(  rt64 "src/shaders/FbChangesDrawDepthPS.hlsl")
+@@ -537,6 +908,9 @@ build_pixel_shader(  rt64 "src/shaders/RtCopyColorToDepthPS.hlsl")
+ build_pixel_shader(  rt64 "src/shaders/RtCopyColorToDepthPS.hlsl" "src/shaders/RtCopyColorToDepth2XPS.hlsl" "-D SAMPLES_2X")
+ build_pixel_shader(  rt64 "src/shaders/RtCopyColorToDepthPS.hlsl" "src/shaders/RtCopyColorToDepth4XPS.hlsl" "-D SAMPLES_4X")
+ build_pixel_shader(  rt64 "src/shaders/RtCopyColorToDepthPS.hlsl" "src/shaders/RtCopyColorToDepth8XPS.hlsl" "-D SAMPLES_8X")
++build_vertex_shader( rt64 "src/shaders/DepthGroupCopyVS.hlsl")
++build_pixel_shader(  rt64 "src/shaders/DepthGroupCopyPS.hlsl")
++build_pixel_shader(  rt64 "src/shaders/DepthGroupCopyPS.hlsl" "src/shaders/DepthGroupCopyPSMS.hlsl" "-D MULTISAMPLING")
+ build_pixel_shader(  rt64 "src/shaders/RtCopyDepthToColorPS.hlsl")
+ build_pixel_shader(  rt64 "src/shaders/RtCopyDepthToColorPS.hlsl" "src/shaders/RtCopyDepthToColor2XPS.hlsl" "-D SAMPLES_2X")
+ build_pixel_shader(  rt64 "src/shaders/RtCopyDepthToColorPS.hlsl" "src/shaders/RtCopyDepthToColor4XPS.hlsl" "-D SAMPLES_4X")
 diff --git a/docs/map.md b/docs/map.md
 new file mode 100644
 index 0000000..f52f539
@@ -556,10 +566,10 @@ index 0000000..f52f539
 +  `rt64_frame_dump.cpp`). `RT64_FRAME_DUMP_SECONDS=<from>-<to>` keeps those seconds after the first present,
 +  `RT64_FRAME_DUMP_RATE=<n>` how many frames a second.
 diff --git a/include/rt64_extended_gbi.h b/include/rt64_extended_gbi.h
-index d387090..9317669 100644
+index d387090..4ccd08b 100644
 --- a/include/rt64_extended_gbi.h
 +++ b/include/rt64_extended_gbi.h
-@@ -509,6 +509,41 @@ typedef union {
+@@ -509,6 +509,43 @@ typedef union {
          0 \
      )
  
@@ -574,7 +584,9 @@ index d387090..9317669 100644
 +// What is drawn between gEXPushDepth and gEXPopDepth tests and writes depth as usual among itself, but the depth
 +// buffer after gEXPopDepth is what it was at gEXPushDepth: a see-through model drawn as a depth pre-pass and then its
 +// colour where that depth is its nearest gets one blend a pixel, and what is drawn after it still sees through it as
-+// the console draws it. Groups don't nest: only the outermost pair counts.
++// the console draws it. Groups don't nest: only the outermost pair counts. In a group, what compares depth and writes
++// none draws a hair nearer, so the model's colour drawn with its own see-through material over the pre-pass passes on
++// the surface the pre-pass wrote and nowhere behind it, as a decal would, without the depth buffer read as a texture.
 +#define gEXPushDepth(cmd) \
 +    G_EX_COMMAND1(cmd, \
 +        PARAM(RT64_EXTENDED_OPCODE, 8, 24) | PARAM(G_EX_PUSHDEPTH_V1, 24, 0), \
@@ -14261,18 +14273,19 @@ index 69a82ac..1dd31f7 100644
              dstNorm = builder.addReadWriteStructuredBuffer(9);
              dstVel = builder.addReadWriteStructuredBuffer(10);
 diff --git a/src/render/rt64_framebuffer_renderer.cpp b/src/render/rt64_framebuffer_renderer.cpp
-index 9fae0d4..4ff4406 100644
+index 9fae0d4..438ca61 100644
 --- a/src/render/rt64_framebuffer_renderer.cpp
 +++ b/src/render/rt64_framebuffer_renderer.cpp
-@@ -10,6 +10,7 @@
+@@ -10,6 +10,8 @@
  #include "common/rt64_math.h"
  #include "hle/rt64_color_converter.h"
  #include "gbi/rt64_f3d.h"
 +#include "hle/rt64_frame_dump.h"
++#include "shared/rt64_depth_group_copy.h"
  #include "shared/rt64_framebuffer_params.h"
  #include "shared/rt64_raster_params.h"
  
-@@ -63,17 +64,41 @@ namespace RT64 {
+@@ -63,17 +65,41 @@ namespace RT64 {
                  }
              };
  
@@ -14317,7 +14330,7 @@ index 9fae0d4..4ff4406 100644
              int32_t top = lround(rect.top(true) * resScale.y);
              int32_t bottom = lround(rect.bottom(true) * resScale.y);
              left = correctMisalignment(left, leftOrigin);
-@@ -95,9 +120,16 @@ namespace RT64 {
+@@ -95,9 +121,16 @@ namespace RT64 {
              }
          };
          
@@ -14335,7 +14348,7 @@ index 9fae0d4..4ff4406 100644
              }
              else {
                  return coord;
-@@ -151,6 +183,7 @@ namespace RT64 {
+@@ -151,6 +184,7 @@ namespace RT64 {
  
          shaderUploader = std::make_unique<BufferUploader>(worker->device);
          descCommonSet = std::make_unique<FramebufferRendererDescriptorCommonSet>(shaderLibrary->samplerLibrary, worker->device->getCapabilities().raytracing, worker->device);
@@ -14343,7 +14356,7 @@ index 9fae0d4..4ff4406 100644
  
  #   if RT_ENABLED
          if (rtSupport) {
-@@ -161,6 +194,8 @@ namespace RT64 {
+@@ -161,6 +195,8 @@ namespace RT64 {
      }
  
      FramebufferRenderer::~FramebufferRenderer() {
@@ -14352,7 +14365,7 @@ index 9fae0d4..4ff4406 100644
          dummyColorTargetView.reset();
          dummyDepthTargetView.reset();
          dummyColorTarget.reset();
-@@ -187,7 +222,7 @@ namespace RT64 {
+@@ -187,7 +223,7 @@ namespace RT64 {
  
          // Create dummy depth target if it hasn't been created yet.
          if (dummyDepthTarget == nullptr) {
@@ -14361,7 +14374,7 @@ index 9fae0d4..4ff4406 100644
              dummyDepthTarget = worker->device->createTexture(dummyDepthDesc);
              dummyDepthTarget->setName("Framebuffer Renderer Depth Dummy");
              dummyDepthTargetView = dummyDepthTarget->createTextureView(RenderTextureViewDesc::Texture2D(dummyDepthDesc.format));
-@@ -310,12 +345,12 @@ namespace RT64 {
+@@ -310,12 +346,12 @@ namespace RT64 {
          assert(worker != nullptr);
          assert(drawBuffers != nullptr);
          
@@ -14376,7 +14389,7 @@ index 9fae0d4..4ff4406 100644
              descriptorTextureVersions.clear();
              descriptorTextureGlobalVersion = 0;
              descriptorTextureReplacementMapEnabled = textureCacheReplacementMapEnabled;
-@@ -373,10 +408,36 @@ namespace RT64 {
+@@ -373,10 +409,36 @@ namespace RT64 {
  
          descCommonSet->setBuffer(descCommonSet->FrParams, frameParamsBuffer.get(), sizeof(interop::FrameParams));
          descCommonSet->setBuffer(descCommonSet->instanceRenderIndices, renderIndicesBuffer.get(), RenderBufferStructuredView(sizeof(interop::RenderIndices)));
@@ -14413,7 +14426,7 @@ index 9fae0d4..4ff4406 100644
  
          // Make sure the versions vector matches the texture cache size.
          descriptorTextureVersions.resize(textureCacheSize, 0);
-@@ -473,16 +534,30 @@ namespace RT64 {
+@@ -473,16 +535,30 @@ namespace RT64 {
          interop::RasterParams rasterParams;
          RenderDescriptorSet *descRealFbSet = framebuffer.descRealFbSet->get();
          RenderDescriptorSet *descDummyFbSet = framebuffer.descDummyFbSet->get();
@@ -14446,7 +14459,7 @@ index 9fae0d4..4ff4406 100644
              worker->commandList->setGraphicsDescriptorSet(depthState ? descRealFbSet : descDummyFbSet, 3);
              worker->commandList->setViewports(framebuffer.viewport);
          };
-@@ -499,12 +574,45 @@ namespace RT64 {
+@@ -499,12 +575,45 @@ namespace RT64 {
              }
          };
  
@@ -14494,7 +14507,7 @@ index 9fae0d4..4ff4406 100644
              }
          };
  
-@@ -551,13 +659,14 @@ namespace RT64 {
+@@ -551,13 +660,14 @@ namespace RT64 {
                  }
  
                  // A new pass must be started if decals are required and something wrote to the depth buffer before this call.
@@ -14511,7 +14524,7 @@ index 9fae0d4..4ff4406 100644
                      switchToDepthWrite();
                  }
  
-@@ -570,10 +679,49 @@ namespace RT64 {
+@@ -570,12 +680,70 @@ namespace RT64 {
                      worker->commandList->setPipeline(triangles.pipeline);
                      previousPipeline = triangles.pipeline;
                  }
@@ -14560,8 +14573,43 @@ index 9fae0d4..4ff4406 100644
 +
                  worker->commandList->setGraphicsPushConstants(0, &rasterParams);
  
++                // A depth group's call drawn a hair nearer (InstanceDrawCall::triangles.groupNearer): its depth range
++                // scaled towards the near end, which moves a depth by the same fraction of itself wherever it is, as a
++                // float depth's precision does.
++                if (triangles.groupNearer) {
++                    // How much nearer: its depth times this, 2^-16 of it nearer, many times a float depth's precision
++                    // (2^-24 of it) and far less than a decal's tolerance.
++                    const float GroupNearerScale = 1.0f - 1.0f / 65536.0f;
++                    RenderViewport nearerViewport = framebuffer.viewport;
++#               if RT64_EXACT_PRIM_DEPTH
++                    if (triangles.primDepth >= 0.0f) {
++                        nearerViewport.minDepth = triangles.primDepth;
++                        nearerViewport.maxDepth = triangles.primDepth;
++                    }
++#               endif
++                    nearerViewport.minDepth *= GroupNearerScale;
++                    nearerViewport.maxDepth *= GroupNearerScale;
++                    worker->commandList->setViewports(nearerViewport);
++                }
++
                  drawCallTriangles(drawCall);
-@@ -618,7 +766,12 @@ namespace RT64 {
+ 
+                 // Simulate dither noise.
+@@ -594,6 +762,13 @@ namespace RT64 {
+                     previousPipeline = nullptr;
+                 }
+ 
++                if (triangles.groupNearer) {
++                    worker->commandList->setViewports(framebuffer.viewport);
++#               if RT64_EXACT_PRIM_DEPTH
++                    previousPrimDepth = -1.0f;
++#               endif
++                }
++
+                 break;
+             };
+             case InstanceDrawCall::Type::FillRect: {
+@@ -618,7 +793,12 @@ namespace RT64 {
                  const interop::RSPVertexTestZCB &testZCB = drawCall.vertexTestZ;
                  switchToDepthRead();
  
@@ -14574,7 +14622,7 @@ index 9fae0d4..4ff4406 100644
                  const auto &rspVertexTestZ = useMSAA ? shaderLibrary->rspVertexTestZMS : shaderLibrary->rspVertexTestZ;
                  worker->commandList->barriers(RenderBarrierStage::COMPUTE, RenderBufferBarrier(testZIndexBuffer, RenderBufferAccess::WRITE));
                  worker->commandList->setPipeline(rspVertexTestZ.pipeline.get());
-@@ -632,6 +785,25 @@ namespace RT64 {
+@@ -632,6 +812,55 @@ namespace RT64 {
                  switchToGraphicsPipeline();
                  break;
              };
@@ -14585,7 +14633,37 @@ index 9fae0d4..4ff4406 100644
 +                    break;
 +                }
 +
-+                if (drawCall.type == InstanceDrawCall::Type::DepthSave) {
++                // Copying the whole target costs a frame its pace at a high resolution once a scene has dozens of groups,
++                // so the copy draws the group's own triangles again and only covers where they land, and a run of groups
++                // shares one save (which copy each op makes: addDepthGroups in FramebufferRenderer::addFramebuffer()).
++                if (drawCall.depthGroup.copy == InstanceDrawCall::DepthGroupCopy::None) {
++                    break;
++                }
++
++                const bool save = (drawCall.type == InstanceDrawCall::Type::DepthSave);
++                const bool copyByTriangles = (drawCall.depthGroup.copy == InstanceDrawCall::DepthGroupCopy::Triangles);
++                if (copyByTriangles && fbStorage->depthTarget->beginDepthGroupCopy(worker, save, framebuffer.viewport, shaderLibrary)) {
++                    worker->commandList->setVertexBuffers(0, indexedVertexViews.data(), 1, vertexInputSlots.data());
++                    worker->commandList->setIndexBuffer(&indexBufferView);
++
++                    interop::DepthGroupCopyCB copyCB;
++                    copyCB.resolution = drawCall.depthGroup.resolution;
++                    copyCB.padding = { 0.0f, 0.0f };
++                    for (uint32_t c = 0; c < drawCall.depthGroup.count; c++) {
++                        // A run's save also passes the ops between its groups and the calls there, which keep depth: it
++                        // draws only the indexed ones its index buffer holds, and those only copy more than it needs.
++                        const InstanceDrawCall &groupCall = instanceDrawCallVector[rasterScene.instanceIndices[drawCall.depthGroup.first + c]];
++                        if ((groupCall.type != InstanceDrawCall::Type::IndexedTriangles) || groupCall.triangles.vertexTestZ) {
++                            continue;
++                        }
++
++                        copyCB.screenScale = groupCall.triangles.screenScale;
++                        copyCB.screenOffset = groupCall.triangles.screenOffset;
++                        worker->commandList->setGraphicsPushConstants(0, &copyCB);
++                        worker->commandList->drawIndexedInstanced(groupCall.triangles.faceCount * 3, 1, groupCall.triangles.indexStart, 0, 0);
++                    }
++                }
++                else if (save) {
 +                    fbStorage->depthTarget->saveDepth(worker);
 +                }
 +                else {
@@ -14600,7 +14678,7 @@ index 9fae0d4..4ff4406 100644
              default:
                  // Do nothing.
                  break;
-@@ -1335,12 +1507,22 @@ namespace RT64 {
+@@ -1335,12 +1564,22 @@ namespace RT64 {
          }
  
          Framebuffer &framebuffer = framebufferVector[framebufferCount - 1];
@@ -14625,7 +14703,7 @@ index 9fae0d4..4ff4406 100644
          framebuffer.descRealFbSet->setBuffer(framebuffer.descRealFbSet->FbParams, framebuffer.paramsBuffer.get(), sizeof(interop::FramebufferParams));
          framebuffer.descRealFbSet->setTexture(framebuffer.descRealFbSet->gBackgroundColor, backgroundColorTexture, RenderTextureLayout::SHADER_READ, backgroundColorTextureView);
          framebuffer.descRealFbSet->setTexture(framebuffer.descRealFbSet->gBackgroundDepth, p.fbStorage->depthTarget->texture.get(), RenderTextureLayout::DEPTH_READ, p.fbStorage->depthTarget->textureView.get());
-@@ -1393,7 +1575,59 @@ namespace RT64 {
+@@ -1393,7 +1632,157 @@ namespace RT64 {
          testZIndexBufferView = RenderIndexBufferView(testZIndexBuffer, uint32_t(outputBuffers.testZIndexBuffer.allocatedSize), RenderFormat::R32_UINT);
  
          RasterScene rasterScene;
@@ -14646,18 +14724,57 @@ index 9fae0d4..4ff4406 100644
 +                return;
 +            }
 +
++            // Each op knows where its group's calls are in the scene's new instance indices, which the copy draws again
++            // so that it only covers where they draw: a save's first is the position after it, and its group's restore
++            // gives both the count. By index, as the vector grows.
++            uint32_t saveOpIndex = 0;
 +            auto addDepthOp = [&](InstanceDrawCall::Type type) {
 +                InstanceDrawCall depthOp;
 +                depthOp.type = type;
++                if (type == InstanceDrawCall::Type::DepthSave) {
++                    saveOpIndex = uint32_t(instanceDrawCallVector.size());
++                    depthOp.depthGroup.first = uint32_t(depthGroupIndices.size()) + 1;
++                    depthOp.depthGroup.count = 0;
++                    depthOp.depthGroup.copy = InstanceDrawCall::DepthGroupCopy::Whole;
++                    depthOp.depthGroup.resolution = fbParams.resolution;
++                }
++                else {
++                    InstanceDrawCall &saveOp = instanceDrawCallVector[saveOpIndex];
++                    saveOp.depthGroup.count = uint32_t(depthGroupIndices.size()) - saveOp.depthGroup.first;
++                    depthOp.depthGroup = saveOp.depthGroup;
++                }
++
 +                depthGroupIndices.push_back(uint32_t(instanceDrawCallVector.size()));
 +                instanceDrawCallVector.push_back(depthOp);
 +                renderIndicesVector.push_back(interop::RenderIndices());
++            };
++
++            // A group's call that compares depth and writes none draws a hair nearer: a see-through model's colour,
++            // drawn with its own material over the group's depth pre-pass of it, passes on the surface the pre-pass
++            // wrote and nowhere behind it, as a decal (ZMODE_DEC) would, without reading the depth buffer as a texture,
++            // which the depth buffer leaves its layout for and goes back from at a cost for every group.
++            auto nearerInGroup = [&](InstanceDrawCall &call) {
++                switch (call.type) {
++                case InstanceDrawCall::Type::IndexedTriangles:
++                case InstanceDrawCall::Type::RawTriangles:
++                case InstanceDrawCall::Type::RegularRect: {
++                    const interop::OtherMode otherMode = call.triangles.shaderDesc.otherMode;
++                    call.triangles.groupNearer = otherMode.zCmp() && !otherMode.zUpd() && (otherMode.zMode() != ZMODE_DEC);
++                    break;
++                }
++                default:
++                    break;
++                }
 +            };
 +
 +            depthGroupIndices.clear();
 +            int group = 0;
 +            for (uint32_t i : scene.instanceIndices) {
 +                const int callGroup = groupOf(i);
++                if (callGroup != 0) {
++                    nearerInGroup(instanceDrawCallVector[i]);
++                }
++
 +                if (callGroup != group) {
 +                    if (group != 0) {
 +                        addDepthOp(InstanceDrawCall::Type::DepthRestore);
@@ -14678,6 +14795,65 @@ index 9fae0d4..4ff4406 100644
 +            }
 +
 +            scene.instanceIndices.swap(depthGroupIndices);
++
++            // Which copy each op makes. A copy by triangles draws the group's own calls again and covers only where they
++            // land. A group with any other call, or one whose indices a compute shader writes later in the scene
++            // (vertexTestZ), copies the whole target.
++            //
++            // A save still reads the whole depth target as a texture, which at a high resolution costs about as much as
++            // copying it, so one save serves a run of groups. After a group's restore the depth buffer is what it was at
++            // its save, so if nothing until the next group's save writes depth, it is still what the run's first save
++            // read. That save covers every group in the run, and the others copy nothing. The run ends at a call that may
++            // write depth, and at a group that copies the whole target, which overwrites the saved copy.
++            const std::vector<uint32_t> &sceneIndices = scene.instanceIndices;
++            auto copiesByTriangles = [&](const InstanceDrawCall &depthOp) {
++                bool byTriangles = (depthOp.depthGroup.count > 0);
++                for (uint32_t c = 0; byTriangles && (c < depthOp.depthGroup.count); c++) {
++                    const InstanceDrawCall &groupCall = instanceDrawCallVector[sceneIndices[depthOp.depthGroup.first + c]];
++                    byTriangles = (groupCall.type == InstanceDrawCall::Type::IndexedTriangles) && !groupCall.triangles.vertexTestZ;
++                }
++
++                return byTriangles;
++            };
++
++            auto keepsDepth = [&](const InstanceDrawCall &call) {
++                switch (call.type) {
++                case InstanceDrawCall::Type::IndexedTriangles:
++                case InstanceDrawCall::Type::RawTriangles:
++                case InstanceDrawCall::Type::RegularRect:
++                    return !call.triangles.shaderDesc.otherMode.zUpd() && (call.triangles.decalMarkPipeline == nullptr);
++                default:
++                    return false;
++                }
++            };
++
++            uint32_t runSaveIndex = 0;
++            bool runOpen = false;
++            for (uint32_t i : sceneIndices) {
++                InstanceDrawCall &call = instanceDrawCallVector[i];
++                if (call.type == InstanceDrawCall::Type::DepthSave) {
++                    const bool byTriangles = copiesByTriangles(call);
++                    if (byTriangles && runOpen) {
++                        InstanceDrawCall &runSave = instanceDrawCallVector[runSaveIndex];
++                        runSave.depthGroup.count = call.depthGroup.first + call.depthGroup.count - runSave.depthGroup.first;
++                        call.depthGroup.copy = InstanceDrawCall::DepthGroupCopy::None;
++                    }
++                    else {
++                        call.depthGroup.copy = byTriangles ? InstanceDrawCall::DepthGroupCopy::Triangles : InstanceDrawCall::DepthGroupCopy::Whole;
++                        runSaveIndex = i;
++                    }
++
++                    runOpen = false;
++                }
++                else if (call.type == InstanceDrawCall::Type::DepthRestore) {
++                    const bool byTriangles = copiesByTriangles(call);
++                    call.depthGroup.copy = byTriangles ? InstanceDrawCall::DepthGroupCopy::Triangles : InstanceDrawCall::DepthGroupCopy::Whole;
++                    runOpen = byTriangles;
++                }
++                else if (runOpen && !keepsDepth(call)) {
++                    runOpen = false;
++                }
++            }
 +        };
 +
          auto checkRasterScene = [&](RasterScene &rasterScene) {
@@ -14685,7 +14861,7 @@ index 9fae0d4..4ff4406 100644
              if (!rasterScene.instanceIndices.empty()) {
                  uint32_t sceneIndex = static_cast<uint32_t>(targetDrawCall.rasterScenes.size());
                  targetDrawCall.rasterScenes.push_back(rasterScene);
-@@ -1447,6 +1681,16 @@ namespace RT64 {
+@@ -1447,6 +1836,16 @@ namespace RT64 {
          const interop::float2 halfPixelOffset = { 1.0f / framebuffer.viewport.width, -1.0f / framebuffer.viewport.height };
          const float middleViewport = (wideWidth / 2.0f) - (originalWidth / 2.0f);
          const float extOriginPercentage = p.extAspectPercentage;
@@ -14702,7 +14878,7 @@ index 9fae0d4..4ff4406 100644
          uint32_t vertexTestZFaceIndicesStart = 0;
          int32_t vertexTestZCallIndex = -1;
          RenderViewport viewportClip;
-@@ -1608,8 +1852,28 @@ namespace RT64 {
+@@ -1608,8 +2007,28 @@ namespace RT64 {
                          triangles.shaderDesc = call.shaderDesc;
  
                          RasterShader *gpuShader = p.ubershadersOnly ? nullptr : p.rasterShaderCache->getGPUShader(call.shaderDesc);
@@ -14731,16 +14907,17 @@ index 9fae0d4..4ff4406 100644
                          }
                          else {
                              const bool copyMode = (call.shaderDesc.otherMode.cycleType() == G_CYC_COPY);
-@@ -1619,7 +1883,7 @@ namespace RT64 {
+@@ -1619,7 +2038,8 @@ namespace RT64 {
                                  (call.shaderDesc.otherMode.cvgDst() == CVG_DST_WRAP) || (call.shaderDesc.otherMode.cvgDst() == CVG_DST_SAVE));
                          }
                          
 -                        triangles.faceCount = call.callDesc.triangleCount;
++                        triangles.groupNearer = false;
 +                        triangles.faceCount = p.drawsNothing ? 0 : call.callDesc.triangleCount;
                          triangles.vertexTestZ = (vertexTestZCallIndex >= 0);
                          triangles.postBlendDitherNoise = false;
  
-@@ -1628,6 +1892,24 @@ namespace RT64 {
+@@ -1628,6 +2048,24 @@ namespace RT64 {
                          switch (proj.type) {
                          case Projection::Type::Perspective:
                          case Projection::Type::Orthographic: {
@@ -14765,7 +14942,7 @@ index 9fae0d4..4ff4406 100644
                              instanceDrawCall.type = InstanceDrawCall::Type::IndexedTriangles;
                              triangles.indexStart = triangles.vertexTestZ ? vertexTestZFaceIndicesStart : call.meshDesc.faceIndicesStart;
                              invRatioScale = projInvRatioScale;
-@@ -1656,6 +1938,110 @@ namespace RT64 {
+@@ -1656,6 +2094,110 @@ namespace RT64 {
                              triangles.screenScale = { viewportRect.width / framebuffer.viewport.width, viewportRect.height / framebuffer.viewport.height };
                              triangles.screenOffset.x = halfPixelOffset.x + ((viewportRect.x + viewportRect.width / 2.0f) - halfViewportSize.x) / halfViewportSize.x;
                              triangles.screenOffset.y = halfPixelOffset.y + (halfViewportSize.y - (viewportRect.y + viewportRect.height / 2.0f)) / halfViewportSize.y;
@@ -14876,7 +15053,7 @@ index 9fae0d4..4ff4406 100644
  
                              if (p.postBlendNoise) {
                                  // Indicate if post blend dither noise should be applied.
-@@ -1683,6 +2069,17 @@ namespace RT64 {
+@@ -1683,6 +2225,17 @@ namespace RT64 {
                              triangles.scissor = viewportScissorIntersection(viewportClip, triangles.scissor);
                          }
                          
@@ -14894,7 +15071,7 @@ index 9fae0d4..4ff4406 100644
                          if (triangles.vertexTestZ && usesViewport) {
                              instanceDrawCallVector[vertexTestZCallIndex].vertexTestZ.indexCount += call.callDesc.triangleCount * 3;
                              vertexTestZFaceIndicesStart += call.callDesc.triangleCount * 3;
-@@ -1749,6 +2146,16 @@ namespace RT64 {
+@@ -1749,6 +2302,16 @@ namespace RT64 {
                      rasterScene.instanceIndices.push_back(instanceIndex);
                  }
  
@@ -14911,7 +15088,7 @@ index 9fae0d4..4ff4406 100644
                  instanceDrawCallVector.push_back(instanceDrawCall);
                  globalCallIndex++;
              }
-@@ -1760,7 +2167,215 @@ namespace RT64 {
+@@ -1760,7 +2323,215 @@ namespace RT64 {
          checkRasterScene(rasterScene);
      }
  
@@ -15128,7 +15305,7 @@ index 9fae0d4..4ff4406 100644
          bool shaderViewRtEnabled = false;
          std::vector<BufferUploader::Upload> shaderUploads = {
              { renderIndicesVector.data(), { 0, renderIndicesVector.size() }, sizeof(interop::RenderIndices), RenderBufferFlag::STORAGE, { }, &renderIndicesBuffer},
-@@ -1816,8 +2431,16 @@ namespace RT64 {
+@@ -1816,8 +2587,16 @@ namespace RT64 {
          }
  #   endif
  
@@ -15229,10 +15406,10 @@ index 3add9c3..eb606c1 100644
          void recordFramebuffer(RenderWorker *worker, uint32_t framebufferIndex);
          void waitForUploaders();
 diff --git a/src/render/rt64_framebuffer_renderer_call.h b/src/render/rt64_framebuffer_renderer_call.h
-index f2eee70..78d35d9 100644
+index f2eee70..129d16f 100644
 --- a/src/render/rt64_framebuffer_renderer_call.h
 +++ b/src/render/rt64_framebuffer_renderer_call.h
-@@ -9,6 +9,10 @@
+@@ -9,8 +9,20 @@
  #include "render/rt64_shader_common.h"
  #include "shared/rt64_rsp_vertex_test_z.h"
  
@@ -15242,8 +15419,18 @@ index f2eee70..78d35d9 100644
 +
  namespace RT64 {
      struct InstanceDrawCall {
++        // How a depth group's save or restore copies: the whole target, where the group's own triangles land, or not at
++        // all (a save whose run's first save already copied where the group draws).
++        enum class DepthGroupCopy : uint32_t {
++            Whole,
++            Triangles,
++            None
++        };
++
          enum class Type {
-@@ -18,7 +22,9 @@ namespace RT64 {
+             Unknown,
+             Raytracing,
+@@ -18,7 +30,9 @@ namespace RT64 {
              RawTriangles,
              RegularRect,
              FillRect,
@@ -15254,7 +15441,7 @@ index f2eee70..78d35d9 100644
          };
  
          Type type;
-@@ -33,9 +39,25 @@ namespace RT64 {
+@@ -33,9 +47,31 @@ namespace RT64 {
              struct {
                  ShaderDescription shaderDesc;
                  const RenderPipeline *pipeline;
@@ -15263,6 +15450,12 @@ index f2eee70..78d35d9 100644
                  interop::float2 screenScale;
                  interop::float2 screenOffset;
                  RenderRect scissor;
++
++                // A call in a depth group that compares depth and writes none draws a hair nearer (GroupNearerScale in
++                // FramebufferRenderer::submitRasterScene()), so that it passes where its group wrote the same surface's
++                // depth before it.
++                bool groupNearer;
++
 +#           if RT64_EXACT_PRIM_DEPTH
 +                // The depth a G_ZS_PRIM draw's viewport range is narrowed to (RT64_EXACT_PRIM_DEPTH), or -1.
 +                float primDepth;
@@ -15280,6 +15473,24 @@ index f2eee70..78d35d9 100644
                  uint32_t indexStart;
                  uint32_t faceCount;
                  bool vertexTestZ : 1;
+@@ -53,6 +89,17 @@ namespace RT64 {
+             } clearRect;
+ 
+             interop::RSPVertexTestZCB vertexTestZ;
++
++            // A depth group's save or restore: where its calls are in the scene's instance indices, count of them from
++            // first, and which copy it makes (FramebufferRenderer::submitRasterScene()). A save that begins a run of
++            // groups covers every group in the run, and the run's other saves copy nothing. And FbParams.resolution, which
++            // the copy (DepthGroupCopyVS.hlsl) places the group's triangles with as RasterVS does.
++            struct {
++                uint32_t first;
++                uint32_t count;
++                DepthGroupCopy copy;
++                interop::float2 resolution;
++            } depthGroup;
+         };
+ 
+         InstanceDrawCall() {
 diff --git a/src/render/rt64_native_target.cpp b/src/render/rt64_native_target.cpp
 index 6891b7b..5e721f8 100644
 --- a/src/render/rt64_native_target.cpp
@@ -17268,7 +17479,7 @@ index 5c40c18..7b7368a 100644
          RasterShader *getGPUShader(const ShaderDescription &desc);
          RasterShaderUber *getGPUShaderUber() const;
 diff --git a/src/render/rt64_render_target.cpp b/src/render/rt64_render_target.cpp
-index 81917bc..cc9c30c 100644
+index 81917bc..53e0abe 100644
 --- a/src/render/rt64_render_target.cpp
 +++ b/src/render/rt64_render_target.cpp
 @@ -18,7 +18,7 @@
@@ -17351,19 +17562,30 @@ index 81917bc..cc9c30c 100644
          if (pillarBox) {
              targetWidth = fbWidth * resolutionScale.y;
              targetHeight = fbHeight * resolutionScale.y;
-@@ -334,6 +358,42 @@ namespace RT64 {
+@@ -334,6 +358,116 @@ namespace RT64 {
          markForResolve();
      }
  
++    void RenderTarget::setupSavedDepth(RenderWorker *worker) {
++        assert(worker != nullptr);
++
++        if (savedDepthTexture == nullptr) {
++            // What was made from a saved depth that releaseTextures() let go goes too, here rather than there, where some
++            // games' own rt64 patches change every line.
++            savedDepthCopyDescSet.reset();
++            savedDepthFramebuffer.reset();
++            savedDepthTextureView.reset();
++            savedDepthTexture = worker->device->createTexture(RenderTextureDesc::DepthTarget(width, height, format, multisampling));
++            savedDepthTexture->setName("Render Target Saved Depth #" + std::to_string(addressForName));
++        }
++    }
++
 +    // A depth group's copies (gEXPushDepth): the caller sets the depth texture back to the layout it draws with.
 +    void RenderTarget::saveDepth(RenderWorker *worker) {
 +        assert(worker != nullptr);
 +        assert(texture != nullptr);
 +
-+        if (savedDepthTexture == nullptr) {
-+            savedDepthTexture = worker->device->createTexture(RenderTextureDesc::DepthTarget(width, height, format, multisampling));
-+            savedDepthTexture->setName("Render Target Saved Depth #" + std::to_string(addressForName));
-+        }
++        setupSavedDepth(worker);
 +
 +        RenderTextureBarrier copyBarriers[] = {
 +            RenderTextureBarrier(texture.get(), RenderTextureLayout::COPY_SOURCE),
@@ -17391,10 +17613,73 @@ index 81917bc..cc9c30c 100644
 +        worker->commandList->copyTexture(texture.get(), savedDepthTexture.get());
 +    }
 +
++    // A depth group's copy that only touches where the group's own triangles land, instead of saveDepth()'s and
++    // restoreDepth()'s copy of the whole target, which at a high resolution costs a frame its pace once a scene has dozens
++    // of groups. Sets up the copy from the target to the saved depth, or back, and leaves the caller to draw the group's
++    // triangles with push constants DepthGroupCopyCB and the viewport given, the one the group's own draws use. False if
++    // there's no pipeline for it or nothing saved to restore: the caller then copies the whole target. A copy saved this
++    // way is only right where the same triangles restore it.
++    bool RenderTarget::beginDepthGroupCopy(RenderWorker *worker, bool save, const RenderViewport &viewport, const ShaderLibrary *shaderLibrary) {
++        assert(worker != nullptr);
++        assert(texture != nullptr);
++        assert(shaderLibrary != nullptr);
++
++        const bool usesMSAA = (multisampling.sampleCount > 1);
++        const ShaderRecord &shaderRecord = usesMSAA ? shaderLibrary->depthGroupCopyMS : shaderLibrary->depthGroupCopy;
++        if ((shaderRecord.pipeline == nullptr) || (!save && (savedDepthTexture == nullptr))) {
++            return false;
++        }
++
++        setupSavedDepth(worker);
++        setupDepthFramebuffer(worker);
++
++        if (savedDepthTextureView == nullptr) {
++            savedDepthTextureView = savedDepthTexture->createTextureView(RenderTextureViewDesc::Texture2D(format));
++        }
++
++        if (savedDepthFramebuffer == nullptr) {
++            const RenderTexture *colorTexture = dummyTexture.get();
++            savedDepthFramebuffer = worker->device->createFramebuffer(RenderFramebufferDesc(&colorTexture, 1, savedDepthTexture.get()));
++        }
++
++        if (targetCopyDescSet == nullptr) {
++            targetCopyDescSet = std::make_unique<RenderTargetCopyDescriptorSet>(worker->device);
++            targetCopyDescSet->setTexture(targetCopyDescSet->gInput, texture.get(), RenderTextureLayout::SHADER_READ, textureView.get());
++        }
++
++        if (savedDepthCopyDescSet == nullptr) {
++            savedDepthCopyDescSet = std::make_unique<RenderTargetCopyDescriptorSet>(worker->device);
++            savedDepthCopyDescSet->setTexture(savedDepthCopyDescSet->gInput, savedDepthTexture.get(), RenderTextureLayout::SHADER_READ, savedDepthTextureView.get());
++        }
++
++        RenderTexture *srcTexture = save ? texture.get() : savedDepthTexture.get();
++        RenderTexture *dstTexture = save ? savedDepthTexture.get() : texture.get();
++        RenderTextureBarrier copyBarriers[] = {
++            RenderTextureBarrier(srcTexture, RenderTextureLayout::SHADER_READ),
++            RenderTextureBarrier(dstTexture, RenderTextureLayout::DEPTH_WRITE),
++            RenderTextureBarrier(dummyTexture.get(), RenderTextureLayout::COLOR_WRITE)
++        };
++
++        worker->commandList->barriers(RenderBarrierStage::GRAPHICS, copyBarriers, uint32_t(std::size(copyBarriers)));
++        worker->commandList->setFramebuffer(save ? savedDepthFramebuffer.get() : textureFramebuffer.get());
++
++        // The draws' own viewport over the whole depth range, and the whole target for a scissor: the copy may cover more
++        // than the group's draws did, never less.
++        RenderViewport copyViewport = viewport;
++        copyViewport.minDepth = 0.0f;
++        copyViewport.maxDepth = 1.0f;
++        worker->commandList->setViewports(copyViewport);
++        worker->commandList->setScissors(RenderRect(0, 0, int32_t(width), int32_t(height)));
++        worker->commandList->setPipeline(shaderRecord.pipeline.get());
++        worker->commandList->setGraphicsPipelineLayout(shaderRecord.pipelineLayout.get());
++        worker->commandList->setGraphicsDescriptorSet(save ? targetCopyDescSet->get() : savedDepthCopyDescSet->get(), 0);
++        return true;
++    }
++
      void RenderTarget::clearDepthTarget(RenderWorker *worker) {
          assert(worker != nullptr);
  
-@@ -509,7 +569,44 @@ namespace RT64 {
+@@ -509,7 +643,44 @@ namespace RT64 {
          return usesHDR ? RenderFormat::R16G16B16A16_UNORM : RenderFormat::R8G8B8A8_UNORM;
      }
  
@@ -17442,7 +17727,7 @@ index 81917bc..cc9c30c 100644
  };
 \ No newline at end of file
 diff --git a/src/render/rt64_render_target.h b/src/render/rt64_render_target.h
-index 82d8a36..90363f2 100644
+index 82d8a36..4e5ba32 100644
 --- a/src/render/rt64_render_target.h
 +++ b/src/render/rt64_render_target.h
 @@ -5,6 +5,8 @@
@@ -17465,15 +17750,18 @@ index 82d8a36..90363f2 100644
  
          std::unique_ptr<RenderTexture> texture;
          std::unique_ptr<RenderTexture> resolvedTexture;
-@@ -26,6 +30,7 @@ namespace RT64 {
+@@ -26,6 +30,10 @@ namespace RT64 {
          std::unique_ptr<RenderTexture> downsampledTexture;
          uint32_t downsampledTextureMultiplier = 0;
          std::unique_ptr<RenderTexture> dummyTexture;
 +        std::unique_ptr<RenderTexture> savedDepthTexture;
++        std::unique_ptr<RenderTextureView> savedDepthTextureView;
++        std::unique_ptr<RenderFramebuffer> savedDepthFramebuffer;
++        std::unique_ptr<RenderTargetCopyDescriptorSet> savedDepthCopyDescSet;
          std::unique_ptr<RenderFramebuffer> textureFramebuffer;
          std::unique_ptr<RenderFramebuffer> resolveFramebuffer;
          RenderMultisampling multisampling;
-@@ -57,11 +62,13 @@ namespace RT64 {
+@@ -57,11 +65,15 @@ namespace RT64 {
          void setupColorFramebuffer(RenderWorker *worker);
          void setupResolveFramebuffer(RenderWorker *worker);
          void setupDepthFramebuffer(RenderWorker *worker);
@@ -17483,12 +17771,14 @@ index 82d8a36..90363f2 100644
          void copyFromChanges(RenderWorker *worker, const FramebufferChange &fbChange, uint32_t fbWidth, uint32_t fbHeight, uint32_t rowStart, const ShaderLibrary *shaderLibrary);
          void clearColorTarget(RenderWorker *worker);
          void clearDepthTarget(RenderWorker *worker);
++        void setupSavedDepth(RenderWorker *worker);
 +        void saveDepth(RenderWorker *worker);
 +        void restoreDepth(RenderWorker *worker);
++        bool beginDepthGroupCopy(RenderWorker *worker, bool save, const RenderViewport &viewport, const ShaderLibrary *shaderLibrary);
          void downsampleTarget(RenderWorker *worker, const ShaderLibrary *shaderLibrary);
          void resolveTarget(RenderWorker *worker, const ShaderLibrary *shaderLibrary);
          void recordRasterResolve(RenderWorker *worker, const TextureCopyDescriptorSet *srcDescriptorSet, uint32_t x, uint32_t y, uint32_t width, uint32_t height, const ShaderLibrary *shaderLibrary);
-@@ -74,5 +81,13 @@ namespace RT64 {
+@@ -74,5 +86,13 @@ namespace RT64 {
          static hlslpp::float2 computeFixedResolutionScale(uint32_t nativeWidth, hlslpp::float2 resolutionScale);
          static RenderFormat colorBufferFormat(bool usesHDR);
          static RenderFormat depthBufferFormat();
@@ -17866,10 +18156,10 @@ index 25c0cf9..9bb9d2e 100644
          RSPProcessor(RenderDevice *device);
          ~RSPProcessor();
 diff --git a/src/render/rt64_shader_library.cpp b/src/render/rt64_shader_library.cpp
-index d1c5273..469fafa 100644
+index d1c5273..b3031ba 100644
 --- a/src/render/rt64_shader_library.cpp
 +++ b/src/render/rt64_shader_library.cpp
-@@ -4,54 +4,105 @@
+@@ -4,54 +4,112 @@
  
  #include "rt64_shader_library.h"
  
@@ -17877,6 +18167,7 @@ index d1c5273..469fafa 100644
 +#include "rt64_vertex_processor.h"
 +
  #include "common/rt64_common.h"
++#include "shared/rt64_depth_group_copy.h"
  #include "shared/rt64_render_target_copy.h"
  #include "shared/rt64_rsp_vertex_test_z.h"
  
@@ -17969,6 +18260,9 @@ index d1c5273..469fafa 100644
 +#   include "shaders/DebugPS.hlsl.wgsl.h"
 +#   include "shaders/Im3DPS.hlsl.wgsl.h"
 +#   include "shaders/PostProcessPS.hlsl.wgsl.h"
++#   include "shaders/DepthGroupCopyVS.hlsl.wgsl.h"
++#   include "shaders/DepthGroupCopyPS.hlsl.wgsl.h"
++#   include "shaders/DepthGroupCopyPSMS.hlsl.wgsl.h"
 +#else
 +#   include "shaders/FbChangesClearCS.hlsl.spirv.h"
 +#   include "shaders/FbChangesDrawColorPS.hlsl.spirv.h"
@@ -18015,11 +18309,34 @@ index d1c5273..469fafa 100644
 +#   include "shaders/DebugPSPerDraw.hlsl.spirv.h"
 +#   include "shaders/Im3DPS.hlsl.spirv.h"
 +#   include "shaders/PostProcessPS.hlsl.spirv.h"
++#   include "shaders/DepthGroupCopyVS.hlsl.spirv.h"
++#   include "shaders/DepthGroupCopyPS.hlsl.spirv.h"
++#   include "shaders/DepthGroupCopyPSMS.hlsl.spirv.h"
 +#endif
  
  #ifdef _WIN32
  #   include "shaders/FbChangesClearCS.hlsl.dxil.h"
-@@ -153,22 +204,30 @@
+@@ -98,6 +156,9 @@
+ #   include "shaders/DebugPS.hlsl.dxil.h"
+ #   include "shaders/Im3DPS.hlsl.dxil.h"
+ #   include "shaders/PostProcessPS.hlsl.dxil.h"
++#   include "shaders/DepthGroupCopyVS.hlsl.dxil.h"
++#   include "shaders/DepthGroupCopyPS.hlsl.dxil.h"
++#   include "shaders/DepthGroupCopyPSMS.hlsl.dxil.h"
+ #elif defined(__APPLE__)
+ #   include "shaders/FbChangesClearCS.hlsl.metal.h"
+ #   include "shaders/FbChangesDrawColorPS.hlsl.metal.h"
+@@ -143,6 +204,9 @@
+ #   include "shaders/DebugPS.hlsl.metal.h"
+ #   include "shaders/Im3DPS.hlsl.metal.h"
+ #   include "shaders/PostProcessPS.hlsl.metal.h"
++#   include "shaders/DepthGroupCopyVS.hlsl.metal.h"
++#   include "shaders/DepthGroupCopyPS.hlsl.metal.h"
++#   include "shaders/DepthGroupCopyPSMS.hlsl.metal.h"
+ #endif
+ 
+ #include "shared/rt64_fb_common.h"
+@@ -153,22 +217,30 @@
  #include "rt64_descriptor_sets.h"
  #include "rt64_render_target.h"
  
@@ -18060,7 +18377,7 @@ index d1c5273..469fafa 100644
          ENTRY_NAME,\
          SHADER_FORMAT
  #endif
-@@ -194,7 +253,7 @@ namespace RT64 {
+@@ -194,7 +266,7 @@ namespace RT64 {
          RenderPipelineLayoutBuilder layoutBuilder;
  
          // Create shaders shared across all pipelines.
@@ -18069,7 +18386,7 @@ index d1c5273..469fafa 100644
          
          auto fillSamplerSet = [&](SamplerSet &set, RenderFilter filter, bool anisotropyEnabled) {
              RenderSamplerDesc samplerDesc;
-@@ -263,7 +322,7 @@ namespace RT64 {
+@@ -263,7 +335,7 @@ namespace RT64 {
              layoutBuilder.end();
              bicubicScaling.pipelineLayout = layoutBuilder.create(device);
              
@@ -18078,7 +18395,7 @@ index d1c5273..469fafa 100644
              RenderComputePipelineDesc pipelineDesc(bicubicScaling.pipelineLayout.get(), computeShader.get(), 8, 8, 1);
              bicubicScaling.pipeline = device->createComputePipeline(pipelineDesc);
          }
-@@ -277,7 +336,7 @@ namespace RT64 {
+@@ -277,7 +349,7 @@ namespace RT64 {
              layoutBuilder.end();
              boxFilter.pipelineLayout = layoutBuilder.create(device);
  
@@ -18087,7 +18404,7 @@ index d1c5273..469fafa 100644
              RenderComputePipelineDesc pipelineDesc(boxFilter.pipelineLayout.get(), computeShader.get(), 8, 8, 1);
              boxFilter.pipeline = device->createComputePipeline(pipelineDesc);
          }
-@@ -290,7 +349,7 @@ namespace RT64 {
+@@ -290,7 +362,7 @@ namespace RT64 {
              layoutBuilder.end();
              compose.pipelineLayout = layoutBuilder.create(device);
  
@@ -18096,7 +18413,7 @@ index d1c5273..469fafa 100644
              RenderGraphicsPipelineDesc pipelineDesc;
              pipelineDesc.pipelineLayout = compose.pipelineLayout.get();
              pipelineDesc.renderTargetBlend[0] = RenderBlendDesc::AlphaBlend();
-@@ -350,7 +409,7 @@ namespace RT64 {
+@@ -350,7 +422,7 @@ namespace RT64 {
              layoutBuilder.end();
              idle.pipelineLayout = layoutBuilder.create(device);
  
@@ -18105,7 +18422,7 @@ index d1c5273..469fafa 100644
              RenderComputePipelineDesc pipelineDesc(idle.pipelineLayout.get(), computeShader.get(), 1, 1, 1);
              idle.pipeline = device->createComputePipeline(pipelineDesc);
          }
-@@ -363,7 +422,7 @@ namespace RT64 {
+@@ -363,7 +435,7 @@ namespace RT64 {
              layoutBuilder.end();
              fbChangesClear.pipelineLayout = layoutBuilder.create(device);
  
@@ -18114,7 +18431,7 @@ index d1c5273..469fafa 100644
              RenderComputePipelineDesc pipelineDesc(fbChangesClear.pipelineLayout.get(), computeShader.get(), 1, 1, 1);
              fbChangesClear.pipeline = device->createComputePipeline(pipelineDesc);
          }
-@@ -380,10 +439,10 @@ namespace RT64 {
+@@ -380,10 +452,10 @@ namespace RT64 {
              fbReadAnyChanges.pipelineLayout = layoutBuilder.create(device);
              fbReadAnyFull.pipelineLayout = layoutBuilder.create(device);
  
@@ -18127,7 +18444,7 @@ index d1c5273..469fafa 100644
              fbReadAnyFull.pipeline = device->createComputePipeline(RenderComputePipelineDesc(fbReadAnyFull.pipelineLayout.get(), fullShader.get(), 8, 8, 1));
          }
  
-@@ -396,7 +455,7 @@ namespace RT64 {
+@@ -396,7 +468,7 @@ namespace RT64 {
              layoutBuilder.end();
              fbReinterpret.pipelineLayout = layoutBuilder.create(device);
  
@@ -18136,7 +18453,7 @@ index d1c5273..469fafa 100644
              RenderComputePipelineDesc pipelineDesc(fbReinterpret.pipelineLayout.get(), computeShader.get(), 8, 8, 1);
              fbReinterpret.pipeline = device->createComputePipeline(pipelineDesc);
          }
-@@ -414,13 +473,13 @@ namespace RT64 {
+@@ -414,13 +486,13 @@ namespace RT64 {
              fbWriteDepth.pipelineLayout = layoutBuilder.create(device);
              fbWriteDepthMS.pipelineLayout = layoutBuilder.create(device);
  
@@ -18153,7 +18470,7 @@ index d1c5273..469fafa 100644
              fbWriteDepthMS.pipeline = device->createComputePipeline(RenderComputePipelineDesc(fbWriteDepthMS.pipelineLayout.get(), depthShaderMS.get(), 8, 8, 1));
          }
  
-@@ -433,7 +492,7 @@ namespace RT64 {
+@@ -433,7 +505,7 @@ namespace RT64 {
              layoutBuilder.end();
              gaussianFilterRGB3x3.pipelineLayout = layoutBuilder.create(device);
  
@@ -18162,7 +18479,7 @@ index d1c5273..469fafa 100644
              RenderComputePipelineDesc pipelineDesc(gaussianFilterRGB3x3.pipelineLayout.get(), computeShader.get(), 8, 8, 1);
              gaussianFilterRGB3x3.pipeline = device->createComputePipeline(pipelineDesc);
          }
-@@ -447,7 +506,7 @@ namespace RT64 {
+@@ -447,7 +519,7 @@ namespace RT64 {
              layoutBuilder.end();
              histogramAverage.pipelineLayout = layoutBuilder.create(device);
  
@@ -18171,7 +18488,7 @@ index d1c5273..469fafa 100644
              RenderComputePipelineDesc pipelineDesc(histogramAverage.pipelineLayout.get(), computeShader.get(), 8, 8, 1);
              histogramAverage.pipeline = device->createComputePipeline(pipelineDesc);
          }
-@@ -460,7 +519,7 @@ namespace RT64 {
+@@ -460,7 +532,7 @@ namespace RT64 {
              layoutBuilder.end();
              histogramClear.pipelineLayout = layoutBuilder.create(device);
  
@@ -18180,7 +18497,7 @@ index d1c5273..469fafa 100644
              RenderComputePipelineDesc pipelineDesc(histogramClear.pipelineLayout.get(), computeShader.get(), 8, 8, 1);
              histogramClear.pipeline = device->createComputePipeline(pipelineDesc);
          }
-@@ -474,7 +533,7 @@ namespace RT64 {
+@@ -474,7 +546,7 @@ namespace RT64 {
              layoutBuilder.end();
              histogramSet.pipelineLayout = layoutBuilder.create(device);
  
@@ -18189,7 +18506,7 @@ index d1c5273..469fafa 100644
              RenderComputePipelineDesc pipelineDesc(histogramSet.pipelineLayout.get(), computeShader.get(), 1, 1, 1);
              histogramSet.pipeline = device->createComputePipeline(pipelineDesc);
          }
-@@ -488,7 +547,7 @@ namespace RT64 {
+@@ -488,7 +560,7 @@ namespace RT64 {
              layoutBuilder.end();
              luminanceHistogram.pipelineLayout = layoutBuilder.create(device);
  
@@ -18198,7 +18515,7 @@ index d1c5273..469fafa 100644
              RenderComputePipelineDesc pipelineDesc(luminanceHistogram.pipelineLayout.get(), computeShader.get(), 8, 8, 1);
              luminanceHistogram.pipeline = device->createComputePipeline(pipelineDesc);
          }
-@@ -502,7 +561,7 @@ namespace RT64 {
+@@ -502,7 +574,7 @@ namespace RT64 {
              layoutBuilder.end();
              rspModify.pipelineLayout = layoutBuilder.create(device);
  
@@ -18207,7 +18524,7 @@ index d1c5273..469fafa 100644
              RenderComputePipelineDesc pipelineDesc(rspModify.pipelineLayout.get(), computeShader.get(), 64, 1, 1);
              rspModify.pipeline = device->createComputePipeline(pipelineDesc);
          }
-@@ -511,12 +570,12 @@ namespace RT64 {
+@@ -511,12 +583,12 @@ namespace RT64 {
          {
              RSPProcessDescriptorSet descriptorSet;
              layoutBuilder.begin();
@@ -18222,7 +18539,7 @@ index d1c5273..469fafa 100644
              RenderComputePipelineDesc pipelineDesc(rspProcess.pipelineLayout.get(), computeShader.get(), 64, 1, 1);
              rspProcess.pipeline = device->createComputePipeline(pipelineDesc);
          }
-@@ -530,7 +589,7 @@ namespace RT64 {
+@@ -530,7 +602,7 @@ namespace RT64 {
              layoutBuilder.end();
              rspSmoothNormal.pipelineLayout = layoutBuilder.create(device);
  
@@ -18231,7 +18548,7 @@ index d1c5273..469fafa 100644
              RenderComputePipelineDesc pipelineDesc(rspSmoothNormal.pipelineLayout.get(), computeShader.get(), 64, 1, 1);
              rspSmoothNormal.pipeline = device->createComputePipeline(pipelineDesc);
          }
-@@ -539,12 +598,12 @@ namespace RT64 {
+@@ -539,12 +611,12 @@ namespace RT64 {
          {
              RSPWorldDescriptorSet descriptorSet;
              layoutBuilder.begin();
@@ -18246,7 +18563,7 @@ index d1c5273..469fafa 100644
              RenderComputePipelineDesc pipelineDesc(rspWorld.pipelineLayout.get(), computeShader.get(), 64, 1, 1);
              rspWorld.pipeline = device->createComputePipeline(pipelineDesc);
          }
-@@ -558,7 +617,7 @@ namespace RT64 {
+@@ -558,7 +630,7 @@ namespace RT64 {
              layoutBuilder.end();
              textureCopy.pipelineLayout = layoutBuilder.create(device);
  
@@ -18255,7 +18572,7 @@ index d1c5273..469fafa 100644
              RenderGraphicsPipelineDesc pipelineDesc;
              pipelineDesc.pipelineLayout = textureCopy.pipelineLayout.get();
              pipelineDesc.renderTargetBlend[0] = RenderBlendDesc::Copy();
-@@ -578,15 +637,15 @@ namespace RT64 {
+@@ -578,15 +650,15 @@ namespace RT64 {
              layoutBuilder.end();
              textureDecode.pipelineLayout = layoutBuilder.create(device);
  
@@ -18274,7 +18591,7 @@ index d1c5273..469fafa 100644
  
              VideoInterfaceDescriptorSet nearestDescriptorSet(samplerLibrary.nearest.borderBorder.get());
              VideoInterfaceDescriptorSet linearDescriptorSet(samplerLibrary.linear.borderBorder.get());
-@@ -599,7 +658,7 @@ namespace RT64 {
+@@ -599,7 +671,7 @@ namespace RT64 {
              RenderGraphicsPipelineDesc pipelineDesc;
              pipelineDesc.vertexShader = fullScreenVertexShader.get();
              pipelineDesc.pixelShader = regularShader.get();
@@ -18283,7 +18600,7 @@ index d1c5273..469fafa 100644
              pipelineDesc.renderTargetBlend[0] = RenderBlendDesc::Copy();
              pipelineDesc.renderTargetCount = 1;
              pipelineDesc.pipelineLayout = videoInterfaceNearest.pipelineLayout.get();
-@@ -632,7 +691,7 @@ namespace RT64 {
+@@ -632,7 +704,7 @@ namespace RT64 {
          RenderPipelineLayoutBuilder layoutBuilder;
  
          // Create shaders shared across all pipelines.
@@ -18292,7 +18609,7 @@ index d1c5273..469fafa 100644
  
          // Select shader blobs based on sample count.
          const void *TextureResolvePSBlob = nullptr;
-@@ -717,6 +776,41 @@ namespace RT64 {
+@@ -717,6 +789,41 @@ namespace RT64 {
          }
          else
  #   endif
@@ -18334,7 +18651,7 @@ index d1c5273..469fafa 100644
          if (shaderFormat == RenderShaderFormat::SPIRV) {
              RtCopyDepthToColorPSBlob = RtCopyDepthToColorPSBlobSPIRV;
              RtCopyDepthToColorPSBlobSize = std::size(RtCopyDepthToColorPSBlobSPIRV);
-@@ -750,6 +844,7 @@ namespace RT64 {
+@@ -750,6 +857,7 @@ namespace RT64 {
                  break;
              }
          }
@@ -18342,7 +18659,7 @@ index d1c5273..469fafa 100644
          else {
              assert(false && "Unknown shader format.");
          }
-@@ -764,7 +859,7 @@ namespace RT64 {
+@@ -764,7 +872,7 @@ namespace RT64 {
              fbChangesDrawColor.pipelineLayout = layoutBuilder.create(device);
              fbChangesDrawDepth.pipelineLayout = layoutBuilder.create(device);
  
@@ -18351,7 +18668,7 @@ index d1c5273..469fafa 100644
              RenderGraphicsPipelineDesc pipelineDesc;
              pipelineDesc.pipelineLayout = fbChangesDrawColor.pipelineLayout.get();
              pipelineDesc.renderTargetBlend[0] = RenderBlendDesc::Copy();
-@@ -775,13 +870,13 @@ namespace RT64 {
+@@ -775,13 +883,13 @@ namespace RT64 {
              pipelineDesc.multisampling = multisampling;
              fbChangesDrawColor.pipeline = device->createGraphicsPipeline(pipelineDesc);
  
@@ -18367,7 +18684,7 @@ index d1c5273..469fafa 100644
              fbChangesDrawDepth.pipeline = device->createGraphicsPipeline(pipelineDesc);
          }
  
-@@ -818,7 +913,7 @@ namespace RT64 {
+@@ -818,7 +926,7 @@ namespace RT64 {
              pipelineDesc.depthEnabled = true;
              pipelineDesc.depthFunction = RenderComparisonFunction::ALWAYS;
              pipelineDesc.depthWriteEnabled = true;
@@ -18376,7 +18693,61 @@ index d1c5273..469fafa 100644
              pipelineDesc.pipelineLayout = rtCopyColorToDepth.pipelineLayout.get();
              pipelineDesc.pixelShader = colorToDepthShader.get();
              pipelineDesc.multisampling = RenderMultisampling();
-@@ -840,7 +935,7 @@ namespace RT64 {
+@@ -832,6 +940,53 @@ namespace RT64 {
+             }
+         }
+ 
++        // Copy a depth group's depth where its own triangles land (RenderTarget::beginDepthGroupCopy()): the group's calls are
++        // drawn again with their own positions, and each sample they cover takes the depth of the input at that sample.
++        {
++            static const RenderInputSlot DepthGroupCopyInputSlots[1] = {
++                RenderInputSlot(0, RenderFormatSize(RenderFormat::R32G32B32A32_FLOAT))
++            };
++
++            static const RenderInputElement DepthGroupCopyInputElements[1] = {
++                RenderInputElement("POSITION", 0, 0, RenderFormat::R32G32B32A32_FLOAT, 0, 0)
++            };
++
++            RenderTargetCopyDescriptorSet descriptorSet;
++            layoutBuilder.begin();
++            layoutBuilder.addDescriptorSet(descriptorSet);
++            layoutBuilder.addPushConstant(0, 0, sizeof(interop::DepthGroupCopyCB), RenderShaderStageFlag::VERTEX);
++            layoutBuilder.end();
++            depthGroupCopy.pipelineLayout = layoutBuilder.create(device);
++            depthGroupCopyMS.pipelineLayout = layoutBuilder.create(device);
++
++            std::unique_ptr<RenderShader> vertexShader = device->createShader(CREATE_SHADER_INPUTS(DepthGroupCopyVS, "VSMain", shaderFormat));
++            std::unique_ptr<RenderShader> pixelShader = device->createShader(CREATE_SHADER_INPUTS(DepthGroupCopyPS, "PSMain", shaderFormat));
++            RenderGraphicsPipelineDesc pipelineDesc;
++            pipelineDesc.inputSlots = DepthGroupCopyInputSlots;
++            pipelineDesc.inputSlotsCount = uint32_t(std::size(DepthGroupCopyInputSlots));
++            pipelineDesc.inputElements = DepthGroupCopyInputElements;
++            pipelineDesc.inputElementsCount = uint32_t(std::size(DepthGroupCopyInputElements));
++            pipelineDesc.renderTargetBlend[0] = RenderBlendDesc::Copy();
++            pipelineDesc.renderTargetFormat[0] = RenderTarget::colorBufferFormat(usesHDR);
++            pipelineDesc.renderTargetCount = 1;
++            pipelineDesc.depthEnabled = true;
++            pipelineDesc.depthFunction = RenderComparisonFunction::ALWAYS;
++            pipelineDesc.depthWriteEnabled = true;
++            pipelineDesc.depthTargetFormat = RenderTarget::depthBufferFormat();
++            pipelineDesc.vertexShader = vertexShader.get();
++            pipelineDesc.pipelineLayout = depthGroupCopy.pipelineLayout.get();
++            pipelineDesc.pixelShader = pixelShader.get();
++            depthGroupCopy.pipeline = device->createGraphicsPipeline(pipelineDesc);
++
++            if (multisampling.sampleCount > RenderSampleCount::COUNT_1) {
++                std::unique_ptr<RenderShader> pixelShaderMS = device->createShader(CREATE_SHADER_INPUTS(DepthGroupCopyPSMS, "PSMain", shaderFormat));
++                pipelineDesc.pipelineLayout = depthGroupCopyMS.pipelineLayout.get();
++                pipelineDesc.pixelShader = pixelShaderMS.get();
++                pipelineDesc.multisampling = multisampling;
++                depthGroupCopyMS.pipeline = device->createGraphicsPipeline(pipelineDesc);
++            }
++        }
++
+         // Post process.
+         {
+             PostProcessDescriptorSet descriptorSet(samplerLibrary);
+@@ -840,7 +995,7 @@ namespace RT64 {
              layoutBuilder.end();
              postProcess.pipelineLayout = layoutBuilder.create(device);
  
@@ -18385,7 +18756,7 @@ index d1c5273..469fafa 100644
              RenderGraphicsPipelineDesc pipelineDesc;
              pipelineDesc.pipelineLayout = postProcess.pipelineLayout.get();
              pipelineDesc.renderTargetBlend[0] = RenderBlendDesc::AlphaBlend();
-@@ -855,17 +950,25 @@ namespace RT64 {
+@@ -855,17 +1010,25 @@ namespace RT64 {
          // Raytracing debug.
          {
              FramebufferRendererDescriptorCommonSet descriptorCommonSet(samplerLibrary, deviceCapabilities.raytracing);
@@ -18415,7 +18786,7 @@ index d1c5273..469fafa 100644
              RenderGraphicsPipelineDesc pipelineDesc;
              pipelineDesc.pipelineLayout = debug.pipelineLayout.get();
              pipelineDesc.renderTargetBlend[0] = RenderBlendDesc::AlphaBlend();
-@@ -889,10 +992,10 @@ namespace RT64 {
+@@ -889,10 +1052,10 @@ namespace RT64 {
              rspVertexTestZ.pipelineLayout = layoutBuilder.create(device);
              rspVertexTestZMS.pipelineLayout = layoutBuilder.create(device);
  
@@ -18428,6 +18799,19 @@ index d1c5273..469fafa 100644
              rspVertexTestZMS.pipeline = device->createComputePipeline(RenderComputePipelineDesc(rspVertexTestZMS.pipelineLayout.get(), computeShaderMS.get(), 1, 1, 1));
          }
  
+diff --git a/src/render/rt64_shader_library.h b/src/render/rt64_shader_library.h
+index 641f3ec..c198629 100644
+--- a/src/render/rt64_shader_library.h
++++ b/src/render/rt64_shader_library.h
+@@ -47,6 +47,8 @@ namespace RT64 {
+         ShaderRecord rspVertexTestZ;
+         ShaderRecord rspVertexTestZMS;
+         ShaderRecord rspWorld;
++        ShaderRecord depthGroupCopy;
++        ShaderRecord depthGroupCopyMS;
+         ShaderRecord rtCopyColorToDepth;
+         ShaderRecord rtCopyDepthToColor;
+         ShaderRecord rtCopyColorToDepthMS;
 diff --git a/src/render/rt64_texture_cache.cpp b/src/render/rt64_texture_cache.cpp
 index 0848f3e..0c4513b 100644
 --- a/src/render/rt64_texture_cache.cpp
@@ -18902,6 +19286,63 @@ index 87725c0..9dd3a6d 100644
  
  [numthreads(BLOCK_SIZE, BLOCK_SIZE, 1)]
  void CSMain(uint2 coord : SV_DispatchThreadID) {
+diff --git a/src/shaders/DepthGroupCopyPS.hlsl b/src/shaders/DepthGroupCopyPS.hlsl
+new file mode 100644
+index 0000000..654ee31
+--- /dev/null
++++ b/src/shaders/DepthGroupCopyPS.hlsl
+@@ -0,0 +1,25 @@
++//
++// RT64
++//
++
++// A depth group's copy (RenderTarget::beginDepthGroupCopy()): each sample the draw covers takes the input's depth at
++// that sample, exactly. With MULTISAMPLING the shader runs once per sample (SV_SampleIndex).
++#ifdef MULTISAMPLING
++Texture2DMS<float> gInput : register(t1);
++#else
++Texture2D<float> gInput : register(t1);
++#endif
++
++float4 PSMain(in float4 pos : SV_Position
++#ifdef MULTISAMPLING
++    , in uint sampleIndex : SV_SampleIndex
++#endif
++    , out float resultDepth : SV_DEPTH) : SV_TARGET
++{
++#ifdef MULTISAMPLING
++    resultDepth = gInput.Load(int2(pos.xy), sampleIndex);
++#else
++    resultDepth = gInput.Load(int3(pos.xy, 0));
++#endif
++    return 0.0f;
++}
+diff --git a/src/shaders/DepthGroupCopyVS.hlsl b/src/shaders/DepthGroupCopyVS.hlsl
+new file mode 100644
+index 0000000..9388aa8
+--- /dev/null
++++ b/src/shaders/DepthGroupCopyVS.hlsl
+@@ -0,0 +1,20 @@
++//
++// RT64
++//
++
++#include "shared/rt64_depth_group_copy.h"
++
++[[vk::push_constant]] ConstantBuffer<DepthGroupCopyCB> gConstants : register(b0);
++
++// A depth group's copy (gEXPushDepth; RenderTarget::beginDepthGroupCopy()) draws the group's own triangles again, placed
++// as RasterVS places them, so that it covers every sample the group's draws can write. Its depth is the middle of the
++// clip range, so only a vertex behind the camera clips it: it covers whatever the draws themselves cover after clipping.
++void VSMain(in float4 iPosition : POSITION, out float4 oPosition : SV_POSITION) {
++    float4 ndcPos = iPosition;
++    ndcPos.xy -= gConstants.resolution / 2.0f;
++    ndcPos.xy /= float2(gConstants.resolution.x / 2.0f, gConstants.resolution.y / -2.0f);
++    ndcPos.xyz *= ndcPos.w;
++    ndcPos.xy = (ndcPos.xy * gConstants.screenScale) + gConstants.screenOffset * ndcPos.w;
++    ndcPos.z = 0.5f * ndcPos.w;
++    oPosition = ndcPos;
++}
 diff --git a/src/shaders/FbReadAnyChangesCS.hlsl b/src/shaders/FbReadAnyChangesCS.hlsl
 index 88f7929..00457ea 100644
 --- a/src/shaders/FbReadAnyChangesCS.hlsl
@@ -20804,6 +21245,37 @@ index 0000000..3b0d71c
 +uint loadUintSiz(Buffer<uint> buffer, uint index, uint siz) { return buffer[index]; }
 +void storeUint16(RWBuffer<uint> buffer, uint index, uint value) { buffer[index] = value; }
 +void storeUintSiz(RWBuffer<uint> buffer, uint index, uint value, uint siz) { buffer[index] = value; }
++#endif
+diff --git a/src/shared/rt64_depth_group_copy.h b/src/shared/rt64_depth_group_copy.h
+new file mode 100644
+index 0000000..0ee0cef
+--- /dev/null
++++ b/src/shared/rt64_depth_group_copy.h
+@@ -0,0 +1,25 @@
++//
++// RT64
++//
++
++#pragma once
++
++#include "shared/rt64_hlsl.h"
++
++#ifdef HLSL_CPU
++namespace interop {
++#endif
++    // A depth group's copy draw (DepthGroupCopyVS.hlsl): the framebuffer's resolution as RasterVS reads it from FbParams,
++    // and the call's screen scale and offset, so that it lands where the call's own draw did.
++    struct DepthGroupCopyCB {
++        float2 resolution;
++        float2 screenScale;
++        float2 screenOffset;
++        float2 padding;
++    };
++#ifdef HLSL_CPU
++    static_assert(sizeof(DepthGroupCopyCB) == 32, "DepthGroupCopyCB must keep the layout WGSL gives it.");
++#endif
++#ifdef HLSL_CPU
++};
 +#endif
 diff --git a/src/shared/rt64_gpu_tile.h b/src/shared/rt64_gpu_tile.h
 index 4548f15..11ffa56 100644
