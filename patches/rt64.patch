@@ -1,4 +1,4 @@
-rt64: https://github.com/n64hub/rt64-web 1af47e05c402c1e9a7009a1b06b0365cd0fbf838
+rt64: https://github.com/n64hub/rt64-web 530d95b5f67d35abbf435fac328003eea1553f77
 on upstream 5473732a822a4423b5696e7cb18fecc425a59875 (tools/export_patches.sh)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
@@ -9493,7 +9493,7 @@ index 3227ab1..5d026a1 100644
                      skipInterpolation();
                      notifyPresentId(present);
 diff --git a/src/hle/rt64_present_queue.h b/src/hle/rt64_present_queue.h
-index e08b02c..4fe9d30 100644
+index e08b02c..9ace9fc 100644
 --- a/src/hle/rt64_present_queue.h
 +++ b/src/hle/rt64_present_queue.h
 @@ -4,6 +4,10 @@
@@ -9515,7 +9515,7 @@ index e08b02c..4fe9d30 100644
  
  #define PRESENT_QUEUE_SIZE 4
  
-@@ -57,6 +62,60 @@ namespace RT64 {
+@@ -57,6 +62,61 @@ namespace RT64 {
          Timestamp presentTimestamp;
          VIHistory viHistory;
          bool presentWaitEnabled = false;
@@ -9541,17 +9541,6 @@ index e08b02c..4fe9d30 100644
 +        // waitForOriginalSlot()'s window: the frames in it, and the shortest any of them waited for its slot.
 +        uint32_t originalSlotCount = 0;
 +        std::chrono::nanoseconds originalSlotSpare = {};
-+        // newestFrameFirst's refreshes on the desktop (threadPresent()): the refresh the last game frame's first present
-+        // was shown at, how many presents that frame had, and the game's frame period, measured over the frames queued
-+        // since frameAnchor (frameAnchorCount of them) a period apart. presentLog: RT64_FRAME_LOG prints a line per present.
-+        bool presentLog = false;
-+        Timestamp frameRefresh;
-+        uint32_t frameRefreshCount = 0;
-+        Timestamp presentRefresh;
-+        Timestamp frameAnchor;
-+        Timestamp frameLastQueued;
-+        uint32_t frameAnchorCount = 0;
-+        std::array<Timestamp, PRESENT_QUEUE_SIZE> queuedAt;
 +
 +        // present-stats (?present-stats): when each present was queued, and where the present thread's time went in the
 +        // game frames since it last waited for one or dropped one, which it prints at each one it drops (threadLoop()).
@@ -9563,6 +9552,18 @@ index e08b02c..4fe9d30 100644
 +        uint32_t busyFrames = 0;
 +        bool lastPresentDropped = false;
 +        Timestamp busyStart;
++
++        // newestFrameFirst's refreshes on the desktop (threadPresent()): the refresh the last game frame's first present
++        // was shown at, how many presents that frame had, and the game's frame period, measured over the frames queued
++        // since frameAnchor (frameAnchorCount of them) a period apart. presentLog: RT64_FRAME_LOG prints a line per present.
++        bool presentLog = false;
++        Timestamp frameRefresh;
++        uint32_t frameRefreshCount = 0;
++        Timestamp presentRefresh;
++        Timestamp frameAnchor;
++        Timestamp frameLastQueued;
++        uint32_t frameAnchorCount = 0;
++        std::array<Timestamp, PRESENT_QUEUE_SIZE> queuedAt;
 +
 +        // Adds the time until the end of its scope to a phase, while present-stats is on.
 +        struct PhaseTimer {
@@ -9576,7 +9577,7 @@ index e08b02c..4fe9d30 100644
  
          PresentQueue();
          ~PresentQueue();
-@@ -69,6 +128,10 @@ namespace RT64 {
+@@ -69,6 +129,10 @@ namespace RT64 {
          void setup(const External &ext);
          void threadPresent(const Present &present, bool &swapChainValid);
          void skipInterpolation();
