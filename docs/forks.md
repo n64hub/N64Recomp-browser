@@ -1906,6 +1906,18 @@ e68dd3a                Filtering, Nearest over the frontend's Original) never re
                        parse_config_option_json_value that Rush 2's port changes. A desktop file saved before it still
                        holds every option until its next save. Bindings are still saved in full on a desktop build:
                        Rush 2049's port patches the lines 3993399's guard is on
+N64ModernRuntime       delay_vis(by) (ULTRAMODERN_DELAY_VIS): every VI from the next one on, and the count with them,
+2e60d55, d8ef143,      moves by that much, so a game moves its own frame clock; 0 unless called, every VI on its time.
+bb3a671, 771eab2       The Mario Party engine's netplay slows a copy ahead of the others by its pace: two Mario Party 3
+                       copies in a match, one with its clock 1% fast, 3 minutes: without it the fast copy waited for
+                       the other 17 ms of each 33 ms frame (p95 32), with it 1.5 ms as the other; neither missed a
+                       frame. The part short of a VI is in get_start()'s body and the whole VIs move total_vis in one
+                       line at the end of the VI loop, which counts that VI again on the moved clock (counted from the
+                       start, a VI that woke a little late was one too many and the next came a VI late: 21 frames
+                       missed in 3 minutes): off the lines that time and count VIs, which Rush 2's, Rush 2049's, SSSV's
+                       and DKR's ports rewrite (SSSV's time_since_start() too), and the declarations after the header's
+                       namespace, not after sleep_until; and 60 VIs a second in it, not get_speed_multiplier(), which
+                       Rogue Squadron's runtime has none of
 rt64 04b4dd1           RT64_INTERPOLATE_RECT_SCROLLS: look-alikes that moved farther than their side pair by the far
                        move they share, a rect left by the move of the paired look-alike nearest it on the screen, and
                        a rect's own (drawn in the same order) is reserved for it: Mario Party 2's tree room turns
