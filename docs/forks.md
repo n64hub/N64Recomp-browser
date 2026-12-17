@@ -1906,6 +1906,11 @@ e68dd3a                Filtering, Nearest over the frontend's Original) never re
                        parse_config_option_json_value that Rush 2's port changes. A desktop file saved before it still
                        holds every option until its next save. Bindings are still saved in full on a desktop build:
                        Rush 2049's port patches the lines 3993399's guard is on
+N64ModernRuntime       delay_vis(by) (ULTRAMODERN_DELAY_VIS): every VI from the next one on, and the count with them,
+2e60d55                moves by that much, so a game moves its own frame clock; 0 unless called, every VI on its time.
+                       The Mario Party engine's netplay slows a copy ahead of the others by its pace: two Mario Party 3
+                       copies in a match, one with its clock 1% fast, missed a frame 10 times in 3 minutes on the fast
+                       copy and 5 on the other without it, 1 and 2 with it; the longest hitch 69 ms, then 26
 rt64 04b4dd1           RT64_INTERPOLATE_RECT_SCROLLS: look-alikes that moved farther than their side pair by the far
                        move they share, a rect left by the move of the paired look-alike nearest it on the screen, and
                        a rect's own (drawn in the same order) is reserved for it: Mario Party 2's tree room turns

@@ -1,4 +1,4 @@
-N64ModernRuntime: https://github.com/n64hub/N64ModernRuntime-web e68dd3a5727e215ba44ff880719d72f4702f154b
+N64ModernRuntime: https://github.com/n64hub/N64ModernRuntime-web 2e60d5525eb46a542094d4a3288c36f64d637365
 on upstream cdf5abbd5026fef5c364c676e4667c45e42b6863 (tools/export_patches.sh)
 
 diff --git a/librecomp/CMakeLists.txt b/librecomp/CMakeLists.txt
@@ -20663,7 +20663,7 @@ index 31eb106..05ea2ad 100644
      int32_t sp;
  } OSThread;
 diff --git a/ultramodern/include/ultramodern/ultramodern.hpp b/ultramodern/include/ultramodern/ultramodern.hpp
-index 46aea61..864b399 100644
+index 46aea61..020cd46 100644
 --- a/ultramodern/include/ultramodern/ultramodern.hpp
 +++ b/ultramodern/include/ultramodern/ultramodern.hpp
 @@ -2,6 +2,7 @@
@@ -20674,7 +20674,19 @@ index 46aea61..864b399 100644
  #include <cassert>
  #include <stdexcept>
  #include <span>
-@@ -144,6 +145,14 @@ struct gfx_callbacks_t {
+@@ -109,6 +110,11 @@ std::chrono::high_resolution_clock::duration time_since_start();
+ void measure_input_latency();
+ void sleep_milliseconds(uint32_t millis);
+ void sleep_until(const std::chrono::high_resolution_clock::time_point& time_point);
++// Every VI from the next one on comes this much later (earlier, if negative) than it would have: the VI clock, and so
++// the game's frames, move by it. Any thread. For a game kept in step with other copies of itself (netplay), whose copy
++// ahead of the others slows by a little each frame. ULTRAMODERN_DELAY_VIS says a runtime has it.
++void delay_vis(std::chrono::microseconds by);
++#define ULTRAMODERN_DELAY_VIS 1
+ 
+ // Graphics
+ uint32_t get_target_framerate(uint32_t original);
+@@ -144,6 +150,14 @@ struct gfx_callbacks_t {
  };
  
  bool is_game_started();
@@ -20819,10 +20831,18 @@ index 0000000..be6c588
 +
 +#endif
 diff --git a/ultramodern/src/events.cpp b/ultramodern/src/events.cpp
-index 17d7a47..7a58fb0 100644
+index 17d7a47..9c379fd 100644
 --- a/ultramodern/src/events.cpp
 +++ b/ultramodern/src/events.cpp
-@@ -39,7 +39,11 @@ struct DummyWorkloadAction {
+@@ -8,6 +8,7 @@
+ #include <mutex>
+ #include <queue>
+ #include <cstring>
++#include <algorithm>
+ 
+ #include "blockingconcurrentqueue.h"
+ 
+@@ -39,7 +40,11 @@ struct DummyWorkloadAction {
      int32_t fb_address;
  };
  
@@ -20835,7 +20855,7 @@ index 17d7a47..7a58fb0 100644
  
  struct ViState {
      const OSViMode* mode = nullptr;
-@@ -54,6 +58,44 @@ struct ViState {
+@@ -54,6 +59,44 @@ struct ViState {
  #define VI_STATE_BLACK 0x20
  #define VI_STATE_REPEATLINE 0x40
  
@@ -20880,7 +20900,7 @@ index 17d7a47..7a58fb0 100644
  static struct {
      struct {
          std::thread thread;
-@@ -70,6 +112,9 @@ static struct {
+@@ -70,6 +113,9 @@ static struct {
              return &states[cur_state];
          }
          void update_vi() {
@@ -20890,7 +20910,7 @@ index 17d7a47..7a58fb0 100644
              ViState* next_state = get_next_state();
              const OSViMode* next_mode = next_state->mode;
              if (next_mode == nullptr) {
-@@ -137,7 +182,7 @@ static struct {
+@@ -137,7 +183,7 @@ static struct {
      // The same message queue may be used for multiple events, so share a mutex for all of them
      std::mutex message_mutex;
      uint8_t* rdram;
@@ -20899,8 +20919,20 @@ index 17d7a47..7a58fb0 100644
      moodycamel::BlockingConcurrentQueue<OSTask*> sp_task_queue{};
      moodycamel::ConcurrentQueue<OSThread*> deleted_threads{};
  } events_context{};
-@@ -180,6 +225,195 @@ uint64_t total_vis = 0;
+@@ -178,8 +224,207 @@ extern "C" void osViSetEvent(RDRAM_ARG PTR(OSMesgQueue) mq_, OSMesg msg, u32 ret
  
+ uint64_t total_vis = 0;
+ 
++// How far delay_vis() has moved the VI clock, in microseconds: every VI comes this much later than its time from the
++// start. A game kept in step with other copies of itself (netplay) moves it: a copy whose clock runs ahead of the
++// others' slows by a little each frame instead of stopping to wait for them. 0, every VI on its time, unless something
++// calls delay_vis().
++std::atomic<int64_t> vi_delay_us = 0;
++
++void ultramodern::delay_vis(std::chrono::microseconds by) {
++    vi_delay_us.fetch_add(by.count(), std::memory_order_relaxed);
++}
++
  
  extern std::atomic_bool exited;
 +
@@ -21095,7 +21127,17 @@ index 17d7a47..7a58fb0 100644
  extern moodycamel::LightweightSemaphore graphics_shutdown_ready;
  
  void set_dummy_vi(bool odd);
-@@ -209,10 +443,31 @@ void vi_thread_func() {
+@@ -196,6 +441,9 @@ void vi_thread_func() {
+     while (!exited) {
+         // Determine the next VI time (more accurate than adding 16ms each VI interrupt)
+         auto next = ultramodern::get_start() + (total_vis * 1000000us) / (60 * ultramodern::get_speed_multiplier());
++        // The clock delay_vis() moved, read once, so this VI's wait and its count below go by the same clock.
++        const auto vi_delay = std::chrono::microseconds(vi_delay_us.load(std::memory_order_relaxed));
++        next += vi_delay;
+         //if (next > std::chrono::high_resolution_clock::now()) {
+         //    printf("Sleeping for %" PRIu64 " us to get from %" PRIu64 " us to %" PRIu64 " us \n",
+         //        (next - std::chrono::high_resolution_clock::now()) / 1us,
+@@ -209,10 +457,35 @@ void vi_thread_func() {
              // printf("Skipping the next VI wait\n");
              next = std::chrono::high_resolution_clock::now();
          }
@@ -21114,7 +21156,8 @@ index 17d7a47..7a58fb0 100644
 +        }
 +#endif
          ultramodern::sleep_until(next);
-         auto time_now = ultramodern::time_since_start();
+-        auto time_now = ultramodern::time_since_start();
++        auto time_now = ultramodern::time_since_start() - vi_delay;
          // Calculate how many VIs have passed
          uint64_t new_total_vis = (time_now * (60 * ultramodern::get_speed_multiplier()) / 1000ms) + 1;
 +#if defined(__EMSCRIPTEN_PTHREADS__)
@@ -21124,10 +21167,14 @@ index 17d7a47..7a58fb0 100644
 +            new_total_vis = std::max(new_total_vis, total_vis + 1);
 +        }
 +#endif
++        // A clock moved later while this VI waited for its time would count it as the one before it again.
++        if (vi_delay_us.load(std::memory_order_relaxed) != vi_delay.count()) {
++            new_total_vis = std::max(new_total_vis, total_vis + 1);
++        }
          if (new_total_vis > total_vis + 1) {
              //printf("Skipped % " PRId64 " frames in VI interupt thread!\n", new_total_vis - total_vis - 1);
          }
-@@ -227,12 +482,20 @@ void vi_thread_func() {
+@@ -227,12 +500,20 @@ void vi_thread_func() {
              events_context.action_queue.enqueue(DummyWorkloadAction{events_context.vi.get_next_state()->framebuffer});
          }
  
@@ -21148,7 +21195,7 @@ index 17d7a47..7a58fb0 100644
  
          // If the game has started, handle sending VI and AI events.
          if (ultramodern::is_game_started()) {
-@@ -261,12 +524,24 @@ void vi_thread_func() {
+@@ -261,12 +542,24 @@ void vi_thread_func() {
  }
  
  void sp_complete() {
@@ -21173,7 +21220,7 @@ index 17d7a47..7a58fb0 100644
      uint8_t* rdram = events_context.rdram;
      std::lock_guard lock{ events_context.message_mutex };
      ultramodern::enqueue_external_message_src(events_context.dp.mq, events_context.dp.msg, false, ultramodern::EventMessageSource::Dp);
-@@ -327,6 +602,15 @@ void ultramodern::trigger_config_action() {
+@@ -327,6 +620,15 @@ void ultramodern::trigger_config_action() {
      events_context.action_queue.enqueue(UpdateConfigAction{});
  }
  
@@ -21189,7 +21236,7 @@ index 17d7a47..7a58fb0 100644
  std::atomic<ultramodern::renderer::SetupResult> renderer_setup_result = ultramodern::renderer::SetupResult::Success;
  std::atomic<ultramodern::renderer::GraphicsApi> renderer_chosen_api = ultramodern::renderer::GraphicsApi::Auto;
  
-@@ -361,6 +645,9 @@ void gfx_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_re
+@@ -361,6 +663,9 @@ void gfx_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_re
      while (!exited) {
          // Try to pull an action from the queue
          Action action;
@@ -21199,7 +21246,7 @@ index 17d7a47..7a58fb0 100644
          if (events_context.action_queue.wait_dequeue_timed(action, 1ms)) {
              // Determine the action type and act on it
              if (const auto* task_action = std::get_if<SpTaskAction>(&action)) {
-@@ -400,6 +687,10 @@ void gfx_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_re
+@@ -400,6 +705,10 @@ void gfx_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_re
              else if (const auto* dummy_workload_action = std::get_if<DummyWorkloadAction>(&action)) {
                  renderer_context->send_dummy_workload(dummy_workload_action->fb_address);
              }
@@ -21210,7 +21257,7 @@ index 17d7a47..7a58fb0 100644
          }
      }
  
-@@ -459,9 +750,28 @@ void set_dummy_vi(bool odd) {
+@@ -459,9 +768,28 @@ void set_dummy_vi(bool odd) {
      }
  }
  
