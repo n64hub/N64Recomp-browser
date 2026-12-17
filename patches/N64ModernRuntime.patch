@@ -1,4 +1,4 @@
-N64ModernRuntime: https://github.com/n64hub/N64ModernRuntime-web d8ef1431e4e9e26337ac004c7ac7428bf839aaf0
+N64ModernRuntime: https://github.com/n64hub/N64ModernRuntime-web bb3a6713377e5a25678d71e3df815111ecc4b9bd
 on upstream cdf5abbd5026fef5c364c676e4667c45e42b6863 (tools/export_patches.sh)
 
 diff --git a/librecomp/CMakeLists.txt b/librecomp/CMakeLists.txt
@@ -21722,7 +21722,7 @@ index 6e3ed18..00eefe6 100644
  
  extern "C" void osDestroyThread(RDRAM_ARG PTR(OSThread) t_) {
 diff --git a/ultramodern/src/timer.cpp b/ultramodern/src/timer.cpp
-index ee26c45..6899129 100644
+index ee26c45..97ea207 100644
 --- a/ultramodern/src/timer.cpp
 +++ b/ultramodern/src/timer.cpp
 @@ -1,6 +1,7 @@
@@ -21863,7 +21863,7 @@ index ee26c45..6899129 100644
      
      // Lambda to process a timer action to handle adding and removing timers
      auto process_timer_action = [&](const Action& action) {
-@@ -149,8 +246,37 @@ uint32_t ultramodern::get_speed_multiplier() {
+@@ -149,8 +246,38 @@ uint32_t ultramodern::get_speed_multiplier() {
      return speed_multiplier;
  }
  
@@ -21886,7 +21886,8 @@ index ee26c45..6899129 100644
 +        return 0;
 +    }
 +    vi_delay_us += asked;
-+    const int64_t vis_per_second = 60 * ultramodern::get_speed_multiplier();
++    // 60, not 60 * get_speed_multiplier(): a port whose runtime has no speed multiplier (Rogue Squadron's) builds this too.
++    constexpr int64_t vis_per_second = 60;
 +    // Whole VIs, rounded down: a delay that goes back (negative) is a VI fewer and the rest from there.
 +    const int64_t scaled = vi_delay_us * vis_per_second;
 +    const int64_t vis = scaled / 1000000 - ((scaled % 1000000) < 0 ? 1 : 0);

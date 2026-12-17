@@ -1907,13 +1907,14 @@ e68dd3a                Filtering, Nearest over the frontend's Original) never re
                        holds every option until its next save. Bindings are still saved in full on a desktop build:
                        Rush 2049's port patches the lines 3993399's guard is on
 N64ModernRuntime       delay_vis(by) (ULTRAMODERN_DELAY_VIS): every VI from the next one on, and the count with them,
-2e60d55, d8ef143       moves by that much, so a game moves its own frame clock; 0 unless called, every VI on its time.
-                       The Mario Party engine's netplay slows a copy ahead of the others by its pace: two Mario Party 3
+2e60d55, d8ef143,      moves by that much, so a game moves its own frame clock; 0 unless called, every VI on its time.
+bb3a671                The Mario Party engine's netplay slows a copy ahead of the others by its pace: two Mario Party 3
                        copies in a match, one with its clock 1% fast, missed a frame 10 times in 3 minutes on the fast
                        copy and 5 on the other without it, 1 and 2 with it; the longest hitch 69 ms, then 26. The part
                        short of a VI is in get_start()'s body and the whole VIs move total_vis in one line at the end
                        of the VI loop: off the lines that time and count VIs, which Rush 2's, Rush 2049's, SSSV's and
-                       DKR's ports rewrite, and the declarations after the header's namespace, not after sleep_until
+                       DKR's ports rewrite, and the declarations after the header's namespace, not after sleep_until;
+                       and 60 VIs a second in it, not get_speed_multiplier(), which Rogue Squadron's runtime has none of
 rt64 04b4dd1           RT64_INTERPOLATE_RECT_SCROLLS: look-alikes that moved farther than their side pair by the far
                        move they share, a rect left by the move of the paired look-alike nearest it on the screen, and
                        a rect's own (drawn in the same order) is reserved for it: Mario Party 2's tree room turns
