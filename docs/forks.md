@@ -2049,4 +2049,10 @@ rt64 7812a41           RT64_INTERPOLATE_RECT_SCROLLS: two rects paired at anothe
                        before is gone is drawn where the game put it: Mario Party 2's speech box, its strips re-cut as
                        it shrinks closed, showed a row of what is behind across the text at each join, and the star
                        wipe's last frame between showed the board above and below the star
+rt64 1af47e0..e0fda33  newestFrameFirst (af30e27): a game frame's presents are planned a steady period apart at the
+                       game's measured frame rate, on Windows each in the middle of a refresh as DWM times them, not
+                       counted from when the frame was drawn, a few ms earlier or later each frame: Mario Party 3 at
+                       120 Hz on Direct3D 12 presented 6.8-10.2 ms apart (p1-p99) and a board's 95 s had 25
+                       refreshes with two presents and 206 with none, its panning jittering; 7.3-9.5 ms, 0 and 127
+                       after. Desktop builds only, as the option
 ```
