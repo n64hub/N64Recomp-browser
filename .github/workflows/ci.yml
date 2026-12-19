@@ -7,7 +7,8 @@
 # newest tag (the tag job). A tag builds everything. A game's patch job (dkr-patches to wwf-patches) checks this repo
 # against another repo's main, which moves by itself: a check of one that fails runs again over the change's base
 # (tools/ci_red_on_base.sh), and the job is red only where the change made it red. Red over the base too, it passes
-# with a warning: main is already red there, and fixing it is that job's own work, where its comment says.
+# with a warning: main is already red there, and fixing it is that job's own work, where its comment says. A check
+# red over a fetch GitHub never answered runs again first.
 # A green push to main that changes what a page is built from is tagged as the next release (the tag job). The
 # compiles go through ccache (the emscripten job, frontend/build_speed.cmake), so a PR whose forks, patches/ and
 # sources are main's mostly hits; the cache a PR saves is its own, main's is every PR's.
@@ -28,7 +29,10 @@ concurrency:
 permissions:
   contents: read
 
+# Every bash a step starts retries git's fetches from GitHub, each try cut short (tools/ci_git_retry.sh): one that
+# hangs fails a try, not the job. Before actions/checkout the file isn't there, and bash goes on without it.
 env:
+  BASH_ENV: ${{ github.workspace }}/tools/ci_git_retry.sh
   NAGA_VERSION: "30.0.1"
   EMSDK_VERSION: "6.0.12"
 
