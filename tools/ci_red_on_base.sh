@@ -49,7 +49,7 @@ checks() {
 }
 if [[ -s "${RUNNER_TEMP:-}/git-fetch-failed" ]]; then
   echo "::warning::$job: GitHub failed a fetch every try, so the checks run again: $(head -1 "$RUNNER_TEMP/git-fetch-failed")"
-  checks HEAD "this commit"
+  checks "$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)" "this commit"
   if [[ -z "$red" ]]; then
     echo "::warning::$job is green over this commit on a second go: its red was GitHub's fetch, not this change. It passes."
     exit 0
