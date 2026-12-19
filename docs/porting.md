@@ -116,7 +116,8 @@ What a recomp's code needed for wasm, besides N64ModernRuntime-0003 and N64Recom
   istreambuf_iterator, an ifstream loop or libc++'s `std::filesystem::copy_file`, which take a 64 MB ROM in ~65,000
   round trips (Conker's ROM-version check held its launcher 0.85 s in Chrome and 2.3 s in Firefox). The same is why
   `thread_stdio.js` prints a thread's lines without the page's thread, and `persistent_home.js` stores a file of 1 MB
-  or more (a ROM) from a worker.
+  or more (a ROM) from a worker. So a page that loads itself again (a Reset) first waits for `Module.homeStored()`,
+  which resolves once HOME is all in IndexedDB, the worker's files too.
 - Emscripten's SDL2 port opens audio on the page's thread except one line that reads the audio context's rate on the
   calling thread, which fails from a pthread (`frontend/sdl_audio.js` works around it). It also plays on the page's
   thread, WebGPU's, 256 frames at a time, so its callbacks come late and a laptop's music was extremely choppy. A page
