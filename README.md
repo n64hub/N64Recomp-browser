@@ -339,7 +339,10 @@ from Banjo-Kazooie's. What to expect from a recomp's own commits:
 - Far from them, older or newer: a patch may not apply at all. `apply.cmake` then stops and names the files that
   conflict. rt64's, plume's and hlslpp's newest upstream commits don't take theirs today. Moving that one submodule
   to a commit nearer `patches.txt`'s (that commit itself always works), or pinning the forks (below), gets past it.
-  The forks merge newer upstream commits in over time (Changing it), and each tag's patches move with them.
+  The forks merge newer upstream commits in over time (Changing it), and each tag's patches move with them. Across
+  a change to upstream's layout a patch can't apply over, the older side keeps the patch it had (`patches/kept.txt`):
+  a recomp there takes newer tags without moving that submodule, and moves onto the newer patch when it moves the
+  submodule for a reason of its own.
 - On top of the recomp's own patches to the same lines: they conflict. The forks keep their changes off the lines a
   recomp's own patch is known to touch (Conker's Bad Fur Day adds includes to rt64 beside theirs). Where both make the
   same change their own way, the recomp leaves that file out, as a path in the project after its name:
@@ -458,7 +461,9 @@ take the web support without moving its submodules to the forks (Using it in a r
   commits `forks.txt` names at that tag, or applies the patches at that tag.
 - `patches/`: each fork at `forks.txt`'s commit as a patch on the upstream commit it is on (`patches.txt`), made by
   `tools/export_patches.sh`; `apply.cmake`, which patches a recomp's own checkouts with them (its header says how);
-  and `pins.txt`, the upstream commits recomps pin, which CI patches.
+  `kept.txt`, a patch kept as it was for recomps on the older side of a change to upstream's layout (rt64 before
+  8bd2cf1 moved two shader headers to `src/shared/`), which `apply.cmake` picks by the checkout's files; and
+  `pins.txt`, the upstream commits recomps pin, which CI patches.
 - `frontend/`: what makes a recomp built on RecompFrontend a page, as link options and `n64recomp_browser_frontend_page()`
   (`recomp_web_frontend_page()` works too)
   (its header says what each part does): threads, the page, HOME kept in IndexedDB (a database a page, a ROM stored from

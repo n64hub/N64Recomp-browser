@@ -29,7 +29,9 @@
 # A patch goes in with git apply, and where the recomp's commit differs too much around a change for that, with a
 # three-way merge against the upstream commit the patch was made on, fetched into the checkout from the fork. A
 # checkout with changes of its own (a recomp's own patches) is patched on top of them. A patch that applies neither
-# way stops with the files that conflict. What each patch changed is kept in the checkout's git dir, and taken out first
+# way stops with the files that conflict. A checkout on an upstream commit before a change to its project's layout that
+# the patch can't apply across (rt64 before 8bd2cf1's src/shared/) takes the patch kept for that side (kept.txt) in its
+# place, by the same name on the command line. What each patch changed is kept in the checkout's git dir, and taken out first
 # when the patch has changed since (a newer N64Recomp-browser); undo it by hand, from the top of the checkout's
 # repository, with git apply --reverse "$(git rev-parse --git-path n64recomp-browser-<name>.patch)".
 
@@ -48,6 +50,9 @@ endfunction()
 # patches.txt names into the repository at <top>, and returns it, or nothing if it can't.
 function(_n64recomp_browser_fetch_base name top out)
     file(STRINGS "${N64RECOMP_BROWSER_PATCHES_DIR}/patches.txt" rows REGEX "^${name} ")
+    if (NOT rows AND EXISTS "${N64RECOMP_BROWSER_PATCHES_DIR}/kept.txt")
+        file(STRINGS "${N64RECOMP_BROWSER_PATCHES_DIR}/kept.txt" rows REGEX "^${name} ")
+    endif()
     string(REGEX REPLACE " +" ";" row "${rows}")
     list(GET row 2 fork)
     list(GET row 3 base)
@@ -93,10 +98,31 @@ function(_n64recomp_browser_fetch_base name top out)
     endif()
 endfunction()
 
-# Patches one project's checkout, <dir>, with <name>.patch, but the files named after it (paths in the project).
+# The patch for project <name>'s checkout <dir>: <name>, or a patch kept.txt keeps for it, where <dir> lacks the file
+# that row names (an upstream commit before a change to the project's layout the project's patch can't apply across).
+function(_n64recomp_browser_patch_for name dir out)
+    set(rows "")
+    if (EXISTS "${N64RECOMP_BROWSER_PATCHES_DIR}/kept.txt")
+        file(STRINGS "${N64RECOMP_BROWSER_PATCHES_DIR}/kept.txt" rows REGEX "^[^#]")
+    endif()
+    foreach (row IN LISTS rows)
+        string(REGEX REPLACE " +" ";" row "${row}")
+        list(GET row 1 project)
+        list(GET row 5 file)
+        if (project STREQUAL name AND NOT EXISTS "${dir}/${file}")
+            list(GET row 0 name)
+            break()
+        endif()
+    endforeach()
+    set(${out} ${name} PARENT_SCOPE)
+endfunction()
+
+# Patches one project's checkout, <dir>, with <name>.patch (or the patch kept for its layout), but the files named
+# after it (paths in the project).
 function(n64recomp_browser_apply_patch name dir)
-    set(patch "${N64RECOMP_BROWSER_PATCHES_DIR}/${name}.patch")
     get_filename_component(dir "${dir}" ABSOLUTE)
+    _n64recomp_browser_patch_for(${name} "${dir}" name)
+    set(patch "${N64RECOMP_BROWSER_PATCHES_DIR}/${name}.patch")
     if (NOT EXISTS "${patch}")
         message(FATAL_ERROR "N64Recomp-browser: no patch for ${name}")
     endif()
@@ -279,33 +305,44 @@ function(n64recomp_browser_merge_since name dir commit)
 
     # <commit>'s patch, from this repository's history (fetched into a shallow checkout of it).
     get_filename_component(browser "${N64RECOMP_BROWSER_PATCHES_DIR}" DIRECTORY)
-    execute_process(COMMAND git cat-file -e "${commit}:patches/${name}.patch" WORKING_DIRECTORY "${browser}"
+    execute_process(COMMAND git cat-file -e "${commit}^{commit}" WORKING_DIRECTORY "${browser}"
         RESULT_VARIABLE result ERROR_QUIET)
     if (NOT result EQUAL 0)
         execute_process(COMMAND git fetch -q --depth 1 origin "${commit}" WORKING_DIRECTORY "${browser}" ERROR_QUIET)
+    endif()
+    # The checkout's patch now (one kept for its layout, kept.txt), and the one it was at <commit>: a kept patch was the
+    # project's own before it was kept, and its upstream commit is in that commit's patches.txt then.
+    _n64recomp_browser_patch_for(${name} "${dir}" use)
+    set(was ${use})
+    set(table kept.txt)
+    execute_process(COMMAND git cat-file -e "${commit}:patches/${use}.patch" WORKING_DIRECTORY "${browser}"
+        RESULT_VARIABLE result ERROR_QUIET)
+    if (use STREQUAL name OR NOT result EQUAL 0)
+        set(was ${name})
+        set(table patches.txt)
     endif()
     execute_process(COMMAND git rev-parse --path-format=absolute --git-path "n64recomp-browser-${name}-since"
         WORKING_DIRECTORY "${top}" OUTPUT_VARIABLE work OUTPUT_STRIP_TRAILING_WHITESPACE)
     file(REMOVE_RECURSE "${work}")
     file(MAKE_DIRECTORY "${work}")
-    execute_process(COMMAND git show "${commit}:patches/${name}.patch" WORKING_DIRECTORY "${browser}"
+    execute_process(COMMAND git show "${commit}:patches/${was}.patch" WORKING_DIRECTORY "${browser}"
         OUTPUT_FILE "${work}/old.patch" RESULT_VARIABLE result)
     if (NOT result EQUAL 0)
-        message(FATAL_ERROR "N64Recomp-browser: no ${name}.patch at ${commit} in ${browser}")
+        message(FATAL_ERROR "N64Recomp-browser: no ${was}.patch at ${commit} in ${browser}")
     endif()
-    execute_process(COMMAND git show "${commit}:patches/patches.txt" WORKING_DIRECTORY "${browser}"
+    execute_process(COMMAND git show "${commit}:patches/${table}" WORKING_DIRECTORY "${browser}"
         OUTPUT_VARIABLE then)
-    string(REGEX MATCH "\n${name} +[^ ]+ +[^ ]+ +([0-9a-f]+)" then "\n${then}")
-    _n64recomp_browser_fetch_base(${name} "${top}" base)
+    string(REGEX MATCH "\n${was} +[^ ]+ +[^ ]+ +([0-9a-f]+)" then "\n${then}")
+    _n64recomp_browser_fetch_base(${use} "${top}" base)
     if (NOT base)
         message(FATAL_ERROR "N64Recomp-browser: can't fetch ${name}'s upstream commit to merge into ${dir}")
     endif()
     set(then_base "${CMAKE_MATCH_1}")
     if (NOT then_base)
-        message(FATAL_ERROR "N64Recomp-browser: no ${name} in patches.txt at ${commit}")
+        message(FATAL_ERROR "N64Recomp-browser: no ${was} in ${table} at ${commit}")
     endif()
     if (NOT then_base STREQUAL base)
-        _n64recomp_browser_fetch_base(${name} "${top}" fetched ${then_base})
+        _n64recomp_browser_fetch_base(${use} "${top}" fetched ${then_base})
         if (NOT fetched)
             message(FATAL_ERROR "N64Recomp-browser: can't fetch ${name}'s upstream ${then_base}, which ${commit}'s patch "
                 "was made on")
@@ -320,7 +357,7 @@ function(n64recomp_browser_merge_since name dir commit)
     # Each side's commit is looked up by its name, never if (side STREQUAL then): if() reads a word that names a
     # variable as that variable, and then holds patches.txt's row at <commit>, so upstream's change came out of nothing.
     set(patch_old "${work}/old.patch")
-    set(patch_new "${N64RECOMP_BROWSER_PATCHES_DIR}/${name}.patch")
+    set(patch_new "${N64RECOMP_BROWSER_PATCHES_DIR}/${use}.patch")
     set(on_old "${then_base}")
     set(on_new "${base}")
     set(on_then "${then_base}")
