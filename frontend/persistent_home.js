@@ -36,11 +36,20 @@ if (typeof document !== 'undefined') {
     let source = database;
     const getDB = IDBFS.getDB;
     IDBFS.getDB = (name, callback) => getDB(name === home ? source : name, callback);
+    // What the page's own database holds as far as the page knows, for a hide's write back (storeNow): the files a
+    // write back listed and handed IndexedDB, a database and their times. Null until a write back has listed it, and
+    // after one fails.
+    let held = null;
     IDBFS.syncfs = (mount, populate, callback) => IDBFS.getRemoteSet(mount, (error, remote) => {
       if (error) return callback(error);
       IDBFS.getLocalSet(mount, (error, local) => {
         if (error) return callback(error);
-        IDBFS.reconcile(populate ? remote : local, populate ? local : remote, callback);
+        if (populate) return IDBFS.reconcile(remote, local, callback);
+        held = { db: remote.db, entries: local.entries };
+        IDBFS.reconcile(local, remote, (error) => {
+          if (error) held = null;
+          callback(error);
+        });
       });
     });
     // An error as words: IDBFS hands back an FS.ErrnoError (a name and an errno, 44 is ENOENT) or a DOMException.
@@ -105,10 +114,11 @@ if (typeof document !== 'undefined') {
     FS.mount(IDBFS, { autoPersist: false }, home);
     // Writing back only starts once the folder has been read in: a write is a mirror of the folder, so one made
     // before then (a large ROM takes seconds to read) would delete everything not read in yet.
-    let syncing = true, again = false;
-    // The worker that stores the large files, and the stores it hasn't answered yet (resolved when it does).
+    let syncing = true, again = false, failed = false;
+    // The worker that stores the large files, the stores it hasn't answered yet (each file's path and what resolves its
+    // promise in writing, true once stored), and homeStored()'s, which the next write back answers.
     let writer = null, nextWrite = 0;
-    const answers = new Map(), writing = [];
+    const answers = new Map(), writing = [], waiting = [];
     let kept = false;
     const keep = () => {
       if (kept || !navigator.storage?.persist) return;
@@ -145,12 +155,12 @@ if (typeof document !== 'undefined') {
             // Not stored, so the next write back stores it again.
             console.error('Could not save ' + path + ' to IndexedDB: ' + error);
           }
-          answers.get(id)(!error);
+          answers.get(id).resolve(!error);
           answers.delete(id);
         };
       }
       const id = nextWrite++, copy = contents.slice();
-      writing.push(new Promise((resolve) => answers.set(id, resolve)));
+      writing.push(new Promise((resolve) => answers.set(id, { path, resolve })));
       writer.postMessage({ id, db: store.transaction.db.name, store: store.name, path, entry: { ...entry, 'contents': copy } },
                          [copy.buffer]);
       callback();
@@ -162,11 +172,17 @@ if (typeof document !== 'undefined') {
       if (error) {
         // Never written back then, so what is stored is not replaced with an empty folder.
         console.error('Could not read the saved files from IndexedDB, so nothing is saved this time: ' + describe(error));
+        failed = true;
+        for (const resolve of waiting.splice(0)) resolve(false);
       } else {
         syncing = false;
         if (FS.readdir(home).length > 2) keep();
       }
       source = database;
+      if (again) {
+        again = false;
+        save();
+      }
       homeRead(!error);
       removeRunDependency('persistent-home');
     };
@@ -189,6 +205,7 @@ if (typeof document !== 'undefined') {
         return;
       }
       syncing = true;
+      const answer = waiting.splice(0);
       FS.syncfs(false, (error) => {
         if (error) {
           // The next write back stores whatever this one didn't: it compares the files with what IndexedDB holds.
@@ -196,9 +213,11 @@ if (typeof document !== 'undefined') {
         }
         // The shared database keeps a folder until the worker has stored its large files in the page's own too.
         Promise.all(writing.splice(0)).then((stored) => {
-          if (!error && stored.every(Boolean) && forgotten !== null && written.size > forgotten) {
+          const all = !error && stored.every(Boolean);
+          if (all && forgotten !== null && written.size > forgotten) {
             forget();
           }
+          for (const resolve of answer) resolve(all);
           syncing = false;
           if (again) {
             again = false;
@@ -207,12 +226,45 @@ if (typeof document !== 'undefined') {
         });
       });
     };
+    Module.homeStored = () => failed ? Promise.resolve(false) : new Promise((resolve) => {
+      waiting.push(resolve);
+      save();
+    });
     setInterval(save, 2000);
+
+    // A closing page runs nothing after its pagehide, so a hide hands IndexedDB what changed since the last write back
+    // listed it there and then: in one transaction, committed at once, with the files of 1 MB or more stored on the
+    // page's thread and those the worker hasn't stored yet stored again, as it dies with the page. Before the first
+    // write back, or after one that failed, it is an ordinary write back.
+    const storeNow = () => {
+      if (!held) return save();
+      IDBFS.getLocalSet(FS.lookupPath(home).node.mount, (error, local) => {
+        if (error) return save();
+        const unstored = new Set([...answers.values()].map((answer) => answer.path));
+        const time = (entry) => entry ? entry['timestamp'].getTime() : NaN;
+        const create = Object.keys(local.entries)
+          .filter((path) => unstored.has(path) || time(held.entries[path]) !== time(local.entries[path])).sort();
+        const remove = Object.keys(held.entries).filter((path) => !local.entries[path]).sort().reverse();
+        if (!create.length && !remove.length) return;
+        const transaction = held.db.transaction([IDBFS.DB_STORE_NAME], 'readwrite');
+        const store = transaction.objectStore(IDBFS.DB_STORE_NAME);
+        transaction.onabort = () => {
+          held = null;
+          console.error('Could not save files to IndexedDB as the page was hidden: ' + describe(transaction.error));
+        };
+        for (const path of create) {
+          IDBFS.loadLocalEntry(path, (error, entry) => error || storeRemoteEntry(store, path, entry, () => {}));
+        }
+        for (const path of remove) IDBFS.removeRemoteEntry(store, path, () => {});
+        held = { db: held.db, entries: local.entries };
+        transaction.commit?.();
+      });
+    };
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') {
-        save();
+        storeNow();
       }
     });
-    addEventListener('pagehide', save);
+    addEventListener('pagehide', storeNow);
   });
 }
