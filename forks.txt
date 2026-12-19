@@ -4,4 +4,4 @@
 # checks them out here).
 rt64              https://github.com/n64hub/rt64-web               8dea777d4da47d00691f771a96066a41bc5dc586
 N64ModernRuntime  https://github.com/n64hub/N64ModernRuntime-web   771eab2c613208a5a2177875b4b08cd8343f1a2c
-RecompFrontend    https://github.com/n64hub/RecompFrontend-web     03b9f6312ab2fc18bbdd3170e383542bf7986186
+RecompFrontend    https://github.com/n64hub/RecompFrontend-web     36d758b3563536136ae4b3b9f0f225ec1193467a
