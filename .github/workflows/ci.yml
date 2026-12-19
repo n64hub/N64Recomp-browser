@@ -269,8 +269,9 @@ jobs:
       - name: They apply to every recomp's commits
         run: |
           for recomp in $(grep -v '^#' patches/pins.txt | awk '{ print $1 }' | sort -u); do
-            bash tools/fetch_pins.sh "$RUNNER_TEMP/pins/$recomp" "$recomp"
-            cmake -P patches/apply.cmake "$RUNNER_TEMP/pins/$recomp"   # a second time changes nothing
+            # the patches for newer layouts it asks for by name, which fetch_pins.sh prints last (patches/moved.txt)
+            moved=$(bash tools/fetch_pins.sh "$RUNNER_TEMP/pins/$recomp" "$recomp" | tee /dev/stderr | sed -n 's/^moved://p')
+            cmake -P patches/apply.cmake "$RUNNER_TEMP/pins/$recomp" $moved   # a second time changes nothing
           done
       - name: A checkout patched with an older version of a patch takes the new one
         run: bash tests/apply_edit.sh

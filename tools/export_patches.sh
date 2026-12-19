@@ -2,8 +2,9 @@
 # Writes patches/<name>.patch for every project in patches/patches.txt: the diff from the upstream commit its fork is
 # on to the fork commit forks.txt names (for plume, hlslpp and N64Recomp, the one rt64's or N64ModernRuntime's fork
 # commit points at), without the fork's README, COPYING (an upstream license merged in), .gitmodules and submodule
-# pointers. Run it after every change to forks.txt or to an upstream commit in patches.txt; CI checks that the patches
-# match.
+# pointers. A patch for a newer layout of upstream (patches/moved.txt) is made the same way from the fork commit its
+# row names. Run it after every change to forks.txt, moved.txt or an upstream commit in patches.txt; CI checks that
+# the patches match.
 #
 #   bash tools/export_patches.sh [<work dir>]   fetches into <work dir>; without one, a temporary one removed at the end
 set -euo pipefail
@@ -20,9 +21,14 @@ fetch() { # <dir> <url> <commit>...
 declare -A commit
 while read -r name url sha; do commit[$name]="$sha"; done < <(grep -v '^#' "$root/forks.txt" | grep .)
 
-grep -v '^#' "$root/patches/patches.txt" | grep . | while read -r name path fork base; do
+{
+    grep -v '^#' "$root/patches/patches.txt" | grep . | awk '{ print $1, $2, $3, $4, "-" }'
+    grep -v '^#' "$root/patches/moved.txt" | grep . | awk '{ print $1, $2, $3, $4, $5 }'
+} | while read -r name path fork base tip; do
     top="${path%%/*}"
-    if [[ "$path" == "$top" ]]; then
+    if [[ "$tip" != - ]]; then  # a newer layout's patch: its own fork commit (moved.txt)
+        :
+    elif [[ "$path" == "$top" ]]; then
         tip="${commit[$top]}"
     else  # a fork inside another: the commit the outer fork points at
         fetch "$work/$top" "$(grep -E "^$top " "$root/forks.txt" | awk '{print $2}')" "${commit[$top]}"
