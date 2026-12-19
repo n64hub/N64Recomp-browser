@@ -2067,11 +2067,12 @@ rt64 1af47e0..e0fda33  newestFrameFirst (af30e27): a game frame's presents are p
                        120 Hz on Direct3D 12 presented 6.8-10.2 ms apart (p1-p99) and a board's 95 s had 25
                        refreshes with two presents and 206 with none, its panning jittering; 7.3-9.5 ms, 0 and 127
                        after. Desktop builds only, as the option
-rt64 2f3b66e,          upstream merged in: rt64 main at d9817c6 (a5e23b0's message says what it brought: a
-42bbd40                16-bit fill rect's coverage, #260; inverted VI regions, #264; two shader headers moved
-                       to src/shared/, 8bd2cf1), then its ex-viewport-aspect branch at 7efd610, the rt64
-                       Mario Kart 64's upstream pins (a viewport's aspect and a screen area set by the game,
-                       for its split screen). A recomp on rt64 before 8bd2cf1 takes rt64-pre-shared.patch,
-                       the web at 8dea777 (patches/kept.txt)
-rt64 8428331           the web's reads of the RSP viewport use curViewport, as upstream's do since e2ce9e4
+rt64 2f3b66e,          on rt64-web's branch past-8bd2cf1, for a recomp on rt64 at or past 8bd2cf1, which takes
+42bbd40                rt64-shared.patch (patches/moved.txt): upstream merged into the web at 8dea777, rt64 main at
+                       d9817c6 (a5e23b0's message says what it brought: a 16-bit fill rect's coverage, #260;
+                       inverted VI regions, #264; two shader headers moved to src/shared/, 8bd2cf1), then its
+                       ex-viewport-aspect branch at 7efd610, the rt64 Mario Kart 64's upstream pins (a viewport's
+                       aspect and a screen area set by the game, for its split screen)
+rt64 8428331           past-8bd2cf1: the web's reads of the RSP viewport use curViewport, as upstream's do since
+                       e2ce9e4
 ```

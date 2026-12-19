@@ -29,11 +29,11 @@
 # A patch goes in with git apply, and where the recomp's commit differs too much around a change for that, with a
 # three-way merge against the upstream commit the patch was made on, fetched into the checkout from the fork. A
 # checkout with changes of its own (a recomp's own patches) is patched on top of them. A patch that applies neither
-# way stops with the files that conflict. A checkout on an upstream commit before a change to its project's layout that
-# the patch can't apply across (rt64 before 8bd2cf1's src/shared/) takes the patch kept for that side (kept.txt) in its
-# place, by the same name on the command line. What each patch changed is kept in the checkout's git dir, and taken out first
-# when the patch has changed since (a newer N64Recomp-browser); undo it by hand, from the top of the checkout's
-# repository, with git apply --reverse "$(git rev-parse --git-path n64recomp-browser-<name>.patch)".
+# way stops with the files that conflict. A checkout on an upstream commit past a change to its project's layout that
+# the patch can't apply across (rt64 at or past 8bd2cf1's src/shared/) takes the patch for that side (moved.txt) in
+# its place, by the same name on the command line. What each patch changed is kept in the checkout's git dir, and taken
+# out first when the patch has changed since (a newer N64Recomp-browser); undo it by hand, from the top of the
+# checkout's repository, with git apply --reverse "$(git rev-parse --git-path n64recomp-browser-<name>.patch)".
 
 set(N64RECOMP_BROWSER_PATCHES_DIR "${CMAKE_CURRENT_LIST_DIR}")
 
@@ -50,8 +50,8 @@ endfunction()
 # patches.txt names into the repository at <top>, and returns it, or nothing if it can't.
 function(_n64recomp_browser_fetch_base name top out)
     file(STRINGS "${N64RECOMP_BROWSER_PATCHES_DIR}/patches.txt" rows REGEX "^${name} ")
-    if (NOT rows AND EXISTS "${N64RECOMP_BROWSER_PATCHES_DIR}/kept.txt")
-        file(STRINGS "${N64RECOMP_BROWSER_PATCHES_DIR}/kept.txt" rows REGEX "^${name} ")
+    if (NOT rows AND EXISTS "${N64RECOMP_BROWSER_PATCHES_DIR}/moved.txt")
+        file(STRINGS "${N64RECOMP_BROWSER_PATCHES_DIR}/moved.txt" rows REGEX "^${name} ")
     endif()
     string(REGEX REPLACE " +" ";" row "${rows}")
     list(GET row 2 fork)
@@ -98,18 +98,18 @@ function(_n64recomp_browser_fetch_base name top out)
     endif()
 endfunction()
 
-# The patch for project <name>'s checkout <dir>: <name>, or a patch kept.txt keeps for it, where <dir> lacks the file
-# that row names (an upstream commit before a change to the project's layout the project's patch can't apply across).
+# The patch for project <name>'s checkout <dir>: <name>, or one moved.txt names for it, where <dir> has the file that
+# row names (an upstream commit past a change to the project's layout the project's patch can't apply across).
 function(_n64recomp_browser_patch_for name dir out)
     set(rows "")
-    if (EXISTS "${N64RECOMP_BROWSER_PATCHES_DIR}/kept.txt")
-        file(STRINGS "${N64RECOMP_BROWSER_PATCHES_DIR}/kept.txt" rows REGEX "^[^#]")
+    if (EXISTS "${N64RECOMP_BROWSER_PATCHES_DIR}/moved.txt")
+        file(STRINGS "${N64RECOMP_BROWSER_PATCHES_DIR}/moved.txt" rows REGEX "^[^#]")
     endif()
     foreach (row IN LISTS rows)
         string(REGEX REPLACE " +" ";" row "${row}")
         list(GET row 1 project)
         list(GET row 5 file)
-        if (project STREQUAL name AND NOT EXISTS "${dir}/${file}")
+        if (project STREQUAL name AND EXISTS "${dir}/${file}")
             list(GET row 0 name)
             break()
         endif()
@@ -117,7 +117,7 @@ function(_n64recomp_browser_patch_for name dir out)
     set(${out} ${name} PARENT_SCOPE)
 endfunction()
 
-# Patches one project's checkout, <dir>, with <name>.patch (or the patch kept for its layout), but the files named
+# Patches one project's checkout, <dir>, with <name>.patch (or the patch for its layout, moved.txt), but the files named
 # after it (paths in the project).
 function(n64recomp_browser_apply_patch name dir)
     get_filename_component(dir "${dir}" ABSOLUTE)
@@ -310,11 +310,11 @@ function(n64recomp_browser_merge_since name dir commit)
     if (NOT result EQUAL 0)
         execute_process(COMMAND git fetch -q --depth 1 origin "${commit}" WORKING_DIRECTORY "${browser}" ERROR_QUIET)
     endif()
-    # The checkout's patch now (one kept for its layout, kept.txt), and the one it was at <commit>: a kept patch was the
-    # project's own before it was kept, and its upstream commit is in that commit's patches.txt then.
+    # The checkout's patch now (one for its layout, moved.txt), and the one it was at <commit>: the project's own where
+    # <commit> had no patch for that layout yet, its upstream commit in that commit's patches.txt.
     _n64recomp_browser_patch_for(${name} "${dir}" use)
     set(was ${use})
-    set(table kept.txt)
+    set(table moved.txt)
     execute_process(COMMAND git cat-file -e "${commit}:patches/${use}.patch" WORKING_DIRECTORY "${browser}"
         RESULT_VARIABLE result ERROR_QUIET)
     if (use STREQUAL name OR NOT result EQUAL 0)

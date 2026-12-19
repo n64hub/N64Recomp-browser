@@ -3,7 +3,7 @@
 # hlslpp and N64Recomp are the ones those commits point at, and an N64Recomp row is a recomp's own, beside them.
 # GoldenEye 007's, Mario Kart 64's and Star Fox 64's upstreams predate RecompFrontend, so their web forks pin
 # upstream's commits the forks are built on. Mario Kart 64's upstream has since moved its rt64 to 7efd610,
-# past the change rt64-pre-shared is kept for (kept.txt), so its row is that commit: CI patches rt64 on both sides.
+# past the change rt64-shared.patch is for (moved.txt), so its row is that commit: CI patches rt64 on both sides.
 Banjo-Kazooie       rt64              https://github.com/rt64/rt64                          6f1c2d99a4ea571c139f449c326fd176ba8f3496
 Banjo-Kazooie       N64ModernRuntime  https://github.com/N64Recomp/N64ModernRuntime         ca568b6ad79b9029d14077f0c3ffa757727c5559
 Banjo-Kazooie       RecompFrontend    https://github.com/N64Recomp/RecompFrontend           d0d90ba49f46f4896aaeda362056c21b1e342561

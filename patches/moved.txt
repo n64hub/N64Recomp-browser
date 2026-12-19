@@ -1,0 +1,12 @@
+# Patches for recomps past a change upstream made to a project's layout, which the project's patch can't apply across:
+# a recomp whose checkout has the file named here takes <name>.patch in place of the project's own (apply.cmake). The
+# project's own patch stays on the side most recomps pin, so a recomp there takes newer tags without moving that
+# submodule; one moves across when it moves the submodule for a reason of its own. <fork commit> is on a branch of the
+# fork that merges upstream past the change and the fork's main after it (merge, never rebase): a change to the fork's
+# main reaches it when a recomp past the change needs it, and the row moves then.
+#
+# <name> <project in patches.txt> <fork> <upstream commit> <fork commit> <a file only past the change>
+#
+# rt64-shared: rt64 at or past upstream's 8bd2cf1, which moved src/shaders/TextureDecoder.hlsli and Formats.hlsli to
+# src/shared/rt64_texture_decoder.h and rt64_formats.h. Its fork commit is rt64-web's branch past-8bd2cf1.
+rt64-shared  rt64  https://github.com/n64hub/rt64-web  7efd61060adeef40875e2a0fc956f0238403d587  842833116ac38f8173165cc1db700d619d2b2fd0  src/shared/rt64_texture_decoder.h
