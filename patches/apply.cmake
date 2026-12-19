@@ -356,9 +356,12 @@ function(n64recomp_browser_merge_since name dir commit)
         if (old STREQUAL new)
             continue()
         endif()
+        # Each side as the checkout would hold it (git cat-file --filters: its line endings, with core.autocrlf on
+        # Windows), so a merge with the file in it never meets every line as changed.
         foreach (side old new)
             if (${side})
-                execute_process(COMMAND git cat-file blob ${${side}} WORKING_DIRECTORY "${top}" OUTPUT_FILE "${work}/${side}")
+                execute_process(COMMAND git cat-file --filters "--path=${sub}${file}" ${${side}} WORKING_DIRECTORY "${top}"
+                    OUTPUT_FILE "${work}/${side}")
             else()
                 file(WRITE "${work}/${side}" "")
             endif()
@@ -366,7 +369,7 @@ function(n64recomp_browser_merge_since name dir commit)
         if (NOT then_base STREQUAL base)
             # Upstream's change to the file, taken back out of this patch's side.
             foreach (side then now)
-                execute_process(COMMAND git cat-file blob "${on_${side}}:${file}" WORKING_DIRECTORY "${top}"
+                execute_process(COMMAND git cat-file --filters "${on_${side}}:${file}" WORKING_DIRECTORY "${top}"
                     OUTPUT_FILE "${work}/${side}" RESULT_VARIABLE result ERROR_QUIET)
                 if (NOT result EQUAL 0)
                     file(WRITE "${work}/${side}" "")
