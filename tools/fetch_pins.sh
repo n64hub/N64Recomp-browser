@@ -6,7 +6,9 @@
 #   bash tools/fetch_pins.sh <dir> <recomp> [--all-submodules]
 #
 # Only the submodules the patches touch are checked out (rt64's plume and hlslpp, N64ModernRuntime's N64Recomp),
-# every one with --all-submodules, as a build needs.
+# every one with --all-submodules, as a build needs. A project the recomp pins past a change to its layout gets the
+# patch for that side (patches/moved.txt), asked for by name as that recomp asks for it; the names are printed last
+# ("moved: <name>..."), for patching it again.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 dir="$1" recomp="$2" all="${3:-}"
@@ -23,5 +25,10 @@ grep -E "^$recomp " "$root/patches/pins.txt" | while read -r _ folder url commit
             while read -r sub; do git -C "$dir/$folder" -c protocol.version=2 submodule update -q --init --depth 1 "$sub"; done
     fi
 done
-cmake -P "$root/patches/apply.cmake" "$dir"
+moved=$(grep -v '^#' "$root/patches/moved.txt" | grep . | while read -r name project _ _ _ file; do
+    path=$(awk -v n="$project" '$1 == n { print $2 }' "$root/patches/patches.txt")
+    [[ ! -e "$dir/$path/$file" ]] || echo "$name"
+done)
+cmake -P "$root/patches/apply.cmake" "$dir" $moved
 if [[ -d "$dir/N64Recomp" ]]; then cmake -P "$root/patches/apply.cmake" N64Recomp "$dir/N64Recomp"; fi
+echo "moved:" $moved
