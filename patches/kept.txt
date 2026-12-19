@@ -6,5 +6,6 @@
 #
 # <name> <project in patches.txt> <fork> <upstream commit> <fork commit> <a file only past the change>
 #
-# rt64-pre-shared: rt64 before upstream's 8bd2cf1, which moved TextureDecoder.hlsli and Formats.hlsli to src/shared/.
-rt64-pre-shared  rt64  https://github.com/n64hub/rt64-web  5473732a822a4423b5696e7cb18fecc425a59875  8dea777d4da47d00691f771a96066a41bc5dc586  src/shared/TextureDecoder.hlsli
+# rt64-pre-shared: rt64 before upstream's 8bd2cf1, which moved src/shaders/TextureDecoder.hlsli and Formats.hlsli
+# to src/shared/rt64_texture_decoder.h and rt64_formats.h.
+rt64-pre-shared  rt64  https://github.com/n64hub/rt64-web  5473732a822a4423b5696e7cb18fecc425a59875  8dea777d4da47d00691f771a96066a41bc5dc586  src/shared/rt64_texture_decoder.h
