@@ -4,7 +4,14 @@
 //
 // IndexedDB is asynchronous and the file system the program sees is not, so the folder is read in before main() runs,
 // and written back every two seconds and when the page is hidden or closed. Only files that changed since are written.
-// A crash or a closed tab loses at most the last two seconds.
+// A crash loses at most the last two seconds. A closing page runs nothing after its close events, and a write back
+// first asks IndexedDB what it holds, so one started there never got as far as storing: Chrome lost a 2 MB file and a
+// small one written up to 100 ms before its tab closed every time, and 3 times in 5 at 300 ms; Firefox lost them as
+// often. So a hide or close hands IndexedDB what changed since the last write back there and then (storeNow below), in
+// beforeunload, pagehide and visibilitychange: in Firefox only the earliest of them stores a large file for sure (its
+// pagehide stores nothing), and Chrome's beforeunload may not come (a phone's). With it neither lost one in 45 closes.
+// A page that loads itself again (a recomp's Reset) first waits for Module.homeStored(): it writes HOME back and
+// resolves once IndexedDB holds all of it, true, or false where something couldn't be stored.
 //
 // IndexedDB belongs to the origin, and every game's page on a host is one origin (the hub's folders), so each page
 // keeps HOME in a database of its own, named after its folder on the site. IDBFS names one after the mount point, which
@@ -16,7 +23,8 @@
 //
 // IndexedDB serializes what it stores on the thread that stores it, and that is the page's thread, WebGPU's: a 64 MB ROM
 // took 120 ms there in Chrome, a present held back as long. So a file of 1 MB or more is stored by a worker of its own,
-// given a copy (~20 ms for 64 MB), in the same form, and the next write back waits until the worker has stored it.
+// given a copy (~20 ms for 64 MB), in the same form, and the next write back (and homeStored()) waits until the worker
+// has stored it. A worker dies with its page, so a close stores what it hasn't yet on the page's thread.
 //
 // The program's threads reach these files through calls the page's thread runs between its own tasks, so a write back
 // lists HOME only once IndexedDB has answered what it holds, and reads each file it stores in the same task. IDBFS lists
@@ -232,10 +240,11 @@ if (typeof document !== 'undefined') {
     });
     setInterval(save, 2000);
 
-    // A closing page runs nothing after its pagehide, so a hide hands IndexedDB what changed since the last write back
-    // listed it there and then: in one transaction, committed at once, with the files of 1 MB or more stored on the
-    // page's thread and those the worker hasn't stored yet stored again, as it dies with the page. Before the first
-    // write back, or after one that failed, it is an ordinary write back.
+    // A hide or close hands IndexedDB what changed since the last write back listed it, there and then: in one
+    // transaction, committed at once, with the files of 1 MB or more stored on the page's thread and those the worker
+    // hasn't stored yet stored again, as it dies with the page. Each of a close's events does (the first that stores
+    // may be any of them), and only a stored one moves what the next compares with. Before the first write back, or
+    // after one that failed, it is an ordinary write back.
     const storeNow = () => {
       if (!held) return save();
       IDBFS.getLocalSet(FS.lookupPath(home).node.mount, (error, local) => {
@@ -246,18 +255,21 @@ if (typeof document !== 'undefined') {
           .filter((path) => unstored.has(path) || time(held.entries[path]) !== time(local.entries[path])).sort();
         const remove = Object.keys(held.entries).filter((path) => !local.entries[path]).sort().reverse();
         if (!create.length && !remove.length) return;
-        const transaction = held.db.transaction([IDBFS.DB_STORE_NAME], 'readwrite');
-        const store = transaction.objectStore(IDBFS.DB_STORE_NAME);
-        transaction.onabort = () => {
-          held = null;
-          console.error('Could not save files to IndexedDB as the page was hidden: ' + describe(transaction.error));
-        };
-        for (const path of create) {
-          IDBFS.loadLocalEntry(path, (error, entry) => error || storeRemoteEntry(store, path, entry, () => {}));
+        const db = held.db, refused = (error) =>
+          console.error('Could not save files to IndexedDB as the page was hidden: ' + describe(error));
+        try {
+          const transaction = db.transaction([IDBFS.DB_STORE_NAME], 'readwrite');
+          const store = transaction.objectStore(IDBFS.DB_STORE_NAME);
+          transaction.oncomplete = () => held = { db, entries: local.entries };
+          transaction.onabort = () => refused(transaction.error);
+          for (const path of create) {
+            IDBFS.loadLocalEntry(path, (error, entry) => error || storeRemoteEntry(store, path, entry, () => {}));
+          }
+          for (const path of remove) IDBFS.removeRemoteEntry(store, path, () => {});
+          transaction.commit?.();
+        } catch (error) {
+          refused(error);
         }
-        for (const path of remove) IDBFS.removeRemoteEntry(store, path, () => {});
-        held = { db: held.db, entries: local.entries };
-        transaction.commit?.();
       });
     };
     document.addEventListener('visibilitychange', () => {
@@ -265,6 +277,7 @@ if (typeof document !== 'undefined') {
         storeNow();
       }
     });
+    addEventListener('beforeunload', storeNow);
     addEventListener('pagehide', storeNow);
   });
 }
