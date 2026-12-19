@@ -270,7 +270,12 @@ jobs:
         run: |
           for recomp in $(grep -v '^#' patches/pins.txt | awk '{ print $1 }' | sort -u); do
             bash tools/fetch_pins.sh "$RUNNER_TEMP/pins/$recomp" "$recomp"
-            cmake -P patches/apply.cmake "$RUNNER_TEMP/pins/$recomp"   # a second time changes nothing
+            # A recomp past a change to a project's layout asks for the patch for that side (moved.txt) by its name.
+            moved=$(grep -v '^#' patches/moved.txt | grep . | while read -r name project _ _ _ file; do
+              path=$(awk -v n=$project '$1 == n { print $2 }' patches/patches.txt)
+              [[ ! -e "$RUNNER_TEMP/pins/$recomp/$path/$file" ]] || echo "$name"
+            done)
+            cmake -P patches/apply.cmake "$RUNNER_TEMP/pins/$recomp" $moved   # a second time changes nothing
           done
       - name: A checkout patched with an older version of a patch takes the new one
         run: bash tests/apply_edit.sh

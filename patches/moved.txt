@@ -1,9 +1,10 @@
 # Patches for recomps past a change upstream made to a project's layout, which the project's patch can't apply across:
-# a recomp whose checkout has the file named here takes <name>.patch in place of the project's own (apply.cmake). The
-# project's own patch stays on the side most recomps pin, so a recomp there takes newer tags without moving that
-# submodule; one moves across when it moves the submodule for a reason of its own. <fork commit> is on a branch of the
-# fork that merges upstream past the change and the fork's main after it (merge, never rebase): a change to the fork's
-# main reaches it when a recomp past the change needs it, and the row moves then.
+# a recomp there asks for <name>.patch by its name, in place of the project's own (apply.cmake's header), and its
+# checkout has to have the file named here. The project's own patch stays on the side most recomps pin, so a recomp
+# takes newer tags without moving that submodule, and moves across when it moves the submodule for a reason of its own;
+# one whose own patches already carry it across keeps the project's patch. <fork commit> is on a branch of the fork
+# that merges upstream past the change and the fork's main after it (merge, never rebase): a change to the fork's main
+# reaches it when a recomp past the change needs it, and the row moves then.
 #
 # <name> <project in patches.txt> <fork> <upstream commit> <fork commit> <a file only past the change>
 #
