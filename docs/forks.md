@@ -2075,4 +2075,14 @@ rt64 2f3b66e,          on rt64-web's branch past-8bd2cf1, for a recomp on rt64 a
                        aspect and a screen area set by the game, for its split screen)
 rt64 8428331           past-8bd2cf1: the web's reads of the RSP viewport use curViewport, as upstream's do since
                        e2ce9e4
+N64ModernRuntime       on N64ModernRuntime-web's branch past-pfs, for a recomp on N64ModernRuntime at 6021a7d, a commit
+f971795                of upstream's Controller Pak work, which takes N64ModernRuntime-pfs.patch (patches/moved.txt):
+                       6021a7d merged into the web at 771eab2. Upstream's saves are ultramodern's there (save.cpp,
+                       files.cpp) and its Controller Pak is its own (ultramodern/src/pfs.cpp), so the file-backed one
+                       of 481338b and controller_pak_ports/banks are not on the branch; flash.cpp's page wrap is,
+                       through ultramodern's save_read_ptr and save_write_ptr. Mario Kart 64's upstream pins 6021a7d
+RecompFrontend 36d758b RECOMPINPUT_SINGLE_PLAYER_UNTIL_ASSIGNED: a game that asks for two players or more
+                       (set_player_count_range(2, 2) as its 2P mode is chosen) is no single-player game while nobody
+                       is assigned, so the UI opens Assign Players for it as upstream's (b560b73) does: Mario Kart
+                       64's 2P menus never asked, its second player had no input and its character select waited
 ```

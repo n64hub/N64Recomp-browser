@@ -11,3 +11,8 @@
 # rt64-shared: rt64 at or past upstream's 8bd2cf1, which moved src/shaders/TextureDecoder.hlsli and Formats.hlsli to
 # src/shared/rt64_texture_decoder.h and rt64_formats.h. Its fork commit is rt64-web's branch past-8bd2cf1.
 rt64-shared  rt64  https://github.com/n64hub/rt64-web  7efd61060adeef40875e2a0fc956f0238403d587  842833116ac38f8173165cc1db700d619d2b2fd0  src/shared/rt64_texture_decoder.h
+#
+# N64ModernRuntime-pfs: N64ModernRuntime at upstream's 6021a7d, a commit of its Controller Pak work, which moved the
+# save code (save.cpp, files.cpp) into ultramodern and added a Controller Pak of its own (ultramodern/src/pfs.cpp) in
+# place of the fork's. Its fork commit is N64ModernRuntime-web's branch past-pfs.
+N64ModernRuntime-pfs  N64ModernRuntime  https://github.com/n64hub/N64ModernRuntime-web  6021a7d9f6e970ebdd078951441502343f3b0453  f97179557d2018d147ef044050844406aaeef978  ultramodern/src/pfs.cpp

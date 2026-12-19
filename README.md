@@ -342,8 +342,8 @@ from Banjo-Kazooie's. What to expect from a recomp's own commits:
   The forks merge newer upstream commits in over time (Changing it), and each tag's patches move with them. Across
   a change to upstream's layout a patch can't apply over, the patch stays on the side most recomps pin, and the newer
   side gets a patch of its own (`patches/moved.txt`), which a recomp there asks for by name
-  (`apply.cmake lib rt64-shared`). A recomp takes newer tags without moving that submodule, and moves across when it
-  moves the submodule for a reason of its own.
+  (`apply.cmake lib rt64-shared N64ModernRuntime-pfs`). A recomp takes newer tags without moving that submodule, and
+  moves across when it moves the submodule for a reason of its own.
 - On top of the recomp's own patches to the same lines: they conflict. The forks keep their changes off the lines a
   recomp's own patch is known to touch (Conker's Bad Fur Day adds includes to rt64 beside theirs). Where both make the
   same change their own way, the recomp leaves that file out, as a path in the project after its name:
