@@ -9,7 +9,8 @@
 // small one written up to 100 ms before its tab closed every time, and 3 times in 5 at 300 ms; Firefox lost them as
 // often. So a hide or close hands IndexedDB what changed since the last write back there and then (storeNow below), in
 // beforeunload, pagehide and visibilitychange: in Firefox only the earliest of them stores a large file for sure (its
-// pagehide stores nothing), and Chrome's beforeunload may not come (a phone's). With it neither lost one in 45 closes.
+// pagehide stores nothing), and Chrome's beforeunload may not come (a phone's). With it Chrome lost neither file in 60
+// closes from 0 ms to 1 s after the writes (20 of them as a write back had just started), nor Firefox in 18.
 // A page that loads itself again (a recomp's Reset) first waits for Module.homeStored(): it writes HOME back and
 // resolves once IndexedDB holds all of it, true, or false where something couldn't be stored.
 //
@@ -42,24 +43,47 @@ if (typeof document !== 'undefined') {
     const home = '/home/web_user';
     const database = home + ' ' + location.pathname.replace(/[^/]*$/, ''), shared = home;
     let source = database;
+    // The transactions IDBFS has open, which a hide aborts on the page's database (storeNow): a closing page never
+    // finishes them (a write back's listing reads a key a round trip), and the hide's own would wait behind them until
+    // the page is gone.
+    const open = new Set(), tracked = new WeakSet();
     const getDB = IDBFS.getDB;
-    IDBFS.getDB = (name, callback) => getDB(name === home ? source : name, callback);
-    // What the page's own database holds as far as the page knows, for a hide's write back (storeNow): the files a
-    // write back listed and handed IndexedDB, a database and their times. Null until a write back has listed it, and
-    // after one fails.
+    IDBFS.getDB = (name, callback) => getDB(name === home ? source : name, (error, db) => {
+      if (db && !tracked.has(db)) {
+        tracked.add(db);
+        db.transaction = (...args) => {
+          const transaction = IDBDatabase.prototype.transaction.apply(db, args), done = () => open.delete(transaction);
+          open.add(transaction);
+          transaction.addEventListener('complete', done);
+          transaction.addEventListener('abort', done);
+          return transaction;
+        };
+      }
+      callback(error, db);
+    });
+    // What the page's own database holds, for a hide's write back (storeNow): a database and its files' times, those of
+    // the last write back that stored all it listed (but the large files the worker hasn't stored, storeNow's unstored).
+    // Null until one has.
     let held = null;
     IDBFS.syncfs = (mount, populate, callback) => IDBFS.getRemoteSet(mount, (error, remote) => {
       if (error) return callback(error);
       IDBFS.getLocalSet(mount, (error, local) => {
         if (error) return callback(error);
         if (populate) return IDBFS.reconcile(remote, local, callback);
-        held = { db: remote.db, entries: local.entries };
         IDBFS.reconcile(local, remote, (error) => {
-          if (error) held = null;
+          if (!error) held = { db: remote.db, entries: local.entries };
           callback(error);
         });
       });
     });
+    // A read-in makes a file's folder if the database lacks it, which one does whose last write back stored the file but
+    // not its folder (the worker stored the file, the page's transaction failed): else the read-in fails with ENOENT
+    // and the page starts with nothing saved.
+    const storeLocalEntry = IDBFS.storeLocalEntry;
+    IDBFS.storeLocalEntry = (path, entry, callback) => {
+      try { FS.mkdirTree(path.replace(/\/[^/]*$/, '')); } catch { /* storeLocalEntry says what fails. */ }
+      storeLocalEntry(path, entry, callback);
+    };
     // An error as words: IDBFS hands back an FS.ErrnoError (a name and an errno, 44 is ENOENT) or a DOMException.
     const describe = (error) => error && typeof error === 'object'
       ? [error.name, error.message, 'errno' in error && 'errno ' + error.errno].filter(Boolean).join(', ')
@@ -160,8 +184,9 @@ if (typeof document !== 'undefined') {
         writer = new Worker(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })));
         writer.onmessage = ({ data: { id, path, error } }) => {
           if (error) {
-            // Not stored, so the next write back stores it again.
+            // Not stored, so the next write back stores it again (and a hide).
             console.error('Could not save ' + path + ' to IndexedDB: ' + error);
+            if (held) delete held.entries[path];
           }
           answers.get(id).resolve(!error);
           answers.delete(id);
@@ -243,8 +268,9 @@ if (typeof document !== 'undefined') {
     // A hide or close hands IndexedDB what changed since the last write back listed it, there and then: in one
     // transaction, committed at once, with the files of 1 MB or more stored on the page's thread and those the worker
     // hasn't stored yet stored again, as it dies with the page. Each of a close's events does (the first that stores
-    // may be any of them), and only a stored one moves what the next compares with. Before the first write back, or
-    // after one that failed, it is an ordinary write back.
+    // may be any of them), and only a stored one moves what the next compares with. A write back under way is aborted
+    // (the next one stores what it didn't): in Chrome a close as one started lost both files 1 time in 5. Before the
+    // first write back, or after one that failed, a hide is an ordinary write back.
     const storeNow = () => {
       if (!held) return save();
       IDBFS.getLocalSet(FS.lookupPath(home).node.mount, (error, local) => {
@@ -258,7 +284,15 @@ if (typeof document !== 'undefined') {
         const db = held.db, refused = (error) =>
           console.error('Could not save files to IndexedDB as the page was hidden: ' + describe(error));
         try {
-          const transaction = db.transaction([IDBFS.DB_STORE_NAME], 'readwrite');
+          for (const transaction of open) {
+            if (transaction.db !== db) continue;
+            try {
+              transaction.abort();
+            } catch {
+              // Committing already.
+            }
+          }
+          const transaction = IDBDatabase.prototype.transaction.call(db, [IDBFS.DB_STORE_NAME], 'readwrite');
           const store = transaction.objectStore(IDBFS.DB_STORE_NAME);
           transaction.oncomplete = () => held = { db, entries: local.entries };
           transaction.onabort = () => refused(transaction.error);
