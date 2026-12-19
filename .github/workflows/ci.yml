@@ -1040,7 +1040,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -1049,8 +1049,6 @@ jobs:
         id: check1
         continue-on-error: true
         run: |
-          # TEMPORARY TEST: the first run hangs on a fetch every try
-          if [ ! -e /tmp/fetch-test-once ]; then touch /tmp/fetch-test-once; git ls-remote https://10.255.255.1/x; fi
           sm64="$RUNNER_TEMP/sm64"
           git clone -q --depth 1 https://github.com/n64hub/super-mario-64-recomp "$sm64"
           git -C "$sm64" log -1 --format='super-mario-64-recomp %h %s'
@@ -1174,8 +1172,6 @@ jobs:
         id: check1
         continue-on-error: true
         run: |
-          # TEMPORARY TEST: the first run fails a fetch every try
-          if [ ! -e /tmp/fetch-test-once ]; then touch /tmp/fetch-test-once; git ls-remote https://github.com/n64hub/no-such-repo-fetch-test; fi
           eb="$RUNNER_TEMP/eb"
           git clone -q --depth 1 https://github.com/n64hub/excitebike-64-recomp "$eb"
           git -C "$eb" log -1 --format='excitebike-64-recomp %h %s'
