@@ -2087,6 +2087,17 @@ rt64 397a45e           ditherNoise.consoleStrength (EnhancementConfiguration::Di
                        or an emulator shows grain (n64hub/mario-party-3-recomp#426). On every build, as an option a game
                        sets (RecompFrontend 272970f): at 2 a patch of the burst's grain, at a console pixel's scale, is
                        an emulator's within 2%
+rt64 912fd87           the console's grain (397a45e) keeps to its own lines, so a port's own rt64 changes still apply
+                       over it: resetFramebuffers is upstream's again (a framebuffer takes the grain and its frame from
+                       its workload, DrawParams::curWorkload), a 3D draw's noise is set where every call's is cleared,
+                       away from the scissor, the depth-tested pipelines are made before the others and kept after the
+                       uber shader's members, the call's depth flag sits by groupNearer, and the settings window's slider
+                       is gone. Drawn the same
+rt64 db44919           the console's grain away from the lines ports patch: its frame values and depth-tested pipelines
+                       are set below the vertex counts, and one block after the scissor gives a 3D draw its noise and
+                       any draw its depth-tested passes, so nothing is added where every call's noise is cleared. It
+                       picks the 3D draws by their projection, not the draw call's type, which until the switch is
+                       the previous call's
 rt64 2f3b66e,          on rt64-web's branch past-8bd2cf1, for a recomp on rt64 at or past 8bd2cf1, which takes
 42bbd40                rt64-shared.patch (patches/moved.txt): upstream merged into the web at 8dea777, rt64 main at
                        d9817c6 (a5e23b0's message says what it brought: a 16-bit fill rect's coverage, #260;
@@ -2100,6 +2111,8 @@ rt64 c51b49c           past-8bd2cf1: main merged in at a4220cd (a tile window mo
                        scale)
 rt64 29ecad2           past-8bd2cf1: main merged in at 397a45e (the console's grain), so RecompFrontend 272970f builds
                        on either side
+rt64 c3894d7           past-8bd2cf1: main merged in at 912fd87 (the console's grain on its own lines)
+rt64 f2c0bf4           past-8bd2cf1: main merged in at db44919
 N64ModernRuntime       on N64ModernRuntime-web's branch past-pfs, for a recomp on N64ModernRuntime at 6021a7d, a commit
 f971795                of upstream's Controller Pak work, which takes N64ModernRuntime-pfs.patch (patches/moved.txt):
                        6021a7d merged into the web at 771eab2. Upstream's saves are ultramodern's there (save.cpp,
