@@ -22,6 +22,13 @@
 //                             sticks' clicks, 12-15 the d-pad's up, down, left and right) to a value, 0 to 1 (true is
 //                             1); padSet(index) lets go of all of it. The pad's timestamp moves, as SDL reads a pad
 //                             only when it has (SDL_emscriptenjoystick.c). true, or false while no pad <index> is in.
+//                             An axis's first move from where the pad was plugged in reaches the pad 100 ms late:
+//                             first it moves a hair (0.002), which SDL takes as the axis's rest, as it does a real
+//                             stick's first reading. SDL2's emscripten joystick reports an axis only when it changes,
+//                             never as the pad opens, and SDL_PrivateJoystickAxis drops an axis's first value as its
+//                             rest; a stick pushed straight from 0 to 1 would lose that push, and its letting go too
+//                             (a first value of 1 is taken as an axis resting at full, a trigger's, and the 0 after it
+//                             as the real rest). A plan waits 100 ms more after a pad's first push of each axis.
 //   padRumbles()              what reached each pad's vibrationActuator: "plays <n per pad> resets <n per pad> peak
 //                             <the strongest weakMagnitude per pad>"
 //   padRumbleCalls()          the rumbles that came in, from RecompFrontend's recompinput_web_rumble (its EM_JS, which
@@ -47,6 +54,7 @@ if (navigator.getGamepads && !self.__gamepadProbe) {
   let calls = 0, logged = 0;
   const pad = (index, id) => ({
     id, index, connected: true, mapping: 'standard', timestamp: performance.now(), axes: [0, 0, 0, 0],
+    moved: [false, false, false, false], later: {},
     buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })),
     vibrationActuator: {
       type: 'dual-rumble',
@@ -116,7 +124,18 @@ if (navigator.getGamepads && !self.__gamepadProbe) {
     const p = pads[index];
     if (!p) return false;
     const { axes = [], buttons = {} } = state || { axes: [0, 0, 0, 0], buttons: Object.fromEntries(p.buttons.map((_, i) => [i, 0])) };
-    axes.forEach((v, i) => { if (v !== null && v !== undefined) p.axes[i] = v; });
+    axes.forEach((v, i) => {
+      if (v === null || v === undefined) return;
+      if (i in p.later) { p.later[i] = v; return; }
+      if (!p.moved[i] && v !== p.axes[i]) {
+        p.moved[i] = true;
+        p.later[i] = v;
+        p.axes[i] += 0.002;
+        setTimeout(() => { p.axes[i] = p.later[i]; delete p.later[i]; p.timestamp = performance.now(); }, 100);
+        return;
+      }
+      p.axes[i] = v;
+    });
     for (const [i, v] of Object.entries(buttons)) {
       const value = Number(v);
       p.buttons[i] = { pressed: value > 0.5, touched: value > 0, value };
