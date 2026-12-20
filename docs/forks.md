@@ -2066,6 +2066,11 @@ rt64 dd67e5e           RT64_INTERPOLATE_RECT_SCROLLS: a mask a clamped tile neve
                        clamped strips 136 texels wide with a mask of 1024 in some game frames and none in others, and
                        the cloud's body stepped at the game's rate while its puffs glided (on screen 86% of moving
                        rects glided across the setup before, 96% after with the game's own lift of the cut clouds)
+rt64 a4220cd           RT64_INTERPOLATE_RECT_SCROLLS: two rects at another scale compare their tiles and corners from
+                       each tile's start, a tile as wide and tall whose start moved with the rect's texcoords sampling
+                       the same texels: Mario Party 3's Story Mode setup starts each puff of its level cloud's tile
+                       somewhere else every game frame (27 texels in, then 54), and those puffs stepped at the game's
+                       rate while the cloud slid in and shrank
 rt64 1af47e0..e0fda33  newestFrameFirst (af30e27): a game frame's presents are planned a steady period apart at the
                        game's measured frame rate, on Windows each in the middle of a refresh as DWM times them, not
                        counted from when the frame was drawn, a few ms earlier or later each frame: Mario Party 3 at
@@ -2081,6 +2086,8 @@ rt64 2f3b66e,          on rt64-web's branch past-8bd2cf1, for a recomp on rt64 a
 rt64 8428331           past-8bd2cf1: the web's reads of the RSP viewport use curViewport, as upstream's do since
                        e2ce9e4
 rt64 4a21dfe           past-8bd2cf1: main merged in at dd67e5e (a mask a clamped tile never reaches pairs as none)
+rt64 c51b49c           past-8bd2cf1: main merged in at a4220cd (a tile window moved with its texcoords pairs at another
+                       scale)
 N64ModernRuntime       on N64ModernRuntime-web's branch past-pfs, for a recomp on N64ModernRuntime at 6021a7d, a commit
 f971795                of upstream's Controller Pak work, which takes N64ModernRuntime-pfs.patch (patches/moved.txt):
                        6021a7d merged into the web at 771eab2. Upstream's saves are ultramodern's there (save.cpp,
