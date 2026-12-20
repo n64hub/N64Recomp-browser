@@ -2077,6 +2077,16 @@ rt64 1af47e0..e0fda33  newestFrameFirst (af30e27): a game frame's presents are p
                        120 Hz on Direct3D 12 presented 6.8-10.2 ms apart (p1-p99) and a board's 95 s had 25
                        refreshes with two presents and 206 with none, its panning jittering; 7.3-9.5 ms, 0 and 127
                        after. Desktop builds only, as the option
+rt64 397a45e           ditherNoise.consoleStrength (EnhancementConfiguration::DitherNoise), 0 by default: above it,
+                       every draw that asks the RDP for noise dithering (G_CD_NOISE) gets the noise passes, 3D as well
+                       as rects, a depth-tested one through three pipelines that test depth and write none, its noise
+                       one value per console pixel for each channel, that many times upstream's range and new each game
+                       frame (seeded by the workload's id, the same in the frames interpolated from it). Upstream draws
+                       noise only on rects that neither test nor write depth, one value per output pixel, so Mario Party
+                       3's Millennium Star bursting in its opening story (3D rays and flash) drew smooth where a console
+                       or an emulator shows grain (n64hub/mario-party-3-recomp#426). On every build, as an option a game
+                       sets (RecompFrontend 272970f): at 2 a patch of the burst's grain, at a console pixel's scale, is
+                       an emulator's within 2%
 rt64 2f3b66e,          on rt64-web's branch past-8bd2cf1, for a recomp on rt64 at or past 8bd2cf1, which takes
 42bbd40                rt64-shared.patch (patches/moved.txt): upstream merged into the web at 8dea777, rt64 main at
                        d9817c6 (a5e23b0's message says what it brought: a 16-bit fill rect's coverage, #260;
@@ -2088,6 +2098,8 @@ rt64 8428331           past-8bd2cf1: the web's reads of the RSP viewport use cur
 rt64 4a21dfe           past-8bd2cf1: main merged in at dd67e5e (a mask a clamped tile never reaches pairs as none)
 rt64 c51b49c           past-8bd2cf1: main merged in at a4220cd (a tile window moved with its texcoords pairs at another
                        scale)
+rt64 29ecad2           past-8bd2cf1: main merged in at 397a45e (the console's grain), so RecompFrontend 272970f builds
+                       on either side
 N64ModernRuntime       on N64ModernRuntime-web's branch past-pfs, for a recomp on N64ModernRuntime at 6021a7d, a commit
 f971795                of upstream's Controller Pak work, which takes N64ModernRuntime-pfs.patch (patches/moved.txt):
                        6021a7d merged into the web at 771eab2. Upstream's saves are ultramodern's there (save.cpp,
@@ -2098,4 +2110,7 @@ RecompFrontend 36d758b RECOMPINPUT_SINGLE_PLAYER_UNTIL_ASSIGNED: a game that ask
                        (set_player_count_range(2, 2) as its 2P mode is chosen) is no single-player game while nobody
                        is assigned, so the UI opens Assign Players for it as upstream's (b560b73) does: Mario Kart
                        64's 2P menus never asked, its second player had no input and its character select waited
+RecompFrontend 272970f renderer::set_console_grain(strength): RT64's ditherNoise.consoleStrength (rt64 397a45e) from a
+                       game's option, set before the render context starts and taken before its next display list after,
+                       as set_newest_frame_first is. 0, the default, draws as before
 ```
