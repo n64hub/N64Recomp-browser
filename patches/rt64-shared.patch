@@ -1,4 +1,4 @@
-rt64-shared: https://github.com/n64hub/rt64-web 7b09cfef754289ca7f4b30a06c3ee95e21c20408
+rt64-shared: https://github.com/n64hub/rt64-web f17d902cf0537c5442ea431755b23c40152062a9
 on upstream 7efd61060adeef40875e2a0fc956f0238403d587 (tools/export_patches.sh)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
@@ -17230,7 +17230,7 @@ index 721a01e..055b361 100644
  
          postBlendDesc.pixelShader = postBlendSubPixelShader.get();
 diff --git a/src/render/rt64_raster_shader.h b/src/render/rt64_raster_shader.h
-index 3b991ff..f1d4372 100644
+index 3b991ff..64895f6 100644
 --- a/src/render/rt64_raster_shader.h
 +++ b/src/render/rt64_raster_shader.h
 @@ -9,6 +9,7 @@
@@ -17303,17 +17303,17 @@ index 3b991ff..f1d4372 100644
          static RasterShaderText generateShaderText(const ShaderDescription &desc, bool multisampling);
          static std::unique_ptr<RenderPipeline> createPipeline(const PipelineCreation &c);
          static RenderMultisampling generateMultisamplingPattern(uint32_t sampleCount, bool sampleLocationsSupported);
-@@ -82,6 +117,10 @@ namespace RT64 {
-         std::unique_ptr<RenderPipeline> postBlendDitherNoiseAddPipeline;
-         std::unique_ptr<RenderPipeline> postBlendDitherNoiseSubPipeline;
-         std::unique_ptr<RenderPipeline> postBlendDitherNoiseSubNegativePipeline;
+@@ -79,6 +114,10 @@ namespace RT64 {
+         static const uint64_t RasterPSLibraryHash;
+ 
+         std::unique_ptr<RenderPipeline> pipelines[8];
 +
 +        // The three dither noise passes for a depth-tested draw (the console's grain).
 +        std::unique_ptr<RenderPipeline> postBlendDitherNoiseDepthPipelines[3];
 +
-         std::mutex firstPipelineMutex;
-         std::condition_variable firstPipelineCondition;
-         bool pipelinesCreated = false;
+         std::unique_ptr<RenderPipeline> postBlendDitherNoiseAddPipeline;
+         std::unique_ptr<RenderPipeline> postBlendDitherNoiseSubPipeline;
+         std::unique_ptr<RenderPipeline> postBlendDitherNoiseSubNegativePipeline;
 diff --git a/src/render/rt64_raster_shader_cache.cpp b/src/render/rt64_raster_shader_cache.cpp
 index bf7b669..eed7ad5 100644
 --- a/src/render/rt64_raster_shader_cache.cpp
