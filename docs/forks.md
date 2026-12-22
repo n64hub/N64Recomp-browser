@@ -2120,6 +2120,11 @@ rt64 51c99df           a picture drawn as strips of textured rects pairs strip b
                        sharing that edge did, and a strip whose texture was cut a few texels wider or narrower, at
                        one end in either frame, pairs with the unused strip of the frame before by its texcoords
                        (Mario Party 3's Ridiculous Relay's scenery columns at the screen's edges)
+rt64 cdd1a72           a textured rect doesn't pair with a look-alike of its size farther off than its shorter side
+                       when either has one a quarter pixel larger or smaller within a quarter of that way: a row of
+                       strips whose width isn't a whole number of quarter pixels has two sizes in turn, and each strip
+                       takes the other as the row scrolls (Mario Party 3's Vine With Me's canopy at 2048x1080, drawn in
+                       blocks in a frame between)
 rt64 2f3b66e,          on rt64-web's branch past-8bd2cf1, for a recomp on rt64 at or past 8bd2cf1, which takes
 42bbd40                rt64-shared.patch (patches/moved.txt): upstream merged into the web at 8dea777, rt64 main at
                        d9817c6 (a5e23b0's message says what it brought: a 16-bit fill rect's coverage, #260;
