@@ -2157,6 +2157,13 @@ f971795                of upstream's Controller Pak work, which takes N64ModernR
                        through ultramodern's save_read_ptr and save_write_ptr. Mario Kart 64's upstream pins 6021a7d
 N64ModernRuntime       past-pfs: main merged in at ce47018 (wait_for_resumed throws thread_terminated itself)
 aa00d5e
+N64ModernRuntime       recomp::restart_game, for a program that called recomp::allow_restarts before its game started
+8fdda1d                (LIBRECOMP_RESTART_GAME says a runtime has both): the running game starts again from its boot, in
+                       the same window and with the same mods, its save kept. For netplay, whose copies all start from
+                       the same state: a match picked in a menu of the game itself is past its boot. Nothing changes
+                       for a game that doesn't ask, but a list of its live threads
+N64ModernRuntime       past-pfs: main merged in at 8fdda1d (recomp::restart_game)
+574ff75
 RecompFrontend 36d758b RECOMPINPUT_SINGLE_PLAYER_UNTIL_ASSIGNED: a game that asks for two players or more
                        (set_player_count_range(2, 2) as its 2P mode is chosen) is no single-player game while nobody
                        is assigned, so the UI opens Assign Players for it as upstream's (b560b73) does: Mario Kart
