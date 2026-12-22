@@ -1,4 +1,4 @@
-rt64-shared: https://github.com/n64hub/rt64-web f17d902cf0537c5442ea431755b23c40152062a9
+rt64-shared: https://github.com/n64hub/rt64-web aebb20b2bd2780c74246061065138183b764c126
 on upstream 7efd61060adeef40875e2a0fc956f0238403d587 (tools/export_patches.sh)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
@@ -1770,7 +1770,7 @@ index 558f1ee..40a2e09 100644
      };
  };
 diff --git a/src/hle/rt64_application.cpp b/src/hle/rt64_application.cpp
-index 162b00a..87c3e09 100644
+index 162b00a..7ffbee8 100644
 --- a/src/hle/rt64_application.cpp
 +++ b/src/hle/rt64_application.cpp
 @@ -16,12 +16,18 @@
@@ -1862,7 +1862,20 @@ index 162b00a..87c3e09 100644
          for (uint32_t creationAttempt = 0; (creationAttempt < CreationAttempts) && (device == nullptr); creationAttempt++) {
  #       ifdef _WIN64
              if (creationAttempt == 1) {
-@@ -303,10 +329,40 @@ namespace RT64 {
+@@ -160,6 +186,12 @@ namespace RT64 {
+             case UserConfiguration::GraphicsAPI::D3D12:
+ #       ifdef _WIN64
+                 renderInterface = CreateD3D12Interface();
++                // Holds d3d11.dll for the rest of the run, never freed. A capture tool's hook in the process (OBS Studio's
++                // Game Capture) copies a D3D12 swap chain's pictures through a D3D11On12 device, made from a d3d11.dll it
++                // takes without a reference of its own when something else had it loaded (a Windows file dialog's
++                // Direct2D): once that unloaded it, the hook's next copy called into the freed DLL, and the game crashed
++                // in its present. Loaded here, before the first present, it stays.
++                LoadLibraryExW(L"d3d11.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+                 break;
+ #       else
+                 fprintf(stderr, "D3D12 is not supported on this platform. Please select a different Graphics API.\n");
+@@ -303,10 +335,40 @@ namespace RT64 {
              break;
          }
  
@@ -1906,7 +1919,7 @@ index 162b00a..87c3e09 100644
          }
  
          // Create all the render workers.
-@@ -325,7 +381,7 @@ namespace RT64 {
+@@ -325,7 +387,7 @@ namespace RT64 {
          // Create the swap chain with the texture count specified from the configuration.
          RenderSwapChainDesc swapChainDesc;
          swapChainDesc.renderWindow = appWindow->windowHandle;
@@ -1915,7 +1928,7 @@ index 162b00a..87c3e09 100644
          swapChainDesc.textureCount = (userConfig.displayBuffering == UserConfiguration::DisplayBuffering::Triple) ? 3 : 2;
  
          if (device->getCapabilities().presentWait) {
-@@ -337,6 +393,13 @@ namespace RT64 {
+@@ -337,6 +399,13 @@ namespace RT64 {
              // where the wait() will take far more time than expected and cause stuttering. While this seems to work fine everywhere else,
              // we stick to the pre-plume approach to be safe.
              bool usesPresentWait;
@@ -1929,7 +1942,7 @@ index 162b00a..87c3e09 100644
              switch (userConfig.presentWait) {
              case UserConfiguration::PresentWait::Enabled:
                  usesPresentWait = true;
-@@ -357,6 +420,7 @@ namespace RT64 {
+@@ -357,6 +426,7 @@ namespace RT64 {
                  usesPresentWait = false;
                  break;
              }
@@ -1937,7 +1950,7 @@ index 162b00a..87c3e09 100644
  
              if (usesPresentWait) {
                  swapChainDesc.maxFrameLatency = (chosenGraphicsAPI == UserConfiguration::GraphicsAPI::Vulkan) ? 2 : 1;
-@@ -383,7 +447,14 @@ namespace RT64 {
+@@ -383,7 +453,14 @@ namespace RT64 {
          // Create the shader caches.
          // Estimate the amount of shader compiler threads by trying to use about half of the system's available threads.
          // We need the ubershader pipelines done as soon as possible, so we use a different thread count that demands more of the system.
@@ -1952,7 +1965,7 @@ index 162b00a..87c3e09 100644
          const uint32_t ubershaderThreads = uint32_t(std::max(int(threadsAvailable) - 2, 1));
          rasterShaderCache = std::make_unique<RasterShaderCache>(rasterShaderThreads, ubershaderThreads);
          rasterShaderCache->setup(device.get(), renderInterface->getCapabilities().shaderFormat, shaderLibrary.get(), multisampling);
-@@ -424,7 +495,13 @@ namespace RT64 {
+@@ -424,7 +501,13 @@ namespace RT64 {
          sharedQueueResources->setEmulatorConfig(emulatorConfig);
          sharedQueueResources->setEnhancementConfig(enhancementConfig);
          sharedQueueResources->setSwapChainSize(swapChain->getWidth(), swapChain->getHeight());
@@ -1966,7 +1979,7 @@ index 162b00a..87c3e09 100644
          sharedQueueResources->renderTargetManager.setMultisampling(multisampling);
          sharedQueueResources->renderTargetManager.setUsesHDR(usesHDR);
  
-@@ -489,6 +566,20 @@ namespace RT64 {
+@@ -489,6 +572,20 @@ namespace RT64 {
          // Set up the RDP
          state->rdp->setGBI();
  
@@ -1987,7 +2000,7 @@ index 162b00a..87c3e09 100644
          return SetupResult::Success;
      }
  
-@@ -543,7 +634,35 @@ namespace RT64 {
+@@ -543,7 +640,35 @@ namespace RT64 {
          }
      }
  
@@ -2023,7 +2036,7 @@ index 162b00a..87c3e09 100644
          appWindow->sdlCheckFilterInstallation();
          screenApiProfiler.logAndRestart();
          state->updateScreen(core.decodeVI(), false);
-@@ -696,6 +815,26 @@ namespace RT64 {
+@@ -696,6 +821,26 @@ namespace RT64 {
          };
      }
  
@@ -2050,7 +2063,7 @@ index 162b00a..87c3e09 100644
      void Application::end() {
  #   if SCRIPT_ENABLED
          if (currentScript != nullptr) {
-@@ -703,14 +842,43 @@ namespace RT64 {
+@@ -703,14 +848,43 @@ namespace RT64 {
          }
  #   endif
  
@@ -2097,7 +2110,7 @@ index 162b00a..87c3e09 100644
          }
  
          drawDataUploader.reset();
-@@ -720,6 +888,14 @@ namespace RT64 {
+@@ -720,6 +894,14 @@ namespace RT64 {
          workloadVelocityUploader.reset();
          workloadTilesUploader.reset();
          sharedQueueResources.reset();
@@ -2112,7 +2125,7 @@ index 162b00a..87c3e09 100644
          rasterShaderCache.reset();
  #   if RT_ENABLED
          rtShaderCache.reset();
-@@ -736,7 +912,75 @@ namespace RT64 {
+@@ -736,7 +918,75 @@ namespace RT64 {
          device.reset();
          renderInterface.reset();
  
@@ -4183,7 +4196,7 @@ index 5c3c4d2..cba893c 100644
  
          uint32_t rdramUsed;
 diff --git a/src/hle/rt64_game_frame.cpp b/src/hle/rt64_game_frame.cpp
-index 87392d0..73d5702 100644
+index 87392d0..e33a84f 100644
 --- a/src/hle/rt64_game_frame.cpp
 +++ b/src/hle/rt64_game_frame.cpp
 @@ -2,6 +2,12 @@
@@ -4547,7 +4560,7 @@ index 87392d0..73d5702 100644
      TransformMatchResult computeTransformMatch(const hlslpp::float4x4 &curTransform, const hlslpp::float4x4 &curViewProj, const hlslpp::float4x4 &prevTransform, const hlslpp::float4x4 &prevViewProj, const RigidBody *prevRigidBody) {
          TransformMatchResult matchResult;
  
-@@ -226,31 +548,2753 @@ namespace RT64 {
+@@ -226,31 +548,2815 @@ namespace RT64 {
              return matchResult;
          }
  
@@ -4956,8 +4969,9 @@ index 87392d0..73d5702 100644
 +        // inside them grew, the outline a step ahead of the letters in the frame between. With fromTileStart, a tile's
 +        // window may start elsewhere in each frame, as long as it is as wide and tall and every tile's moved alike: the
 +        // RDP samples a texcoord less the tile's start, so texcoords compared from that start (tileStart) sample the
-+        // same texels where they meet.
-+        auto sameTilesIn = [&](const DrawCall &a, const DrawData &aData, const DrawCall &b, const DrawData &bData, bool fromTileStart = false) {
++        // same texels where they meet. With anyTexels, the texels themselves are left out: the same tiles set up the same
++        // way, whatever they hold (the next picture of an animated sprite, below).
++        auto sameTilesIn = [&](const DrawCall &a, const DrawData &aData, const DrawCall &b, const DrawData &bData, bool fromTileStart = false, bool anyTexels = false) {
 +            if (a.tileCount != b.tileCount) {
 +                return false;
 +            }
@@ -4986,7 +5000,7 @@ index 87392d0..73d5702 100644
 +                const int aMaskt = sampledMask(ta.maskt, ta.cmt, ta.ult, ta.lrt);
 +                const int bMasks = sampledMask(tb.masks, tb.cms, tb.uls, tb.lrs);
 +                const int bMaskt = sampledMask(tb.maskt, tb.cmt, tb.ult, tb.lrt);
-+                if (!sameTexels ||
++                if ((!sameTexels && !anyTexels) ||
 +                    (ta.fmt != tb.fmt) || (ta.siz != tb.siz) || (a.otherMode.textLUT() != b.otherMode.textLUT()) ||
 +                    ((ta.siz == G_IM_SIZ_4b) && (a.otherMode.textLUT() != G_TT_NONE) && (ta.palette != tb.palette)) ||
 +                    (aMasks != bMasks) || (aMaskt != bMaskt) ||
@@ -6807,6 +6821,67 @@ index 87392d0..73d5702 100644
 +            }
 +        }
 +
++        // A textured rect left unpaired whose texels changed, of the same size and scale as a rect of the frame before
++        // that nothing paired with, its tiles set up the same way (sameTilesIn's anyTexels), less than four times its
++        // longer side away each way and less than half the scissor, where no other rect of either frame has tiles set
++        // up so, is the next picture of an animated sprite: it is drawn between where it was and here, with this
++        // frame's texels, and nothing of it slides. A sprite the game animates by loading another picture into its
++        // texture has no texels in common with the one before, so it was drawn where the game put it while what moved
++        // with it was drawn between: Mario Party 2's player icons on its hanging signs change pose every few game
++        // frames as the signs swing in, and on each change an icon jumped ahead of its sign for a game frame, onto the
++        // icon beside it. Of one set-up alone, as onlyOneFar is of one look: a glyph loaded on its own, a digit of a
++        // counter that changed, is one of many set up alike.
++        thread_local std::vector<bool> curNextPicture;
++        curNextPicture.assign(curRects.size(), false);
++        for (size_t r = 0; (r < curRects.size()) && !untextured; r++) {
++            if ((curFound[r] < prevRects.size()) || curInRow[r]) {
++                continue;
++            }
++
++            const DrawCall &curCall = *curRects[r].call;
++            const int32_t side = std::max(curCall.gameRect.lrx - curCall.gameRect.ulx, curCall.gameRect.lry - curCall.gameRect.uly) * 4;
++            auto setUpAlike = [&](const DrawCall &a, const DrawData &aData, const DrawCall &b, const DrawData &bData) {
++                return sameSize(a, b) && (a.rectDsdx == b.rectDsdx) && (a.rectDtdy == b.rectDtdy) && sameTilesIn(a, aData, b, bData, false, true);
++            };
++
++            size_t next = prevRects.size();
++            bool alone = true;
++            for (size_t j = 0; (j < prevRects.size()) && alone; j++) {
++                if (setUpAlike(curCall, curData, *prevRects[j].call, prevData)) {
++                    alone = (next == prevRects.size());
++                    next = j;
++                }
++            }
++
++            if (!alone || (next == prevRects.size()) || prevUsed[next]) {
++                continue;
++            }
++
++            const DrawCall &prevCall = *prevRects[next].call;
++            if (sameTiles(curCall, prevCall) || (abs(prevCall.gameRect.ulx - curCall.gameRect.ulx) >= side) ||
++                (abs(prevCall.gameRect.uly - curCall.gameRect.uly) >= side) || !withinHalfScissor(curCall, prevCall))
++            {
++                continue;
++            }
++
++            for (size_t c = 0; (c < curRects.size()) && alone; c++) {
++                alone = (c == r) || !setUpAlike(*curRects[c].call, curData, prevCall, prevData);
++            }
++
++            if (!alone) {
++                continue;
++            }
++
++            if (workloadMap.rectMoves.size() <= curCall.callIndex) {
++                workloadMap.rectMoves.resize(curCall.callIndex + 1, hlslpp::float4(0.0f, 0.0f, 0.0f, 0.0f));
++            }
++
++            workloadMap.rectMoves[curCall.callIndex] = hlslpp::float4(float(prevCall.rect.ulx - curCall.rect.ulx), float(prevCall.rect.uly - curCall.rect.uly),
++                float(prevCall.rect.lrx - curCall.rect.lrx), float(prevCall.rect.lry - curCall.rect.lry)) / 4.0f;
++            prevUsed[next] = true;
++            curNextPicture[r] = true;
++        }
++
 +        // A tile of a row of tiles that paired with no tile of its look (above) is drawn the row's step from where it
 +        // is, so it comes in, or changes, sliding with the row; its texels are this frame's.
 +        for (size_t r = 0; r < curRects.size(); r++) {
@@ -7081,7 +7156,7 @@ index 87392d0..73d5702 100644
 +            thread_local std::vector<bool> curFollows;
 +            curFollows.assign(curRects.size(), false);
 +            auto hasMove = [&](size_t q) {
-+                return (curFound[q] < prevRects.size()) || curFollows[q] || (curInRow[q] && (curRowMove[q] != 0));
++                return (curFound[q] < prevRects.size()) || curFollows[q] || curNextPicture[q] || (curInRow[q] && (curRowMove[q] != 0));
 +            };
 +
 +            // The texcoords a rect's corners span: the least s and t, then the most.
@@ -7239,7 +7314,7 @@ index 87392d0..73d5702 100644
 +        while (passedOn) {
 +            passedOn = false;
 +            for (size_t r = 0; r < curRects.size(); r++) {
-+                if ((curFound[r] < prevRects.size()) || curSlides[r].slid) {
++                if ((curFound[r] < prevRects.size()) || curSlides[r].slid || curNextPicture[r]) {
 +                    continue;
 +                }
 +
@@ -7321,7 +7396,7 @@ index 87392d0..73d5702 100644
  
      void GameFrame::match(RenderWorker *worker, WorkloadQueue &workloadQueue, const GameFrame &prevFrame, BufferUploader *velocityUploader, bool &velocityUploaderUsed, bool &tileInterpolationUsed, bool &lookAtInterpolationUsed) {
          tileInterpolationUsed = false;
-@@ -260,17 +3304,49 @@ namespace RT64 {
+@@ -260,17 +3366,49 @@ namespace RT64 {
          thread_local std::unordered_map<uint32_t, ModifiedBuffers> workloadsModified;
          workloadsModified.clear();
  
@@ -7377,7 +7452,7 @@ index 87392d0..73d5702 100644
              const Workload &prevWorkload = workloadQueue.workloads[workloadMap.prevWorkloadIndex];
              workloadMap.viewProjections.clear();
              workloadMap.viewProjections.resize(curWorkload.drawData.viewProjTransforms.size());
-@@ -290,7 +3366,7 @@ namespace RT64 {
+@@ -290,7 +3428,7 @@ namespace RT64 {
              buildTransformIdMap(curWorkload, curWorkload.transformIdMap, curWorkload.transformIgnoredIds);
  
              // Retrieve the matching maps for the current and previous workload.
@@ -7386,7 +7461,7 @@ index 87392d0..73d5702 100644
              const GameFrameMap::WorkloadMap *prevWorkloadMap = nullptr;
              if (prevFrame.matched && prevFrame.frameMap.workloads[workloadMap.prevWorkloadIndex].mapped) {
                  prevWorkloadMap = &prevFrame.frameMap.workloads[workloadMap.prevWorkloadIndex];
-@@ -316,7 +3392,7 @@ namespace RT64 {
+@@ -316,7 +3454,7 @@ namespace RT64 {
              }
  
              if (!modifiedBuffers.empty()) {
@@ -7395,7 +7470,7 @@ index 87392d0..73d5702 100644
              }
  
              // Any transforms tagged with the empty ID will be instantly marked as used and skipped.
-@@ -343,6 +3419,14 @@ namespace RT64 {
+@@ -343,6 +3481,14 @@ namespace RT64 {
                  const hlslpp::float4x4 &curProjTransform = curWorkload.drawData.projTransforms[curProj.transformsIndex];
                  for (uint32_t j = 0; j < prevScenes.size(); j++) {
                      const GameIndices::Projection prevFirstProj = prevScenes[j].projections[0];
@@ -7410,7 +7485,7 @@ index 87392d0..73d5702 100644
                      const Workload &prevWorkload = workloadQueue.workloads[prevFirstProj.workloadIndex];
                      const FramebufferPair &prevFbPair = prevWorkload.fbPairs[prevFirstProj.fbPairIndex];
                      const Projection &prevProj = prevFbPair.projections[prevFirstProj.projectionIndex];
-@@ -356,6 +3440,59 @@ namespace RT64 {
+@@ -356,6 +3502,59 @@ namespace RT64 {
              prevScenesMatched.clear();
              curScenesMatched.resize(curScenes.size());
              prevScenesMatched.resize(prevScenes.size());
@@ -7470,7 +7545,7 @@ index 87392d0..73d5702 100644
              std::stable_sort(matchCandidates.begin(), matchCandidates.end());
              for (const MatchCandidate &candidate : matchCandidates) {
                  if (curScenesMatched[candidate.curIndex]) {
-@@ -375,6 +3512,22 @@ namespace RT64 {
+@@ -375,6 +3574,22 @@ namespace RT64 {
          matchScenes(perspectiveScenes, prevFrame.perspectiveScenes);
          matchScenes(orthographicScenes, prevFrame.orthographicScenes);
  
@@ -7493,7 +7568,7 @@ index 87392d0..73d5702 100644
          if (!workloadsModified.empty()) {
              thread_local std::vector<BufferUploader::Upload> uploads;
              uploads.clear();
-@@ -396,6 +3549,20 @@ namespace RT64 {
+@@ -396,6 +3611,20 @@ namespace RT64 {
          else {
              velocityUploaderUsed = false;
          }
@@ -7514,7 +7589,7 @@ index 87392d0..73d5702 100644
      }
  
      void GameFrame::matchScene(WorkloadQueue &workloadQueue, const GameFrame &prevFrame, const GameScene &curScene, const GameScene &prevScene, std::unordered_map<uint32_t, ModifiedBuffers> &workloadsModified, bool &tileInterpolationUsed, bool &lookAtInterpolationUsed) {
-@@ -403,8 +3570,10 @@ namespace RT64 {
+@@ -403,8 +3632,10 @@ namespace RT64 {
              return;
          }
  
@@ -7527,7 +7602,7 @@ index 87392d0..73d5702 100644
          curCallHashMap.clear();
          prevCallHashMap.clear();
  
-@@ -423,6 +3592,18 @@ namespace RT64 {
+@@ -423,6 +3654,18 @@ namespace RT64 {
              firstPrevWorkloadMap = &prevFrame.frameMap.workloads[firstPrevProjIndices.workloadIndex];
          }
  
@@ -7546,7 +7621,7 @@ index 87392d0..73d5702 100644
          // Build a multimap with all potential compatibilities between draw calls in the projections.
          uint32_t mappedViewProjIndex = UINT32_MAX;
          for (uint32_t p = 0; p < curScene.projections.size(); p++) {
-@@ -480,6 +3661,56 @@ namespace RT64 {
+@@ -480,6 +3723,56 @@ namespace RT64 {
                      viewProjMap.mapped = (curProjGroup.matrixId == G_EX_ID_AUTO);
                  }
  
@@ -7603,7 +7678,7 @@ index 87392d0..73d5702 100644
                  if (viewProjMap.mapped) {
                      if (firstPrevWorkloadMap != nullptr) {
                          const GameFrameMap::ViewProjectionMap &prevViewProjMap = firstPrevWorkloadMap->viewProjections[prevProj.transformsIndex];
-@@ -509,69 +3740,163 @@ namespace RT64 {
+@@ -509,69 +3802,163 @@ namespace RT64 {
              buildCallHashMap(p, prevWorkload, prevProj, prevCallHashMap);
          }
  
@@ -7813,7 +7888,7 @@ index 87392d0..73d5702 100644
          }
  
          // Compute all the differences between transforms and insert them into a vector that will be sorted according to the differences.
-@@ -592,6 +3917,80 @@ namespace RT64 {
+@@ -592,6 +3979,80 @@ namespace RT64 {
              }
          }
  
@@ -7894,7 +7969,7 @@ index 87392d0..73d5702 100644
          ModifiedBuffers modifiedBuffers;
          std::stable_sort(matchCandidates.begin(), matchCandidates.end());
          for (const MatchCandidate candidate : matchCandidates) {
-@@ -606,6 +4005,243 @@ namespace RT64 {
+@@ -606,6 +4067,243 @@ namespace RT64 {
              matchTransform(firstCurWorkload, firstPrevWorkload, firstCurWorkloadMap, firstPrevWorkloadMap, candidate.curIndex, candidate.prevIndex, modifiedBuffers);
          }
  
@@ -8138,7 +8213,7 @@ index 87392d0..73d5702 100644
          if (!modifiedBuffers.empty()) {
              workloadsModified[firstCurProjIndices.workloadIndex].merge(modifiedBuffers);
          }
-@@ -669,17 +4305,160 @@ namespace RT64 {
+@@ -669,17 +4367,160 @@ namespace RT64 {
              const bool wrappedUlt = (curTile.cmt == G_TX_WRAP) && (modulo(integerUlt, curTile.maskt * 4) == modulo(expectedUlt, curTile.maskt * 4));
              const bool wrappedLrs = (curTile.cms == G_TX_WRAP) && (modulo(integerLrs, curTile.masks * 4) == modulo(expectedLrs, curTile.masks * 4));
              const bool wrappedLrt = (curTile.cmt == G_TX_WRAP) && (modulo(integerLrt, curTile.maskt * 4) == modulo(expectedLrt, curTile.maskt * 4));
@@ -8304,7 +8379,7 @@ index 87392d0..73d5702 100644
          }
  
          // Check for look at matches.
-@@ -727,6 +4506,18 @@ namespace RT64 {
+@@ -727,6 +4568,18 @@ namespace RT64 {
          curTransformMap.mapped = true;
          curWorkloadMap.prevTransformsMapped[prevTransformIndex] = true;
  
@@ -8323,7 +8398,7 @@ index 87392d0..73d5702 100644
          uint64_t curVertexHash = 0;
          uint64_t prevVertexHash = 0;
          uint32_t curVertexIndex = curWorkload.drawData.worldTransformVertexIndices[curTransformIndex];
-@@ -782,9 +4573,118 @@ namespace RT64 {
+@@ -782,9 +4635,118 @@ namespace RT64 {
  
              modifiedBuffers.texcoordVelocity = true;
          }
@@ -8443,7 +8518,7 @@ index 87392d0..73d5702 100644
          for (uint32_t c = 0; c < proj.gameCallCount; c++) {
              const GameCall &call = proj.gameCalls[c];
              uint32_t matrixIdHash = 0;
-@@ -802,7 +4702,7 @@ namespace RT64 {
+@@ -802,7 +4764,7 @@ namespace RT64 {
                  doTileMatching = doTileMatching || (group.tileInterpolation == G_EX_COMPONENT_AUTO);
              }
  
