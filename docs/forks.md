@@ -2105,6 +2105,10 @@ rt64 0ae900a           the console's grain leaves the dither block as upstream h
 rt64 506edbb           the console's grain's depth-tested noise pipelines sit above the uber shader's three noise
                        members, after pipelines[8]: Jet Force Gemini's own rt64 patch adds its pipelines right after
                        them, with firstPipelineMutex as its context
+rt64 a00c5de           a textured rect left unpaired whose texels changed pairs with the one rect of the frame before
+                       of its size and scale set up the same way but for its texels, within four of its longer sides,
+                       where no other rect of either frame is set up so: an animated sprite's next picture, drawn
+                       between there and here with this frame's texels, nothing of it sliding
 rt64 2f3b66e,          on rt64-web's branch past-8bd2cf1, for a recomp on rt64 at or past 8bd2cf1, which takes
 42bbd40                rt64-shared.patch (patches/moved.txt): upstream merged into the web at 8dea777, rt64 main at
                        d9817c6 (a5e23b0's message says what it brought: a 16-bit fill rect's coverage, #260;
