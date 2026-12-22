@@ -1,4 +1,4 @@
-N64ModernRuntime-pfs: https://github.com/n64hub/N64ModernRuntime-web f97179557d2018d147ef044050844406aaeef978
+N64ModernRuntime-pfs: https://github.com/n64hub/N64ModernRuntime-web aa00d5ec68890b8a4b6d4072706ca6c643ff076a
 on upstream 6021a7d9f6e970ebdd078951441502343f3b0453 (tools/export_patches.sh)
 
 diff --git a/librecomp/CMakeLists.txt b/librecomp/CMakeLists.txt
@@ -21137,7 +21137,7 @@ index f9c0fa1..fb774ec 100644
  
      return false;
 diff --git a/ultramodern/src/threads.cpp b/ultramodern/src/threads.cpp
-index 6e3ed18..00eefe6 100644
+index 6e3ed18..5b58a6b 100644
 --- a/ultramodern/src/threads.cpp
 +++ b/ultramodern/src/threads.cpp
 @@ -147,6 +147,15 @@ void ultramodern::set_native_thread_name(const std::string& name) {
@@ -21156,7 +21156,20 @@ index 6e3ed18..00eefe6 100644
  void ultramodern::set_native_thread_priority(ThreadPriority pri) {}
  #endif
  
-@@ -237,7 +246,26 @@ extern "C" void osStartThread(RDRAM_ARG PTR(OSThread) t_) {
+@@ -155,7 +164,11 @@ void wait_for_resumed(RDRAM_ARG UltraThreadContext* thread_context) {
+     // If this thread's context was replaced by another thread or deleted, destroy it again from its own context.
+     // This will trigger thread cleanup instead.
+     if (TO_PTR(OSThread, ultramodern::this_thread())->context != thread_context) {
+-        osDestroyThread(PASS_RDRAM NULLPTR);
++        // What osDestroyThread does for the calling thread, thrown here: built with /EHsc (CMake's default for MSVC
++        // and clang-cl), a call to an extern "C" function is taken never to throw, so the compiler dropped the catch
++        // around _thread_func's first wait, which calls nothing else that throws. A thread destroyed or replaced before
++        // it was started then threw past it, and the program ended in std::terminate (0xC0000409).
++        throw ultramodern::thread_terminated{};
+     }
+ }
+ 
+@@ -237,7 +250,26 @@ extern "C" void osStartThread(RDRAM_ARG PTR(OSThread) t_) {
  
      // If this is a game thread, insert the new thread into the running queue and then check the running queue.
      if (thread_self) {
@@ -21183,7 +21196,7 @@ index 6e3ed18..00eefe6 100644
          ultramodern::check_running_queue(PASS_RDRAM1);
      }
      // Otherwise, immediately start the thread and terminate this one.
-@@ -276,11 +304,35 @@ extern "C" void osStopThread(RDRAM_ARG PTR(OSThread) t_) {
+@@ -276,11 +308,35 @@ extern "C" void osStopThread(RDRAM_ARG PTR(OSThread) t_) {
      }
      // Check if the thread is stopping itself (arg is null or thread_self).
      if (t_ == thread_self) {

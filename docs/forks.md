@@ -2134,12 +2134,19 @@ rt64 7b09cfe           past-8bd2cf1: main merged in at 0ae900a
 rt64 f17d902           past-8bd2cf1: main merged in at 506edbb
 rt64 0be9dda           past-8bd2cf1: main merged in at 8e8cbd0 (d3d11.dll held for the run, and a00c5de)
 rt64 aebb20b           past-8bd2cf1: main merged in at 1f02efa
+N64ModernRuntime       wait_for_resumed throws thread_terminated itself, not through osDestroyThread: built with
+ce47018                /EHsc (CMake's default for MSVC and clang-cl), a call to an extern "C" function is taken never
+                       to throw, so clang-cl dropped _thread_func's catch around its first wait, and a thread destroyed
+                       or replaced before it was started ended a Windows build in std::terminate (0xC0000409): Super
+                       Smash Bros.' VS Mode as computer players are chosen (n64hub/super-smash-bros-recomp#54)
 N64ModernRuntime       on N64ModernRuntime-web's branch past-pfs, for a recomp on N64ModernRuntime at 6021a7d, a commit
 f971795                of upstream's Controller Pak work, which takes N64ModernRuntime-pfs.patch (patches/moved.txt):
                        6021a7d merged into the web at 771eab2. Upstream's saves are ultramodern's there (save.cpp,
                        files.cpp) and its Controller Pak is its own (ultramodern/src/pfs.cpp), so the file-backed one
                        of 481338b and controller_pak_ports/banks are not on the branch; flash.cpp's page wrap is,
                        through ultramodern's save_read_ptr and save_write_ptr. Mario Kart 64's upstream pins 6021a7d
+N64ModernRuntime       past-pfs: main merged in at ce47018 (wait_for_resumed throws thread_terminated itself)
+aa00d5e
 RecompFrontend 36d758b RECOMPINPUT_SINGLE_PLAYER_UNTIL_ASSIGNED: a game that asks for two players or more
                        (set_player_count_range(2, 2) as its 2P mode is chosen) is no single-player game while nobody
                        is assigned, so the UI opens Assign Players for it as upstream's (b560b73) does: Mario Kart
