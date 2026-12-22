@@ -2109,11 +2109,12 @@ rt64 a00c5de           a textured rect left unpaired whose texels changed pairs 
                        of its size and scale set up the same way but for its texels, within four of its longer sides,
                        where no other rect of either frame is set up so: an animated sprite's next picture, drawn
                        between there and here with this frame's texels, nothing of it sliding
-rt64 8e8cbd0           d3d11.dll loaded before the D3D12 interface and held for the run, on every Windows build: a
-                       capture hook that copies the swap chain's pictures through D3D11On12 (OBS Studio's Game Capture)
-                       takes d3d11.dll with no reference of its own when something else has it loaded, so a file
-                       dialog's Direct2D unloading it left the hook's next copy to crash the present thread
-                       (n64hub/turok-3-recomp#76)
+rt64 8e8cbd0,          d3d11.dll loaded as the D3D12 interface is made and held for the run, on every Windows build:
+1f02efa                a capture hook that copies the swap chain's pictures through D3D11On12 (OBS Studio's Game
+                       Capture) takes d3d11.dll with no reference of its own when something else has it loaded, so a
+                       file dialog's Direct2D unloading it left the hook's next copy to crash the present thread
+                       (n64hub/turok-3-recomp#76). 1f02efa loads it just after the interface, clear of the #ifdef
+                       line Rogue Squadron's RT64 writes as _WIN32
 rt64 2f3b66e,          on rt64-web's branch past-8bd2cf1, for a recomp on rt64 at or past 8bd2cf1, which takes
 42bbd40                rt64-shared.patch (patches/moved.txt): upstream merged into the web at 8dea777, rt64 main at
                        d9817c6 (a5e23b0's message says what it brought: a 16-bit fill rect's coverage, #260;
@@ -2132,6 +2133,7 @@ rt64 f2c0bf4           past-8bd2cf1: main merged in at db44919
 rt64 7b09cfe           past-8bd2cf1: main merged in at 0ae900a
 rt64 f17d902           past-8bd2cf1: main merged in at 506edbb
 rt64 0be9dda           past-8bd2cf1: main merged in at 8e8cbd0 (d3d11.dll held for the run, and a00c5de)
+rt64 aebb20b           past-8bd2cf1: main merged in at 1f02efa
 N64ModernRuntime       on N64ModernRuntime-web's branch past-pfs, for a recomp on N64ModernRuntime at 6021a7d, a commit
 f971795                of upstream's Controller Pak work, which takes N64ModernRuntime-pfs.patch (patches/moved.txt):
                        6021a7d merged into the web at 771eab2. Upstream's saves are ultramodern's there (save.cpp,

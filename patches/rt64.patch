@@ -1,4 +1,4 @@
-rt64: https://github.com/n64hub/rt64-web 8e8cbd062900a371b04ba6b00ba6ee9a73e9787d
+rt64: https://github.com/n64hub/rt64-web 1f02efa7beb5db63e5fcf6310551dbe3eb735b76
 on upstream 5473732a822a4423b5696e7cb18fecc425a59875 (tools/export_patches.sh)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
@@ -1773,7 +1773,7 @@ index 558f1ee..40a2e09 100644
      };
  };
 diff --git a/src/hle/rt64_application.cpp b/src/hle/rt64_application.cpp
-index 785de27..f6846ff 100644
+index 785de27..77b26e3 100644
 --- a/src/hle/rt64_application.cpp
 +++ b/src/hle/rt64_application.cpp
 @@ -16,12 +16,18 @@
@@ -1865,19 +1865,19 @@ index 785de27..f6846ff 100644
          for (uint32_t creationAttempt = 0; (creationAttempt < CreationAttempts) && (device == nullptr); creationAttempt++) {
  #       ifdef _WIN64
              if (creationAttempt == 1) {
-@@ -159,6 +185,12 @@ namespace RT64 {
-             switch (chosenGraphicsAPI) {
+@@ -160,6 +186,12 @@ namespace RT64 {
              case UserConfiguration::GraphicsAPI::D3D12:
  #       ifdef _WIN64
+                 renderInterface = CreateD3D12Interface();
 +                // Holds d3d11.dll for the rest of the run, never freed. A capture tool's hook in the process (OBS Studio's
 +                // Game Capture) copies a D3D12 swap chain's pictures through a D3D11On12 device, made from a d3d11.dll it
 +                // takes without a reference of its own when something else had it loaded (a Windows file dialog's
 +                // Direct2D): once that unloaded it, the hook's next copy called into the freed DLL, and the game crashed
-+                // in its present. Loaded here first, it stays.
++                // in its present. Loaded here, before the first present, it stays.
 +                LoadLibraryExW(L"d3d11.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
-                 renderInterface = CreateD3D12Interface();
                  break;
  #       else
+                 fprintf(stderr, "D3D12 is not supported on this platform. Please select a different Graphics API.\n");
 @@ -294,10 +326,40 @@ namespace RT64 {
              break;
          }
