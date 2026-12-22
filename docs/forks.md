@@ -2115,6 +2115,11 @@ rt64 8e8cbd0,          d3d11.dll loaded as the D3D12 interface is made and held 
                        file dialog's Direct2D unloading it left the hook's next copy to crash the present thread
                        (n64hub/turok-3-recomp#76). 1f02efa loads it just after the interface, clear of the #ifdef
                        line Rogue Squadron's RT64 writes as _WIN32
+rt64 51c99df           a picture drawn as strips of textured rects pairs strip by strip: a strip overlapping the one
+                       it meets by up to two texels meets it, each edge of a rect that follows moves as the rects
+                       sharing that edge did, and a strip whose texture was cut a few texels wider or narrower, at
+                       one end in either frame, pairs with the unused strip of the frame before by its texcoords
+                       (Mario Party 3's Ridiculous Relay's scenery columns at the screen's edges)
 rt64 2f3b66e,          on rt64-web's branch past-8bd2cf1, for a recomp on rt64 at or past 8bd2cf1, which takes
 42bbd40                rt64-shared.patch (patches/moved.txt): upstream merged into the web at 8dea777, rt64 main at
                        d9817c6 (a5e23b0's message says what it brought: a 16-bit fill rect's coverage, #260;
