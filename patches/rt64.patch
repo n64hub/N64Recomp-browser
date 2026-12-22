@@ -1,4 +1,4 @@
-rt64: https://github.com/n64hub/rt64-web a00c5deacd6c957389d80d94f7cc10f9ae22a672
+rt64: https://github.com/n64hub/rt64-web 8e8cbd062900a371b04ba6b00ba6ee9a73e9787d
 on upstream 5473732a822a4423b5696e7cb18fecc425a59875 (tools/export_patches.sh)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
@@ -1773,7 +1773,7 @@ index 558f1ee..40a2e09 100644
      };
  };
 diff --git a/src/hle/rt64_application.cpp b/src/hle/rt64_application.cpp
-index 785de27..2c11d1f 100644
+index 785de27..f6846ff 100644
 --- a/src/hle/rt64_application.cpp
 +++ b/src/hle/rt64_application.cpp
 @@ -16,12 +16,18 @@
@@ -1865,7 +1865,20 @@ index 785de27..2c11d1f 100644
          for (uint32_t creationAttempt = 0; (creationAttempt < CreationAttempts) && (device == nullptr); creationAttempt++) {
  #       ifdef _WIN64
              if (creationAttempt == 1) {
-@@ -294,10 +320,40 @@ namespace RT64 {
+@@ -159,6 +185,12 @@ namespace RT64 {
+             switch (chosenGraphicsAPI) {
+             case UserConfiguration::GraphicsAPI::D3D12:
+ #       ifdef _WIN64
++                // Holds d3d11.dll for the rest of the run, never freed. A capture tool's hook in the process (OBS Studio's
++                // Game Capture) copies a D3D12 swap chain's pictures through a D3D11On12 device, made from a d3d11.dll it
++                // takes without a reference of its own when something else had it loaded (a Windows file dialog's
++                // Direct2D): once that unloaded it, the hook's next copy called into the freed DLL, and the game crashed
++                // in its present. Loaded here first, it stays.
++                LoadLibraryExW(L"d3d11.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+                 renderInterface = CreateD3D12Interface();
+                 break;
+ #       else
+@@ -294,10 +326,40 @@ namespace RT64 {
              break;
          }
  
@@ -1909,7 +1922,7 @@ index 785de27..2c11d1f 100644
          }
  
          // Create all the render workers.
-@@ -316,7 +372,7 @@ namespace RT64 {
+@@ -316,7 +378,7 @@ namespace RT64 {
          // Create the swap chain with the texture count specified from the configuration.
          RenderSwapChainDesc swapChainDesc;
          swapChainDesc.renderWindow = appWindow->windowHandle;
@@ -1918,7 +1931,7 @@ index 785de27..2c11d1f 100644
          swapChainDesc.textureCount = (userConfig.displayBuffering == UserConfiguration::DisplayBuffering::Triple) ? 3 : 2;
  
          // Enable present wait if supported by the device. We specify a max latency of 1 as we use it to wait right before the next
-@@ -350,7 +406,14 @@ namespace RT64 {
+@@ -350,7 +412,14 @@ namespace RT64 {
          // Create the shader caches.
          // Estimate the amount of shader compiler threads by trying to use about half of the system's available threads.
          // We need the ubershader pipelines done as soon as possible, so we use a different thread count that demands more of the system.
@@ -1933,7 +1946,7 @@ index 785de27..2c11d1f 100644
          const uint32_t ubershaderThreads = uint32_t(std::max(int(threadsAvailable) - 2, 1));
          rasterShaderCache = std::make_unique<RasterShaderCache>(rasterShaderThreads, ubershaderThreads);
          rasterShaderCache->setup(device.get(), renderInterface->getCapabilities().shaderFormat, shaderLibrary.get(), multisampling);
-@@ -391,7 +454,13 @@ namespace RT64 {
+@@ -391,7 +460,13 @@ namespace RT64 {
          sharedQueueResources->setEmulatorConfig(emulatorConfig);
          sharedQueueResources->setEnhancementConfig(enhancementConfig);
          sharedQueueResources->setSwapChainSize(swapChain->getWidth(), swapChain->getHeight());
@@ -1947,7 +1960,7 @@ index 785de27..2c11d1f 100644
          sharedQueueResources->renderTargetManager.setMultisampling(multisampling);
          sharedQueueResources->renderTargetManager.setUsesHDR(usesHDR);
  
-@@ -455,6 +524,20 @@ namespace RT64 {
+@@ -455,6 +530,20 @@ namespace RT64 {
          // Set up the RDP
          state->rdp->setGBI();
  
@@ -1968,7 +1981,7 @@ index 785de27..2c11d1f 100644
          return SetupResult::Success;
      }
  
-@@ -509,7 +592,35 @@ namespace RT64 {
+@@ -509,7 +598,35 @@ namespace RT64 {
          }
      }
  
@@ -2004,7 +2017,7 @@ index 785de27..2c11d1f 100644
          appWindow->sdlCheckFilterInstallation();
          screenApiProfiler.logAndRestart();
          state->updateScreen(core.decodeVI(), false);
-@@ -662,6 +773,26 @@ namespace RT64 {
+@@ -662,6 +779,26 @@ namespace RT64 {
          };
      }
  
@@ -2031,7 +2044,7 @@ index 785de27..2c11d1f 100644
      void Application::end() {
  #   if SCRIPT_ENABLED
          if (currentScript != nullptr) {
-@@ -669,14 +800,43 @@ namespace RT64 {
+@@ -669,14 +806,43 @@ namespace RT64 {
          }
  #   endif
  
@@ -2078,7 +2091,7 @@ index 785de27..2c11d1f 100644
          }
  
          drawDataUploader.reset();
-@@ -686,6 +846,14 @@ namespace RT64 {
+@@ -686,6 +852,14 @@ namespace RT64 {
          workloadVelocityUploader.reset();
          workloadTilesUploader.reset();
          sharedQueueResources.reset();
@@ -2093,7 +2106,7 @@ index 785de27..2c11d1f 100644
          rasterShaderCache.reset();
  #   if RT_ENABLED
          rtShaderCache.reset();
-@@ -702,7 +870,75 @@ namespace RT64 {
+@@ -702,7 +876,75 @@ namespace RT64 {
          device.reset();
          renderInterface.reset();
  
