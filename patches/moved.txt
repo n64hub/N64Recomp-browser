@@ -15,4 +15,4 @@ rt64-shared  rt64  https://github.com/n64hub/rt64-web  7efd61060adeef40875e2a0fc
 # N64ModernRuntime-pfs: N64ModernRuntime at upstream's 6021a7d, a commit of its Controller Pak work, which moved the
 # save code (save.cpp, files.cpp) into ultramodern and added a Controller Pak of its own (ultramodern/src/pfs.cpp) in
 # place of the fork's. Its fork commit is N64ModernRuntime-web's branch past-pfs.
-N64ModernRuntime-pfs  N64ModernRuntime  https://github.com/n64hub/N64ModernRuntime-web  6021a7d9f6e970ebdd078951441502343f3b0453  f7214db2028903e4943e2dc5dbd54f26cf79ca6b  ultramodern/src/pfs.cpp
+N64ModernRuntime-pfs  N64ModernRuntime  https://github.com/n64hub/N64ModernRuntime-web  6021a7d9f6e970ebdd078951441502343f3b0453  c9178d03e9994e443a71b1235639a49dba83d2f2  ultramodern/src/pfs.cpp
