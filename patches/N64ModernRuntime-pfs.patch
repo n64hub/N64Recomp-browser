@@ -1,4 +1,4 @@
-N64ModernRuntime-pfs: https://github.com/n64hub/N64ModernRuntime-web 6ecdaf400cbb988bb9f92f90e55d4c7bbe7798b6
+N64ModernRuntime-pfs: https://github.com/n64hub/N64ModernRuntime-web f7214db2028903e4943e2dc5dbd54f26cf79ca6b
 on upstream 6021a7d9f6e970ebdd078951441502343f3b0453 (tools/export_patches.sh)
 
 diff --git a/librecomp/CMakeLists.txt b/librecomp/CMakeLists.txt
@@ -904,7 +904,7 @@ index 67cd86d..70a7c20 100644
              recomp::do_rom_read(rdram, rdram_address, physical_addr, size);
  
 diff --git a/librecomp/src/recomp.cpp b/librecomp/src/recomp.cpp
-index 84025bb..9542137 100644
+index 84025bb..9c36cbc 100644
 --- a/librecomp/src/recomp.cpp
 +++ b/librecomp/src/recomp.cpp
 @@ -1,6 +1,7 @@
@@ -1088,7 +1088,17 @@ index 84025bb..9542137 100644
      // Update the status register in the context
      ctx->status_reg = new_sr;
  }
-@@ -697,6 +764,93 @@ void recomp::mods::set_mod_index(const std::string &mod_game_id, const std::stri
+@@ -555,8 +622,7 @@ void ultramodern::quit() {
+     GameStatus desired = GameStatus::None;
+     game_status.compare_exchange_strong(desired, GameStatus::Quit);
+     game_status.notify_all();
+-    std::lock_guard<std::mutex> lock(current_game_mutex);
+-    current_game.reset();
++    // current_game stays set: a game thread that starts as the program quits still looks its game up (run_thread_function).
+ }
+ 
+ void recomp::mods::enable_mod(const std::string& mod_id, bool enabled) {
+@@ -697,6 +763,93 @@ void recomp::mods::set_mod_index(const std::string &mod_game_id, const std::stri
      return mod_context->set_mod_index(mod_game_id, mod_id, index);
  }
  
@@ -1182,7 +1192,7 @@ index 84025bb..9542137 100644
  bool wait_for_game_started(uint8_t* rdram, recomp_context* context) {
      game_status.wait(GameStatus::None);
  
-@@ -706,6 +860,16 @@ bool wait_for_game_started(uint8_t* rdram, recomp_context* context) {
+@@ -706,6 +859,16 @@ bool wait_for_game_started(uint8_t* rdram, recomp_context* context) {
              {
                  if (!recomp::load_stored_rom(current_game.value())) {
                      ultramodern::error_handling::message_box("Error opening stored ROM! Please restart this program.");
@@ -1199,7 +1209,7 @@ index 84025bb..9542137 100644
                  }
  
                  auto find_it = game_roms.find(current_game.value());
-@@ -747,11 +911,25 @@ bool wait_for_game_started(uint8_t* rdram, recomp_context* context) {
+@@ -747,11 +910,25 @@ bool wait_for_game_started(uint8_t* rdram, recomp_context* context) {
                      }
                  }
  
@@ -1225,7 +1235,7 @@ index 84025bb..9542137 100644
                  try {
                      game_entry.entrypoint(rdram, context);
                  } catch (ultramodern::thread_terminated& terminated) {
-@@ -768,8 +946,111 @@ bool wait_for_game_started(uint8_t* rdram, recomp_context* context) {
+@@ -768,8 +945,111 @@ bool wait_for_game_started(uint8_t* rdram, recomp_context* context) {
      }
  }
  
@@ -1337,7 +1347,7 @@ index 84025bb..9542137 100644
      recomp::check_all_stored_roms();
  
      recomp::rsp::set_callbacks(cfg.rsp_callbacks);
-@@ -809,12 +1090,13 @@ void recomp::start(const recomp::Configuration& cfg) {
+@@ -809,12 +1089,13 @@ void recomp::start(const recomp::Configuration& cfg) {
      uint8_t* rdram;
      bool alloc_failed;
  #ifdef _WIN32
@@ -1355,7 +1365,7 @@ index 84025bb..9542137 100644
          if (alloc_failed) {
              VirtualFree(rdram, 0, MEM_RELEASE);
          }
-@@ -853,6 +1135,8 @@ void recomp::start(const recomp::Configuration& cfg) {
+@@ -853,6 +1134,8 @@ void recomp::start(const recomp::Configuration& cfg) {
          while (!wait_for_game_started(rdram, &context)) {}
      }, window_handle, rdram};
  
@@ -1364,7 +1374,7 @@ index 84025bb..9542137 100644
      while (!exited) {
          ultramodern::sleep_milliseconds(1);
          if (gfx_callbacks.update_gfx != nullptr) {
-@@ -861,6 +1145,12 @@ void recomp::start(const recomp::Configuration& cfg) {
+@@ -861,23 +1144,18 @@ void recomp::start(const recomp::Configuration& cfg) {
      }
  
      graphics_shutdown_ready.signal();
@@ -1377,6 +1387,25 @@ index 84025bb..9542137 100644
  
      game_thread.join();
      ultramodern::join_event_threads();
+     ultramodern::join_thread_cleaner_thread();
+     ultramodern::join_saving_thread();
+     
+-    // Free rdram.
+-    bool free_failed;
+-#ifdef _WIN32
+-    // VirtualFree returns zero on failure.
+-    free_failed = (VirtualFree(rdram, 0, MEM_RELEASE) == 0);
+-#else
+-    // munmap returns -1 on failure.
+-    free_failed = (munmap(rdram, allocation_size) == -1);
+-#endif
+-
+-    if (free_failed) {
+-        printf("Failed to free rdram\n");
+-    }
++    // rdram stays mapped, and goes with the process: the game's own threads and the timer thread are detached and still
++    // run here, until the process ends, and one that touched it once freed crashed the program as it quit.
+ }
 diff --git a/librecomp/src/rom_archive.cpp b/librecomp/src/rom_archive.cpp
 new file mode 100644
 index 0000000..d4311a2

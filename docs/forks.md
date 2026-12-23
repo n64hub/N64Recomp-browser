@@ -2186,6 +2186,12 @@ N64ModernRuntime       recomp::restart_game off threads.cpp and threadqueue.cpp 
 b8f1aff                its CMake build (the dkr-patches job stops at the first that fails)
 N64ModernRuntime       past-pfs: main merged in at b8f1aff (the same)
 6ecdaf4
+N64ModernRuntime       quitting: recomp::start leaves rdram mapped and ultramodern::quit leaves the running game set. The
+67d5d83                game's own threads are detached and still run then: one that touched rdram once freed was a
+                       SIGSEGV, and one that started once the game was unset ended the program in std::terminate
+                       (bad_optional_access)
+N64ModernRuntime       past-pfs: main merged in at 67d5d83 (the same)
+f7214db
 RecompFrontend 36d758b RECOMPINPUT_SINGLE_PLAYER_UNTIL_ASSIGNED: a game that asks for two players or more
                        (set_player_count_range(2, 2) as its 2P mode is chosen) is no single-player game while nobody
                        is assigned, so the UI opens Assign Players for it as upstream's (b560b73) does: Mario Kart
