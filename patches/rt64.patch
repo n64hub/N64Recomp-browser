@@ -1,8 +1,8 @@
-rt64: https://github.com/n64hub/rt64-web cdd1a722b5ff6a0344666d5b1497644db35fa208
+rt64: https://github.com/n64hub/rt64-web 2c60481d67d12b1b3eace7a29562e2e9aa3081e1
 on upstream 5473732a822a4423b5696e7cb18fecc425a59875 (tools/export_patches.sh)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 79dfc38..f2cf75a 100644
+index 79dfc38..f936a3d 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -11,7 +11,44 @@ endif()
@@ -496,7 +496,7 @@ index 79dfc38..f2cf75a 100644
  build_compute_shader(rt64 "src/shaders/FbChangesClearCS.hlsl")
  build_pixel_shader(  rt64 "src/shaders/FbChangesDrawColorPS.hlsl")
  build_pixel_shader(  rt64 "src/shaders/FbChangesDrawDepthPS.hlsl")
-@@ -537,6 +908,9 @@ build_pixel_shader(  rt64 "src/shaders/RtCopyColorToDepthPS.hlsl")
+@@ -537,12 +908,16 @@ build_pixel_shader(  rt64 "src/shaders/RtCopyColorToDepthPS.hlsl")
  build_pixel_shader(  rt64 "src/shaders/RtCopyColorToDepthPS.hlsl" "src/shaders/RtCopyColorToDepth2XPS.hlsl" "-D SAMPLES_2X")
  build_pixel_shader(  rt64 "src/shaders/RtCopyColorToDepthPS.hlsl" "src/shaders/RtCopyColorToDepth4XPS.hlsl" "-D SAMPLES_4X")
  build_pixel_shader(  rt64 "src/shaders/RtCopyColorToDepthPS.hlsl" "src/shaders/RtCopyColorToDepth8XPS.hlsl" "-D SAMPLES_8X")
@@ -506,6 +506,13 @@ index 79dfc38..f2cf75a 100644
  build_pixel_shader(  rt64 "src/shaders/RtCopyDepthToColorPS.hlsl")
  build_pixel_shader(  rt64 "src/shaders/RtCopyDepthToColorPS.hlsl" "src/shaders/RtCopyDepthToColor2XPS.hlsl" "-D SAMPLES_2X")
  build_pixel_shader(  rt64 "src/shaders/RtCopyDepthToColorPS.hlsl" "src/shaders/RtCopyDepthToColor4XPS.hlsl" "-D SAMPLES_4X")
+ build_pixel_shader(  rt64 "src/shaders/RtCopyDepthToColorPS.hlsl" "src/shaders/RtCopyDepthToColor8XPS.hlsl" "-D SAMPLES_8X")
+ build_pixel_shader(  rt64 "src/shaders/TextureCopyPS.hlsl")
+ build_compute_shader(rt64 "src/shaders/TextureDecodeCS.hlsl")
++build_pixel_shader(  rt64 "src/shaders/TextureResolvePS.hlsl" "src/shaders/TextureResolveSample0PS.hlsl")
+ build_pixel_shader(  rt64 "src/shaders/TextureResolvePS.hlsl" "src/shaders/TextureResolveSamples2XPS.hlsl" "-D SAMPLES_2X")
+ build_pixel_shader(  rt64 "src/shaders/TextureResolvePS.hlsl" "src/shaders/TextureResolveSamples4XPS.hlsl" "-D SAMPLES_4X")
+ build_pixel_shader(  rt64 "src/shaders/TextureResolvePS.hlsl" "src/shaders/TextureResolveSamples8XPS.hlsl" "-D SAMPLES_8X")
 diff --git a/docs/map.md b/docs/map.md
 new file mode 100644
 index 0000000..f52f539
@@ -3395,7 +3402,7 @@ index 7b38b8e..2a5c6c0 100644
          std::unique_ptr<FramebufferReadChangesDescriptorChangesSet> readChangesSet;
          bool used;
 diff --git a/src/hle/rt64_framebuffer_manager.cpp b/src/hle/rt64_framebuffer_manager.cpp
-index d7caa12..69e5407 100644
+index d7caa12..cfaf354 100644
 --- a/src/hle/rt64_framebuffer_manager.cpp
 +++ b/src/hle/rt64_framebuffer_manager.cpp
 @@ -38,9 +38,11 @@ namespace RT64 {
@@ -3461,7 +3468,84 @@ index d7caa12..69e5407 100644
      Framebuffer *FramebufferManager::findMostRecentContaining(uint32_t addressStart, uint32_t addressEnd) {
          Framebuffer *mostRecent = nullptr;
          auto it = framebuffers.begin();
-@@ -420,8 +466,8 @@ namespace RT64 {
+@@ -176,9 +222,23 @@ namespace RT64 {
+         }
+     }
+ 
+-    void FramebufferManager::createTileCopyRecord(RenderWorker *renderWorker, const FramebufferOperation &op, const FramebufferStorage &fbStorage,
+-        RenderTargetManager &targetManager, const hlslpp::float2 resolutionScale, uint32_t maxFbPairIndex, CommandListCopies &cmdListCopies,
+-        CommandListDiscards &cmdListDiscards, const ShaderLibrary *shaderLibrary)
++    // Whether a tile copy's bytes are split into IA8's two halves by one of the operations. Averaging the samples of two
++    // such bytes doesn't average their halves: between 0x00 and 0x74, whose alpha is 4, halfway is 0x3A, whose alpha is 10.
++    static bool tileCopyReadAsIA8(const std::vector<FramebufferOperation> &operations, uint64_t tileId) {
++        for (const FramebufferOperation &op : operations) {
++            if ((op.type == FramebufferOperation::Type::ReinterpretTile) && (op.reinterpretTile.srcId == tileId) &&
++                (op.reinterpretTile.srcSiz == G_IM_SIZ_8b) && (op.reinterpretTile.dstSiz == G_IM_SIZ_8b) && (op.reinterpretTile.dstFmt == G_IM_FMT_IA))
++            {
++                return true;
++            }
++        }
++
++        return false;
++    }
++
++    void FramebufferManager::createTileCopyRecord(RenderWorker *renderWorker, const FramebufferOperation &op, const std::vector<FramebufferOperation> &operations,
++        const FramebufferStorage &fbStorage, RenderTargetManager &targetManager, const hlslpp::float2 resolutionScale, uint32_t maxFbPairIndex,
++        CommandListCopies &cmdListCopies, CommandListDiscards &cmdListDiscards, const ShaderLibrary *shaderLibrary)
+     {
+         // Texture for tile copy must exist.
+         TileCopy &tileCopy = tileCopies[op.createTileCopy.id];
+@@ -215,30 +275,42 @@ namespace RT64 {
+             fbIt->second.discardLastWrite();
+         }
+ 
+-        // Resolve the target if necessary.
+-        colorTarget.resolveTarget(renderWorker, shaderLibrary);
+-
+-        cmdListCopies.copyRegionTargets.insert(&colorTarget);
++        // Resolve the target if necessary. A tile that will be read as IA8 takes the target's first sample as it is instead.
++        const bool singleSample = colorTarget.usesResolve() && (fbIt->second.siz == G_IM_SIZ_8b) && tileCopyReadAsIA8(operations, op.createTileCopy.id);
++        if (singleSample) {
++            cmdListCopies.singleSampleTargets.insert(&colorTarget);
++        }
++        else {
++            colorTarget.resolveTarget(renderWorker, shaderLibrary);
++            cmdListCopies.copyRegionTargets.insert(&colorTarget);
++        }
+ 
+         const uint32_t srcRight = std::min(tileCopy.left + tileCopy.usedWidth, static_cast<uint32_t>(colorTarget.width));
+         const uint32_t srcBottom = std::min(tileCopy.top + tileCopy.usedHeight, static_cast<uint32_t>(colorTarget.height));
+         CommandListCopyRegion copyRegion = {};
+-        copyRegion.srcTexture = colorTarget.getResolvedTexture();
++        copyRegion.srcTexture = singleSample ? colorTarget.texture.get() : colorTarget.getResolvedTexture();
+         copyRegion.dstTexture = tileCopy.texture.get();
++        copyRegion.singleSample = singleSample;
+ 
+         if (tileCopy.needsDiscard) {
+             cmdListDiscards.cmdListDiscards.emplace_back(tileCopy.texture.get());
+             tileCopy.needsDiscard = false;
+         }
+ 
+-        if (colorTarget.textureCopyDescSet == nullptr) {
++        if (singleSample) {
++            if (colorTarget.textureResolveDescSet == nullptr) {
++                colorTarget.textureResolveDescSet = std::make_unique<TextureCopyDescriptorSet>(renderWorker->device);
++                colorTarget.textureResolveDescSet->setTexture(colorTarget.textureResolveDescSet->gInput, colorTarget.texture.get(), RenderTextureLayout::SHADER_READ, colorTarget.textureView.get());
++            }
++        }
++        else if (colorTarget.textureCopyDescSet == nullptr) {
+             colorTarget.textureCopyDescSet = std::make_unique<TextureCopyDescriptorSet>(renderWorker->device);
+             colorTarget.textureCopyDescSet->setTexture(colorTarget.textureCopyDescSet->gInput, colorTarget.getResolvedTexture(), RenderTextureLayout::SHADER_READ, colorTarget.getResolvedTextureView());
+         }
+ 
+         assert(tileCopy.framebuffer != nullptr);
+         copyRegion.dstFramebuffer = tileCopy.framebuffer.get();
+-        copyRegion.descriptorSet = colorTarget.textureCopyDescSet->get();
++        copyRegion.descriptorSet = singleSample ? colorTarget.textureResolveDescSet->get() : colorTarget.textureCopyDescSet->get();
+         copyRegion.pushConstants.uvScroll = { float(tileCopy.left), float(tileCopy.top) };
+         copyRegion.pushConstants.uvScale = { float(srcRight - tileCopy.left), float(srcBottom - tileCopy.top) };
+         cmdListCopies.cmdListCopyRegions.push_back(copyRegion);
+@@ -420,8 +492,8 @@ namespace RT64 {
          // Relative offset of the image start to the framebuffer start.
          const uint32_t offset = addressStart - fb->addressStart;
  
@@ -3472,7 +3556,7 @@ index d7caa12..69e5407 100644
  
          // The offset is not aligned to the pixel size. It's not possible to make a direct copy.
          if ((offset % pixelSize) != 0) {
-@@ -444,6 +490,15 @@ namespace RT64 {
+@@ -444,6 +516,15 @@ namespace RT64 {
          else {
              const uint32_t rowRightPixels = ((rowBytes - rowOffset) / pixelSize) << pixelShift;
              outTile.right = outTile.left + rowRightPixels;
@@ -3488,7 +3572,7 @@ index d7caa12..69e5407 100644
          }
  
          // Tile height is defined.
-@@ -577,6 +632,11 @@ namespace RT64 {
+@@ -577,6 +658,11 @@ namespace RT64 {
              discardRegionsTMEM(0, std::min(tmemStart, rightWords), tmemMask);
          }
          else {
@@ -3500,7 +3584,7 @@ index d7caa12..69e5407 100644
              auto it = activeRegionsTMEM.begin();
              const uint32_t tmemEnd = tmemStart + tmemWords;
              while (it != activeRegionsTMEM.end()) {
-@@ -633,15 +693,79 @@ namespace RT64 {
+@@ -633,15 +719,79 @@ namespace RT64 {
          }
      }
  
@@ -3580,7 +3664,7 @@ index d7caa12..69e5407 100644
              if (it->fbTile.valid() && (tmemStart >= it->tmemStart) && (tmemEnd <= it->tmemEnd)) {
                  bool validCopy = false;
                  bool reinterpret = false;
-@@ -735,12 +859,23 @@ namespace RT64 {
+@@ -735,12 +885,23 @@ namespace RT64 {
              it++;
          }
  
@@ -3604,7 +3688,7 @@ index d7caa12..69e5407 100644
              if (RGBA32) {
                  tmemStart += 256;
                  tmemEnd += 256;
-@@ -758,6 +893,9 @@ namespace RT64 {
+@@ -758,6 +919,9 @@ namespace RT64 {
              while (it != activeRegionsTMEM.end()) {
                  if (it->syncRequired && (tmemStart < it->tmemEnd) && (it->tmemStart < tmemEnd)) {
                      result.syncRequired = true;
@@ -3614,7 +3698,7 @@ index d7caa12..69e5407 100644
                      break;
                  }
  
-@@ -778,25 +916,74 @@ namespace RT64 {
+@@ -778,25 +942,74 @@ namespace RT64 {
          return usedTimestamp;
      }
  
@@ -3693,7 +3777,7 @@ index d7caa12..69e5407 100644
                  tileCopy.usedWidth = width;
                  tileCopy.usedHeight = height;
                  tileCopy.usedTimestamp = usedTimestamp;
-@@ -804,9 +991,13 @@ namespace RT64 {
+@@ -804,9 +1017,13 @@ namespace RT64 {
              }
          }
  
@@ -3709,7 +3793,7 @@ index d7caa12..69e5407 100644
          tileCopy.usedWidth = width;
          tileCopy.usedHeight = height;
          tileCopy.usedTimestamp = usedTimestamp;
-@@ -838,6 +1029,7 @@ namespace RT64 {
+@@ -838,6 +1055,7 @@ namespace RT64 {
  
                  if (updateHashes) {
                      it->second.RAMHash = currentHash;
@@ -3717,7 +3801,7 @@ index d7caa12..69e5407 100644
                  }
              }
  
-@@ -859,6 +1051,16 @@ namespace RT64 {
+@@ -859,6 +1077,16 @@ namespace RT64 {
              const uint8_t *fbRAM = &RDRAM[fb->addressStart];
              const FramebufferChange::Type fbChangeType = (fb->lastWriteFmt == G_IM_FMT_DEPTH) ? FramebufferChange::Type::Depth : FramebufferChange::Type::Color;
              FramebufferChange &fbChange = fbChangePool.use(renderWorker, fbChangeType, fb->width, fb->height, shaderLibrary->usesHDR);
@@ -3734,7 +3818,7 @@ index d7caa12..69e5407 100644
              const uint32_t DifferenceFractionNum = 1;
              const uint32_t DifferenceFractionDiv = 4;
              const uint32_t differentPixels = fb->copyRAMToNativeAndChanges(renderWorker, fbChange, fbRAM, 0, fb->height, fb->lastWriteFmt, false, shaderLibrary);
-@@ -896,12 +1098,65 @@ namespace RT64 {
+@@ -896,12 +1124,65 @@ namespace RT64 {
          while (it != framebuffers.end()) {
              if ((it->second.maxHeight > 0) && (it->second.RAMBytes > 0)) {
                  it->second.RAMHash = XXH3_64bits(&RDRAM[it->first], it->second.RAMBytes);
@@ -3800,7 +3884,16 @@ index d7caa12..69e5407 100644
      void FramebufferManager::changeRAM(Framebuffer *changedFb, uint32_t addressStart, uint32_t addressEnd) {
          assert(changedFb != nullptr);
  
-@@ -1001,16 +1256,46 @@ namespace RT64 {
+@@ -964,7 +1245,7 @@ namespace RT64 {
+             }
+             case FramebufferOperation::Type::CreateTileCopy: {
+                 assert(fbStorage != nullptr);
+-                createTileCopyRecord(renderWorker, op, *fbStorage, targetManager, resolutionScale, maxFbPairIndex, cmdListCopies, cmdListDiscards, shaderLibrary);
++                createTileCopyRecord(renderWorker, op, operations, *fbStorage, targetManager, resolutionScale, maxFbPairIndex, cmdListCopies, cmdListDiscards, shaderLibrary);
+                 break;
+             }
+             case FramebufferOperation::Type::ReinterpretTile: {
+@@ -1001,37 +1282,90 @@ namespace RT64 {
              tileCopyBeforeBarriers.clear();
              tileCopyAfterBarriers.clear();
  
@@ -3810,6 +3903,7 @@ index d7caa12..69e5407 100644
 +            // game that reads its framebuffer back line by line made ~200 passes a present this way. WebGPU orders its
 +            // copies itself, so the drivers' synchronization quirks the draws avoid (below) don't arise. The source
 +            // and the tile copy are both colorBufferFormat and the draw loads each texel 1:1, so a copy writes the same.
++            // A multisampled source can't be copied into a tile copy, so a region of a single sample is still a draw.
 +            const RenderTextureLayout dstLayout = RenderTextureLayout::COPY_DEST;
 +            const RenderTextureLayout srcLayout = RenderTextureLayout::COPY_SOURCE;
 +            const RenderBarrierStages copyStage = RenderBarrierStage::COPY;
@@ -3820,7 +3914,7 @@ index d7caa12..69e5407 100644
 +#       endif
              for (const CommandListCopyRegion &copy : cmdListCopies.cmdListCopyRegions) {
 -                tileCopyBeforeBarriers.push_back(RenderTextureBarrier(copy.dstTexture, RenderTextureLayout::COLOR_WRITE));
-+                tileCopyBeforeBarriers.push_back(RenderTextureBarrier(copy.dstTexture, dstLayout));
++                tileCopyBeforeBarriers.push_back(RenderTextureBarrier(copy.dstTexture, copy.singleSample ? RenderTextureLayout::COLOR_WRITE : dstLayout));
                  tileCopyAfterBarriers.push_back(RenderTextureBarrier(copy.dstTexture, RenderTextureLayout::SHADER_READ));
              }
  
@@ -3830,36 +3924,87 @@ index d7caa12..69e5407 100644
              }
  
 -            renderWorker->commandList->barriers(RenderBarrierStage::GRAPHICS, tileCopyBeforeBarriers);
-+            renderWorker->commandList->barriers(copyStage, tileCopyBeforeBarriers);
++            for (RenderTarget *renderTarget : cmdListCopies.singleSampleTargets) {
++                tileCopyBeforeBarriers.emplace_back(RenderTextureBarrier(renderTarget->texture.get(), RenderTextureLayout::SHADER_READ));
++            }
+ 
+-            // Use the rasterization pipeline to copy the texture regions. Using the dedicated transfer commands does not behave consistently
+-            // enough across hardware to use it directly when it comes to synchronization due to unknown reasons found during testing (probably
+-            // due to transfer granularity or synchronization exceptions on legacy barriers when it comes to copy operations).
+-            const ShaderRecord &textureCopy = shaderLibrary->textureCopy;
+-            renderWorker->commandList->setPipeline(textureCopy.pipeline.get());
+-            renderWorker->commandList->setGraphicsPipelineLayout(textureCopy.pipelineLayout.get());
+-            renderWorker->commandList->setVertexBuffers(0, nullptr, 0, nullptr);
++            const RenderBarrierStages beforeStages = cmdListCopies.singleSampleTargets.empty() ? copyStage : (copyStage | RenderBarrierStage::GRAPHICS);
++            renderWorker->commandList->barriers(beforeStages, tileCopyBeforeBarriers);
++
++            const auto drawCopyRegions = [&](bool singleSample) {
++                const ShaderRecord &shaderRecord = singleSample ? shaderLibrary->textureSample : shaderLibrary->textureCopy;
++                renderWorker->commandList->setPipeline(shaderRecord.pipeline.get());
++                renderWorker->commandList->setGraphicsPipelineLayout(shaderRecord.pipelineLayout.get());
++                renderWorker->commandList->setVertexBuffers(0, nullptr, 0, nullptr);
++
++                RenderDescriptorSet *lastDescriptorSet = nullptr;
++                for (const CommandListCopyRegion &copy : cmdListCopies.cmdListCopyRegions) {
++                    if (copy.singleSample != singleSample) {
++                        continue;
++                    }
++
++                    renderWorker->commandList->setFramebuffer(copy.dstFramebuffer);
++                    renderWorker->commandList->setViewports(RenderViewport(0.0f, 0.0f, copy.pushConstants.uvScale.x, copy.pushConstants.uvScale.y));
++                    renderWorker->commandList->setScissors(RenderRect(0, 0, std::lround(copy.pushConstants.uvScale.x), std::lround(copy.pushConstants.uvScale.y)));
++                    if (copy.descriptorSet != lastDescriptorSet) {
++                        renderWorker->commandList->setGraphicsDescriptorSet(copy.descriptorSet, 0);
++                        lastDescriptorSet = copy.descriptorSet;
++                    }
+ 
+-            RenderDescriptorSet *lastDescriptorSet = nullptr;
++                    renderWorker->commandList->setGraphicsPushConstants(0, &copy.pushConstants);
++                    renderWorker->commandList->drawInstanced(3, 1, 0, 0);
++                }
++            };
 +
 +#       if defined(__EMSCRIPTEN__)
-+            for (const CommandListCopyRegion &copy : cmdListCopies.cmdListCopyRegions) {
+             for (const CommandListCopyRegion &copy : cmdListCopies.cmdListCopyRegions) {
+-                renderWorker->commandList->setFramebuffer(copy.dstFramebuffer);
+-                renderWorker->commandList->setViewports(RenderViewport(0.0f, 0.0f, copy.pushConstants.uvScale.x, copy.pushConstants.uvScale.y));
+-                renderWorker->commandList->setScissors(RenderRect(0, 0, std::lround(copy.pushConstants.uvScale.x), std::lround(copy.pushConstants.uvScale.y)));
+-                if (copy.descriptorSet != lastDescriptorSet) {
+-                    renderWorker->commandList->setGraphicsDescriptorSet(copy.descriptorSet, 0);
+-                    lastDescriptorSet = copy.descriptorSet;
++                if (copy.singleSample) {
++                    continue;
++                }
++
 +                // A tile that starts past the target's edge has nothing to copy: its size wrapped below zero.
 +                const float width = copy.pushConstants.uvScale.x;
 +                const float height = copy.pushConstants.uvScale.y;
 +                if ((width < 1.0f) || (height < 1.0f) || (width > float(RenderTarget::MaxDimension)) || (height > float(RenderTarget::MaxDimension))) {
 +                    continue;
-+                }
-+
+                 }
+ 
+-                renderWorker->commandList->setGraphicsPushConstants(0, &copy.pushConstants);
+-                renderWorker->commandList->drawInstanced(3, 1, 0, 0);
 +                const int32_t left = int32_t(copy.pushConstants.uvScroll.x);
 +                const int32_t top = int32_t(copy.pushConstants.uvScroll.y);
 +                const RenderBox srcBox(left, top, left + int32_t(std::lround(width)), top + int32_t(std::lround(height)));
 +                renderWorker->commandList->copyTextureRegion(RenderTextureCopyLocation::Subresource(copy.dstTexture), RenderTextureCopyLocation::Subresource(copy.srcTexture), 0, 0, 0, &srcBox);
 +            }
 +#       else
- 
-             // Use the rasterization pipeline to copy the texture regions. Using the dedicated transfer commands does not behave consistently
-             // enough across hardware to use it directly when it comes to synchronization due to unknown reasons found during testing (probably
-@@ -1033,6 +1318,7 @@ namespace RT64 {
-                 renderWorker->commandList->setGraphicsPushConstants(0, &copy.pushConstants);
-                 renderWorker->commandList->drawInstanced(3, 1, 0, 0);
-             }
++
++            // Use the rasterization pipeline to copy the texture regions. Using the dedicated transfer commands does not behave consistently
++            // enough across hardware to use it directly when it comes to synchronization due to unknown reasons found during testing (probably
++            // due to transfer granularity or synchronization exceptions on legacy barriers when it comes to copy operations).
++            drawCopyRegions(false);
 +#       endif
++
++            if (!cmdListCopies.singleSampleTargets.empty()) {
++                drawCopyRegions(true);
+             }
  
              renderWorker->commandList->barriers(RenderBarrierStage::GRAPHICS_AND_COMPUTE, tileCopyAfterBarriers);
-         }
 diff --git a/src/hle/rt64_framebuffer_manager.h b/src/hle/rt64_framebuffer_manager.h
-index 8d36b51..85212a8 100644
+index 8d36b51..663ad14 100644
 --- a/src/hle/rt64_framebuffer_manager.h
 +++ b/src/hle/rt64_framebuffer_manager.h
 @@ -20,6 +20,7 @@
@@ -3882,7 +4027,26 @@ index 8d36b51..85212a8 100644
  
              CheckCopyResult() = default;
  
-@@ -161,6 +167,7 @@ namespace RT64 {
+@@ -122,15 +128,18 @@ namespace RT64 {
+             RenderFramebuffer *dstFramebuffer;
+             RenderDescriptorSet *descriptorSet;
+             interop::TextureCopyCB pushConstants;
++            bool singleSample = false; // Reads the target's first sample instead of its resolved texture.
+         };
+ 
+         struct CommandListCopies {
+             std::vector<CommandListCopyRegion> cmdListCopyRegions;
+             std::set<RenderTarget *> copyRegionTargets;
++            std::set<RenderTarget *> singleSampleTargets;
+ 
+             void clear() {
+                 cmdListCopyRegions.clear();
+                 copyRegionTargets.clear();
++                singleSampleTargets.clear();
+             }
+         };
+ 
+@@ -161,6 +170,7 @@ namespace RT64 {
  
          std::unordered_map<uint32_t, Framebuffer> framebuffers;
          std::unordered_map<uint64_t, TileCopy> tileCopies;
@@ -3890,7 +4054,7 @@ index 8d36b51..85212a8 100644
          std::unordered_map<uint64_t, uint64_t> reinterpretTileCache;
          std::unique_ptr<RenderTexture> dummyTLUTTexture;
          std::vector<std::unique_ptr<ReinterpretDescriptorSet>> descriptorReinterpretSets;
-@@ -176,11 +183,15 @@ namespace RT64 {
+@@ -176,13 +186,17 @@ namespace RT64 {
          ~FramebufferManager();
          Framebuffer &get(uint32_t address, uint8_t siz, uint32_t width, uint32_t height);
          Framebuffer *find(uint32_t address) const;
@@ -3904,9 +4068,12 @@ index 8d36b51..85212a8 100644
 +        bool regionsTMEMUseTileCopy(uint64_t tileCopyId) const;
 +        uint64_t tileCopySource(uint64_t tileCopyId, uint32_t tmem) const;
          void createTileCopySetup(RenderWorker *renderWorker, const FramebufferOperation &op, hlslpp::float2 resolutionScale, RenderTargetManager &targetManager, std::unordered_set<RenderTarget *> *resizedTargets);
-         void createTileCopyRecord(RenderWorker *renderWorker, const FramebufferOperation &op, const FramebufferStorage &fbStorage, RenderTargetManager &targetManager,
+-        void createTileCopyRecord(RenderWorker *renderWorker, const FramebufferOperation &op, const FramebufferStorage &fbStorage, RenderTargetManager &targetManager,
++        void createTileCopyRecord(RenderWorker *renderWorker, const FramebufferOperation &op, const std::vector<FramebufferOperation> &operations, const FramebufferStorage &fbStorage, RenderTargetManager &targetManager,
              hlslpp::float2 resolutionScale, uint32_t maxFbPairIndex, CommandListCopies &cmdListCopies, CommandListDiscards &cmdListDiscards, const ShaderLibrary *shaderLibrary);
-@@ -197,6 +208,10 @@ namespace RT64 {
+ 
+         void reinterpretTileSetup(RenderWorker *renderWorker, const FramebufferOperation &op, hlslpp::float2 resolutionScale, bool usesHDR);
+@@ -197,6 +211,10 @@ namespace RT64 {
              interop::uint2 texelShift, interop::uint2 texelMask, uint64_t tlutHash, uint32_t tlutFormat);
  
          CheckCopyResult checkRegionsTMEM(uint32_t tmemStart, uint32_t tmemEnd, uint32_t lineWidth, uint8_t siz, uint8_t fmt, uint16_t uls, bool usesTLUT, uint8_t palette);
@@ -3917,7 +4084,7 @@ index 8d36b51..85212a8 100644
          void insertRegionsTMEM(uint32_t addressStart, uint32_t tmemStart, uint32_t tmemWords, uint32_t tmemMask, bool RGBA32, bool syncRequired, std::vector<RegionIterator> *resultRegions);
          void discardRegionsTMEM(uint32_t tmemStart, uint32_t tmemWords, uint32_t tmemMask);
          void synchronizeRegionsTMEM();
-@@ -207,6 +222,9 @@ namespace RT64 {
+@@ -207,6 +225,9 @@ namespace RT64 {
  
          void resetTracking();
          void hashTracking(const uint8_t *RDRAM);
@@ -19069,10 +19236,10 @@ index 25c0cf9..9bb9d2e 100644
          RSPProcessor(RenderDevice *device);
          ~RSPProcessor();
 diff --git a/src/render/rt64_shader_library.cpp b/src/render/rt64_shader_library.cpp
-index d1c5273..1d2d99a 100644
+index d1c5273..0e9123a 100644
 --- a/src/render/rt64_shader_library.cpp
 +++ b/src/render/rt64_shader_library.cpp
-@@ -4,54 +4,112 @@
+@@ -4,54 +4,114 @@
  
  #include "rt64_shader_library.h"
  
@@ -19162,6 +19329,7 @@ index d1c5273..1d2d99a 100644
 +#   include "shaders/RtCopyDepthToColor8XPS.hlsl.wgsl.h"
 +#   include "shaders/TextureCopyPS.hlsl.wgsl.h"
 +#   include "shaders/TextureDecodeCS.hlsl.wgsl.h"
++#   include "shaders/TextureResolveSample0PS.hlsl.wgsl.h"
 +#   include "shaders/TextureResolveSamples2XPS.hlsl.wgsl.h"
 +#   include "shaders/TextureResolveSamples4XPS.hlsl.wgsl.h"
 +#   include "shaders/TextureResolveSamples8XPS.hlsl.wgsl.h"
@@ -19210,6 +19378,7 @@ index d1c5273..1d2d99a 100644
 +#   include "shaders/RtCopyDepthToColor8XPS.hlsl.spirv.h"
 +#   include "shaders/TextureCopyPS.hlsl.spirv.h"
 +#   include "shaders/TextureDecodeCS.hlsl.spirv.h"
++#   include "shaders/TextureResolveSample0PS.hlsl.spirv.h"
 +#   include "shaders/TextureResolveSamples2XPS.hlsl.spirv.h"
 +#   include "shaders/TextureResolveSamples4XPS.hlsl.spirv.h"
 +#   include "shaders/TextureResolveSamples8XPS.hlsl.spirv.h"
@@ -19229,7 +19398,15 @@ index d1c5273..1d2d99a 100644
  
  #ifdef _WIN32
  #   include "shaders/FbChangesClearCS.hlsl.dxil.h"
-@@ -98,6 +156,9 @@
+@@ -87,6 +147,7 @@
+ #   include "shaders/RtCopyDepthToColor8XPS.hlsl.dxil.h"
+ #   include "shaders/TextureCopyPS.hlsl.dxil.h"
+ #   include "shaders/TextureDecodeCS.hlsl.dxil.h"
++#   include "shaders/TextureResolveSample0PS.hlsl.dxil.h"
+ #   include "shaders/TextureResolveSamples2XPS.hlsl.dxil.h"
+ #   include "shaders/TextureResolveSamples4XPS.hlsl.dxil.h"
+ #   include "shaders/TextureResolveSamples8XPS.hlsl.dxil.h"
+@@ -98,6 +159,9 @@
  #   include "shaders/DebugPS.hlsl.dxil.h"
  #   include "shaders/Im3DPS.hlsl.dxil.h"
  #   include "shaders/PostProcessPS.hlsl.dxil.h"
@@ -19239,7 +19416,15 @@ index d1c5273..1d2d99a 100644
  #elif defined(__APPLE__)
  #   include "shaders/FbChangesClearCS.hlsl.metal.h"
  #   include "shaders/FbChangesDrawColorPS.hlsl.metal.h"
-@@ -143,6 +204,9 @@
+@@ -132,6 +196,7 @@
+ #   include "shaders/RtCopyDepthToColor8XPS.hlsl.metal.h"
+ #   include "shaders/TextureCopyPS.hlsl.metal.h"
+ #   include "shaders/TextureDecodeCS.hlsl.metal.h"
++#   include "shaders/TextureResolveSample0PS.hlsl.metal.h"
+ #   include "shaders/TextureResolveSamples2XPS.hlsl.metal.h"
+ #   include "shaders/TextureResolveSamples4XPS.hlsl.metal.h"
+ #   include "shaders/TextureResolveSamples8XPS.hlsl.metal.h"
+@@ -143,6 +208,9 @@
  #   include "shaders/DebugPS.hlsl.metal.h"
  #   include "shaders/Im3DPS.hlsl.metal.h"
  #   include "shaders/PostProcessPS.hlsl.metal.h"
@@ -19249,7 +19434,7 @@ index d1c5273..1d2d99a 100644
  #endif
  
  #include "shared/rt64_fb_common.h"
-@@ -153,22 +217,30 @@
+@@ -153,22 +221,30 @@
  #include "rt64_descriptor_sets.h"
  #include "rt64_render_target.h"
  
@@ -19290,7 +19475,7 @@ index d1c5273..1d2d99a 100644
          ENTRY_NAME,\
          SHADER_FORMAT
  #endif
-@@ -194,7 +266,7 @@ namespace RT64 {
+@@ -194,7 +270,7 @@ namespace RT64 {
          RenderPipelineLayoutBuilder layoutBuilder;
  
          // Create shaders shared across all pipelines.
@@ -19299,7 +19484,7 @@ index d1c5273..1d2d99a 100644
          
          auto fillSamplerSet = [&](SamplerSet &set, RenderFilter filter, bool anisotropyEnabled) {
              RenderSamplerDesc samplerDesc;
-@@ -263,7 +335,7 @@ namespace RT64 {
+@@ -263,7 +339,7 @@ namespace RT64 {
              layoutBuilder.end();
              bicubicScaling.pipelineLayout = layoutBuilder.create(device);
              
@@ -19308,7 +19493,7 @@ index d1c5273..1d2d99a 100644
              RenderComputePipelineDesc pipelineDesc(bicubicScaling.pipelineLayout.get(), computeShader.get(), 8, 8, 1);
              bicubicScaling.pipeline = device->createComputePipeline(pipelineDesc);
          }
-@@ -277,7 +349,7 @@ namespace RT64 {
+@@ -277,7 +353,7 @@ namespace RT64 {
              layoutBuilder.end();
              boxFilter.pipelineLayout = layoutBuilder.create(device);
  
@@ -19317,7 +19502,7 @@ index d1c5273..1d2d99a 100644
              RenderComputePipelineDesc pipelineDesc(boxFilter.pipelineLayout.get(), computeShader.get(), 8, 8, 1);
              boxFilter.pipeline = device->createComputePipeline(pipelineDesc);
          }
-@@ -290,7 +362,7 @@ namespace RT64 {
+@@ -290,7 +366,7 @@ namespace RT64 {
              layoutBuilder.end();
              compose.pipelineLayout = layoutBuilder.create(device);
  
@@ -19326,7 +19511,7 @@ index d1c5273..1d2d99a 100644
              RenderGraphicsPipelineDesc pipelineDesc;
              pipelineDesc.pipelineLayout = compose.pipelineLayout.get();
              pipelineDesc.renderTargetBlend[0] = RenderBlendDesc::AlphaBlend();
-@@ -350,7 +422,7 @@ namespace RT64 {
+@@ -350,7 +426,7 @@ namespace RT64 {
              layoutBuilder.end();
              idle.pipelineLayout = layoutBuilder.create(device);
  
@@ -19335,7 +19520,7 @@ index d1c5273..1d2d99a 100644
              RenderComputePipelineDesc pipelineDesc(idle.pipelineLayout.get(), computeShader.get(), 1, 1, 1);
              idle.pipeline = device->createComputePipeline(pipelineDesc);
          }
-@@ -363,7 +435,7 @@ namespace RT64 {
+@@ -363,7 +439,7 @@ namespace RT64 {
              layoutBuilder.end();
              fbChangesClear.pipelineLayout = layoutBuilder.create(device);
  
@@ -19344,7 +19529,7 @@ index d1c5273..1d2d99a 100644
              RenderComputePipelineDesc pipelineDesc(fbChangesClear.pipelineLayout.get(), computeShader.get(), 1, 1, 1);
              fbChangesClear.pipeline = device->createComputePipeline(pipelineDesc);
          }
-@@ -380,10 +452,10 @@ namespace RT64 {
+@@ -380,10 +456,10 @@ namespace RT64 {
              fbReadAnyChanges.pipelineLayout = layoutBuilder.create(device);
              fbReadAnyFull.pipelineLayout = layoutBuilder.create(device);
  
@@ -19357,7 +19542,7 @@ index d1c5273..1d2d99a 100644
              fbReadAnyFull.pipeline = device->createComputePipeline(RenderComputePipelineDesc(fbReadAnyFull.pipelineLayout.get(), fullShader.get(), 8, 8, 1));
          }
  
-@@ -396,7 +468,7 @@ namespace RT64 {
+@@ -396,7 +472,7 @@ namespace RT64 {
              layoutBuilder.end();
              fbReinterpret.pipelineLayout = layoutBuilder.create(device);
  
@@ -19366,7 +19551,7 @@ index d1c5273..1d2d99a 100644
              RenderComputePipelineDesc pipelineDesc(fbReinterpret.pipelineLayout.get(), computeShader.get(), 8, 8, 1);
              fbReinterpret.pipeline = device->createComputePipeline(pipelineDesc);
          }
-@@ -414,13 +486,13 @@ namespace RT64 {
+@@ -414,13 +490,13 @@ namespace RT64 {
              fbWriteDepth.pipelineLayout = layoutBuilder.create(device);
              fbWriteDepthMS.pipelineLayout = layoutBuilder.create(device);
  
@@ -19383,7 +19568,7 @@ index d1c5273..1d2d99a 100644
              fbWriteDepthMS.pipeline = device->createComputePipeline(RenderComputePipelineDesc(fbWriteDepthMS.pipelineLayout.get(), depthShaderMS.get(), 8, 8, 1));
          }
  
-@@ -433,7 +505,7 @@ namespace RT64 {
+@@ -433,7 +509,7 @@ namespace RT64 {
              layoutBuilder.end();
              gaussianFilterRGB3x3.pipelineLayout = layoutBuilder.create(device);
  
@@ -19392,7 +19577,7 @@ index d1c5273..1d2d99a 100644
              RenderComputePipelineDesc pipelineDesc(gaussianFilterRGB3x3.pipelineLayout.get(), computeShader.get(), 8, 8, 1);
              gaussianFilterRGB3x3.pipeline = device->createComputePipeline(pipelineDesc);
          }
-@@ -447,7 +519,7 @@ namespace RT64 {
+@@ -447,7 +523,7 @@ namespace RT64 {
              layoutBuilder.end();
              histogramAverage.pipelineLayout = layoutBuilder.create(device);
  
@@ -19401,7 +19586,7 @@ index d1c5273..1d2d99a 100644
              RenderComputePipelineDesc pipelineDesc(histogramAverage.pipelineLayout.get(), computeShader.get(), 8, 8, 1);
              histogramAverage.pipeline = device->createComputePipeline(pipelineDesc);
          }
-@@ -460,7 +532,7 @@ namespace RT64 {
+@@ -460,7 +536,7 @@ namespace RT64 {
              layoutBuilder.end();
              histogramClear.pipelineLayout = layoutBuilder.create(device);
  
@@ -19410,7 +19595,7 @@ index d1c5273..1d2d99a 100644
              RenderComputePipelineDesc pipelineDesc(histogramClear.pipelineLayout.get(), computeShader.get(), 8, 8, 1);
              histogramClear.pipeline = device->createComputePipeline(pipelineDesc);
          }
-@@ -474,7 +546,7 @@ namespace RT64 {
+@@ -474,7 +550,7 @@ namespace RT64 {
              layoutBuilder.end();
              histogramSet.pipelineLayout = layoutBuilder.create(device);
  
@@ -19419,7 +19604,7 @@ index d1c5273..1d2d99a 100644
              RenderComputePipelineDesc pipelineDesc(histogramSet.pipelineLayout.get(), computeShader.get(), 1, 1, 1);
              histogramSet.pipeline = device->createComputePipeline(pipelineDesc);
          }
-@@ -488,7 +560,7 @@ namespace RT64 {
+@@ -488,7 +564,7 @@ namespace RT64 {
              layoutBuilder.end();
              luminanceHistogram.pipelineLayout = layoutBuilder.create(device);
  
@@ -19428,7 +19613,7 @@ index d1c5273..1d2d99a 100644
              RenderComputePipelineDesc pipelineDesc(luminanceHistogram.pipelineLayout.get(), computeShader.get(), 8, 8, 1);
              luminanceHistogram.pipeline = device->createComputePipeline(pipelineDesc);
          }
-@@ -502,7 +574,7 @@ namespace RT64 {
+@@ -502,7 +578,7 @@ namespace RT64 {
              layoutBuilder.end();
              rspModify.pipelineLayout = layoutBuilder.create(device);
  
@@ -19437,7 +19622,7 @@ index d1c5273..1d2d99a 100644
              RenderComputePipelineDesc pipelineDesc(rspModify.pipelineLayout.get(), computeShader.get(), 64, 1, 1);
              rspModify.pipeline = device->createComputePipeline(pipelineDesc);
          }
-@@ -511,12 +583,12 @@ namespace RT64 {
+@@ -511,12 +587,12 @@ namespace RT64 {
          {
              RSPProcessDescriptorSet descriptorSet;
              layoutBuilder.begin();
@@ -19452,7 +19637,7 @@ index d1c5273..1d2d99a 100644
              RenderComputePipelineDesc pipelineDesc(rspProcess.pipelineLayout.get(), computeShader.get(), 64, 1, 1);
              rspProcess.pipeline = device->createComputePipeline(pipelineDesc);
          }
-@@ -530,7 +602,7 @@ namespace RT64 {
+@@ -530,7 +606,7 @@ namespace RT64 {
              layoutBuilder.end();
              rspSmoothNormal.pipelineLayout = layoutBuilder.create(device);
  
@@ -19461,7 +19646,7 @@ index d1c5273..1d2d99a 100644
              RenderComputePipelineDesc pipelineDesc(rspSmoothNormal.pipelineLayout.get(), computeShader.get(), 64, 1, 1);
              rspSmoothNormal.pipeline = device->createComputePipeline(pipelineDesc);
          }
-@@ -539,12 +611,12 @@ namespace RT64 {
+@@ -539,12 +615,12 @@ namespace RT64 {
          {
              RSPWorldDescriptorSet descriptorSet;
              layoutBuilder.begin();
@@ -19476,7 +19661,7 @@ index d1c5273..1d2d99a 100644
              RenderComputePipelineDesc pipelineDesc(rspWorld.pipelineLayout.get(), computeShader.get(), 64, 1, 1);
              rspWorld.pipeline = device->createComputePipeline(pipelineDesc);
          }
-@@ -558,7 +630,7 @@ namespace RT64 {
+@@ -558,7 +634,7 @@ namespace RT64 {
              layoutBuilder.end();
              textureCopy.pipelineLayout = layoutBuilder.create(device);
  
@@ -19485,7 +19670,7 @@ index d1c5273..1d2d99a 100644
              RenderGraphicsPipelineDesc pipelineDesc;
              pipelineDesc.pipelineLayout = textureCopy.pipelineLayout.get();
              pipelineDesc.renderTargetBlend[0] = RenderBlendDesc::Copy();
-@@ -578,15 +650,15 @@ namespace RT64 {
+@@ -578,15 +654,15 @@ namespace RT64 {
              layoutBuilder.end();
              textureDecode.pipelineLayout = layoutBuilder.create(device);
  
@@ -19504,7 +19689,7 @@ index d1c5273..1d2d99a 100644
  
              VideoInterfaceDescriptorSet nearestDescriptorSet(samplerLibrary.nearest.borderBorder.get());
              VideoInterfaceDescriptorSet linearDescriptorSet(samplerLibrary.linear.borderBorder.get());
-@@ -599,7 +671,7 @@ namespace RT64 {
+@@ -599,7 +675,7 @@ namespace RT64 {
              RenderGraphicsPipelineDesc pipelineDesc;
              pipelineDesc.vertexShader = fullScreenVertexShader.get();
              pipelineDesc.pixelShader = regularShader.get();
@@ -19513,7 +19698,7 @@ index d1c5273..1d2d99a 100644
              pipelineDesc.renderTargetBlend[0] = RenderBlendDesc::Copy();
              pipelineDesc.renderTargetCount = 1;
              pipelineDesc.pipelineLayout = videoInterfaceNearest.pipelineLayout.get();
-@@ -632,7 +704,7 @@ namespace RT64 {
+@@ -632,7 +708,7 @@ namespace RT64 {
          RenderPipelineLayoutBuilder layoutBuilder;
  
          // Create shaders shared across all pipelines.
@@ -19522,7 +19707,7 @@ index d1c5273..1d2d99a 100644
  
          // Select shader blobs based on sample count.
          const void *TextureResolvePSBlob = nullptr;
-@@ -717,6 +789,41 @@ namespace RT64 {
+@@ -717,6 +793,41 @@ namespace RT64 {
          }
          else
  #   endif
@@ -19564,7 +19749,7 @@ index d1c5273..1d2d99a 100644
          if (shaderFormat == RenderShaderFormat::SPIRV) {
              RtCopyDepthToColorPSBlob = RtCopyDepthToColorPSBlobSPIRV;
              RtCopyDepthToColorPSBlobSize = std::size(RtCopyDepthToColorPSBlobSPIRV);
-@@ -750,6 +857,7 @@ namespace RT64 {
+@@ -750,6 +861,7 @@ namespace RT64 {
                  break;
              }
          }
@@ -19572,7 +19757,7 @@ index d1c5273..1d2d99a 100644
          else {
              assert(false && "Unknown shader format.");
          }
-@@ -764,7 +872,7 @@ namespace RT64 {
+@@ -764,7 +876,7 @@ namespace RT64 {
              fbChangesDrawColor.pipelineLayout = layoutBuilder.create(device);
              fbChangesDrawDepth.pipelineLayout = layoutBuilder.create(device);
  
@@ -19581,7 +19766,7 @@ index d1c5273..1d2d99a 100644
              RenderGraphicsPipelineDesc pipelineDesc;
              pipelineDesc.pipelineLayout = fbChangesDrawColor.pipelineLayout.get();
              pipelineDesc.renderTargetBlend[0] = RenderBlendDesc::Copy();
-@@ -775,13 +883,13 @@ namespace RT64 {
+@@ -775,13 +887,13 @@ namespace RT64 {
              pipelineDesc.multisampling = multisampling;
              fbChangesDrawColor.pipeline = device->createGraphicsPipeline(pipelineDesc);
  
@@ -19597,7 +19782,7 @@ index d1c5273..1d2d99a 100644
              fbChangesDrawDepth.pipeline = device->createGraphicsPipeline(pipelineDesc);
          }
  
-@@ -818,7 +926,7 @@ namespace RT64 {
+@@ -818,7 +930,7 @@ namespace RT64 {
              pipelineDesc.depthEnabled = true;
              pipelineDesc.depthFunction = RenderComparisonFunction::ALWAYS;
              pipelineDesc.depthWriteEnabled = true;
@@ -19606,7 +19791,7 @@ index d1c5273..1d2d99a 100644
              pipelineDesc.pipelineLayout = rtCopyColorToDepth.pipelineLayout.get();
              pipelineDesc.pixelShader = colorToDepthShader.get();
              pipelineDesc.multisampling = RenderMultisampling();
-@@ -832,6 +940,55 @@ namespace RT64 {
+@@ -832,6 +944,55 @@ namespace RT64 {
              }
          }
  
@@ -19662,7 +19847,7 @@ index d1c5273..1d2d99a 100644
          // Post process.
          {
              PostProcessDescriptorSet descriptorSet(samplerLibrary);
-@@ -840,7 +997,7 @@ namespace RT64 {
+@@ -840,7 +1001,7 @@ namespace RT64 {
              layoutBuilder.end();
              postProcess.pipelineLayout = layoutBuilder.create(device);
  
@@ -19671,7 +19856,7 @@ index d1c5273..1d2d99a 100644
              RenderGraphicsPipelineDesc pipelineDesc;
              pipelineDesc.pipelineLayout = postProcess.pipelineLayout.get();
              pipelineDesc.renderTargetBlend[0] = RenderBlendDesc::AlphaBlend();
-@@ -855,17 +1012,25 @@ namespace RT64 {
+@@ -855,17 +1016,25 @@ namespace RT64 {
          // Raytracing debug.
          {
              FramebufferRendererDescriptorCommonSet descriptorCommonSet(samplerLibrary, deviceCapabilities.raytracing);
@@ -19701,7 +19886,7 @@ index d1c5273..1d2d99a 100644
              RenderGraphicsPipelineDesc pipelineDesc;
              pipelineDesc.pipelineLayout = debug.pipelineLayout.get();
              pipelineDesc.renderTargetBlend[0] = RenderBlendDesc::AlphaBlend();
-@@ -889,10 +1054,10 @@ namespace RT64 {
+@@ -889,10 +1058,10 @@ namespace RT64 {
              rspVertexTestZ.pipelineLayout = layoutBuilder.create(device);
              rspVertexTestZMS.pipelineLayout = layoutBuilder.create(device);
  
@@ -19714,8 +19899,23 @@ index d1c5273..1d2d99a 100644
              rspVertexTestZMS.pipeline = device->createComputePipeline(RenderComputePipelineDesc(rspVertexTestZMS.pipelineLayout.get(), computeShaderMS.get(), 1, 1, 1));
          }
  
+@@ -914,6 +1083,14 @@ namespace RT64 {
+             pipelineDesc.vertexShader = fullScreenVertexShader.get();
+             pipelineDesc.pixelShader = pixelShader.get();
+             textureResolve.pipeline = device->createGraphicsPipeline(pipelineDesc);
++
++            // Texture Sample. Copies the first sample of a multisampled texture as it is.
++            textureSample.pipelineLayout = layoutBuilder.create(device);
++
++            std::unique_ptr<RenderShader> samplePixelShader = device->createShader(CREATE_SHADER_INPUTS(TextureResolveSample0PS, "PSMain", shaderFormat));
++            pipelineDesc.pipelineLayout = textureSample.pipelineLayout.get();
++            pipelineDesc.pixelShader = samplePixelShader.get();
++            textureSample.pipeline = device->createGraphicsPipeline(pipelineDesc);
+         }
+     }
+ };
 diff --git a/src/render/rt64_shader_library.h b/src/render/rt64_shader_library.h
-index 641f3ec..c198629 100644
+index 641f3ec..9762133 100644
 --- a/src/render/rt64_shader_library.h
 +++ b/src/render/rt64_shader_library.h
 @@ -47,6 +47,8 @@ namespace RT64 {
@@ -19727,6 +19927,14 @@ index 641f3ec..c198629 100644
          ShaderRecord rtCopyColorToDepth;
          ShaderRecord rtCopyDepthToColor;
          ShaderRecord rtCopyColorToDepthMS;
+@@ -54,6 +56,7 @@ namespace RT64 {
+         ShaderRecord textureDecode;
+         ShaderRecord textureCopy;
+         ShaderRecord textureResolve;
++        ShaderRecord textureSample;
+         ShaderRecord videoInterfaceLinear;
+         ShaderRecord videoInterfaceNearest;
+         ShaderRecord videoInterfacePixel;
 diff --git a/src/render/rt64_texture_cache.cpp b/src/render/rt64_texture_cache.cpp
 index 0848f3e..0c4513b 100644
 --- a/src/render/rt64_texture_cache.cpp
