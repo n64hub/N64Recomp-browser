@@ -2146,7 +2146,7 @@ rt64 d5be5f6           a strip whose texels changed as its picture was scaled pa
                        meets, and strips pair with their tile's window where it was before any pairs from its tile's
                        start: a speech box growing or shrinking tore for a frame between where its text changed (Mario
                        Party's game settings, n64hub/mario-party-trinity-recomp#334)
-rt64 3f52cce           Framerate Original's present slots (a60599a) are on the refreshes of the window's own display when
+rt64 06f4de5           Framerate Original's present slots (a60599a) are on the refreshes of the window's own display when
                        there is more than one, timed by a thread that waits for its vertical blanks (DisplayRefresh):
                        DWM times one display for every window, so beside one at another rate the slots had no refresh to
                        sit in, drifted, and near a refresh's edge frames were up 1 and 3 refreshes in stretches. Mario
