@@ -175,7 +175,8 @@
   }
   // Tab is a game's key (Turok 2's map), and to the browser it moves the focus on: with nothing left on the page to
   // focus, to the browser's own bar, or in the hub's frame to the hub's next button. The page then gets no more keys, and
-  // the browser ends the pointer lock, which opens the menu over the game (RecompFrontend's web_watch_pointer_lock).
+  // on a page of its own Chrome ends the pointer lock, which opens the menu over the game (RecompFrontend's
+  // web_watch_pointer_lock).
   // SDL asks for a key it takes to be kept from the browser, but its handlers run on the program's thread and
   // Emscripten can't wait for their answer, so the page keeps this one itself; SDL still gets it. Where the
   // page shows buttons to choose from (Reload once it stopped, file_picker.cpp's), Tab stays the browser's.
