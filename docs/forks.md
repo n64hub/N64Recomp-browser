@@ -2125,8 +2125,8 @@ rt64 cdd1a72           a textured rect doesn't pair with a look-alike of its siz
                        strips whose width isn't a whole number of quarter pixels has two sizes in turn, and each strip
                        takes the other as the row scrolls (Mario Party 3's Vine With Me's canopy at 2048x1080, drawn in
                        blocks in a frame between)
-rt64 2c60481           a tile copy of a multisampled 8-bit target that is read as IA8 takes the target's first sample,
-                       not the resolved average: two bytes' average isn't the average of their halves, so a shape's
+rt64 2c60481,          a tile copy of a multisampled 8-bit target that is read as IA8 takes the target's first sample,
+7b1cb0f                not the resolved average: two bytes' average isn't the average of their halves, so a shape's
                        outline got an alpha of its own (Turok 3's enemies' shadows, black dashes round a grey shape
                        with MSAA on). With MSAA off, as on a page, nothing changes
 rt64 2f3b66e,          on rt64-web's branch past-8bd2cf1, for a recomp on rt64 at or past 8bd2cf1, which takes
