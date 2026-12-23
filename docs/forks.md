@@ -2151,9 +2151,8 @@ rt64 06f4de5           Framerate Original's present slots (a60599a) are on the r
                        DWM times one display for every window, so beside one at another rate the slots had no refresh to
                        sit in, drifted, and near a refresh's edge frames were up 1 and 3 refreshes in stretches. Mario
                        Party 3's hub at 30 on a 60 Hz display beside a 120 Hz one, 45 s a play: 96, 32 and 0 of 1350
-                       frames not up 2 refreshes before, 12, 0 and 0 after (the 12 drawn late). Not at Framerate
-                       Display, where presents planned on that display's refreshes were repeated more often (21, 103
-                       and 41 of 2700 against 0, 5 and 8). Windows only (n64hub/mario-party-trinity-recomp#334)
+                       frames not up 2 refreshes before, 12, 0 and 0 after (the 12 drawn late). Windows only
+                       (n64hub/mario-party-trinity-recomp#334). Framerate Display's presents: 50f1782
 rt64 97d8455           RT64_SKIP_PLACE_SWAPS: a mesh that keeps changing steps for one frame, not for as long as it
                        changes: one left unpaired had just come to the next frame, which left it unpaired again, and
                        the wall lines and compass of Turok 2's map, vertices its CPU moves, stepped at the game's rate.
@@ -2170,6 +2169,15 @@ rt64 c138024           RT64_SKIP_PLACE_SWAPS: a map drawn in one call moves with
                        same points. Not a call that draws a mesh twice (Turok 2's blocks of level), where one piece
                        less pairs the rest with their neighbours. The vertices after the last shared one, which the
                        CPU turns (the map's arrow), are moved in matchTransform when they moved as one
+rt64 50f1782           newestFrameFirst: a plan on the display's refreshes (1af47e0..e0fda33) stays where a late frame
+                       moved it, and is on the window's own display's with more than one (06f4de5). A late frame moves
+                       it on by a refresh, and that refresh of spare made the workload thread draw the next game frame
+                       with one frame less (frameReduction), unplanned, which put the plan back at the edge, late
+                       again: 30 fps at 60 Hz kept frames up two refreshes, or never did, as the game's start fell.
+                       Now the plan moves back a refresh itself, once 10 s of frames were drawn that much early. Mario
+                       Party 3's hub on Direct3D 12, refreshes without a new frame: at 60 Hz, frames drawn at the
+                       plan's edge, 102, 19 and 119 of 1800 before and none after; at 120 Hz 35 and 16 of 5400, then 13
+                       and 4. A frame at the edge is shown up to a refresh later. Desktop builds only, as the option
 rt64 2f3b66e,          on rt64-web's branch past-8bd2cf1, for a recomp on rt64 at or past 8bd2cf1, which takes
 42bbd40                rt64-shared.patch (patches/moved.txt): upstream merged into the web at 8dea777, rt64 main at
                        d9817c6 (a5e23b0's message says what it brought: a 16-bit fill rect's coverage, #260;
