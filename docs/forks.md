@@ -2129,6 +2129,15 @@ rt64 2c60481,          a tile copy of a multisampled 8-bit target that is read a
 7b1cb0f                not the resolved average: two bytes' average isn't the average of their halves, so a shape's
                        outline got an alpha of its own (Turok 3's enemies' shadows, black dashes round a grey shape
                        with MSAA on). With MSAA off, as on a page, nothing changes
+rt64 5ac58ee           a tile's pair key, the top five bits of a G_SETTILE's second word, which the RDP reads nothing
+                       from: a port sets them where a textured rect isn't the one of the frame before it looks like,
+                       and rects of tiles with different keys never pair. The fields the Mario Party ports used for it
+                       (a mirror bit, the palette, a mask past a clamped tile's end) are ones matchRectScrolls no
+                       longer compares, so their shaken backdrops had black lines between strips again (Mario Party 2's
+                       Honeycomb Havoc and Grab Bag, n64hub/mario-party-trinity-recomp#327). And a strip rounded a
+                       quarter pixel longer or shorter pairs with itself past its own height, as one of the same size
+                       does (Rainbow Run's sky), and a scaled strip the screen's edge cuts pairs though its corners
+                       there differ (Totem Pole Pound's winner)
 rt64 2f3b66e,          on rt64-web's branch past-8bd2cf1, for a recomp on rt64 at or past 8bd2cf1, which takes
 42bbd40                rt64-shared.patch (patches/moved.txt): upstream merged into the web at 8dea777, rt64 main at
                        d9817c6 (a5e23b0's message says what it brought: a 16-bit fill rect's coverage, #260;

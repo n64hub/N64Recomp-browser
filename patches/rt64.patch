@@ -1,4 +1,4 @@
-rt64: https://github.com/n64hub/rt64-web 7b1cb0f8eafb9e5647e8af199ea31bad557af2ae
+rt64: https://github.com/n64hub/rt64-web 5ac58ee4204daeea0abb272b3c7eee35585f9d96
 on upstream 5473732a822a4423b5696e7cb18fecc425a59875 (tools/export_patches.sh)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
@@ -726,6 +726,21 @@ index 1450565..047ddd9 100644
  // Disable SIMD on GCC due to UB when compiling with optimizations.
  
  #if defined(__GNUC__) && !defined(__clang__) && !defined(__INTEL_COMPILER)
+diff --git a/src/common/rt64_load_types.h b/src/common/rt64_load_types.h
+index 5a4658b..afafda5 100644
+--- a/src/common/rt64_load_types.h
++++ b/src/common/rt64_load_types.h
+@@ -25,6 +25,10 @@ namespace RT64 {
+         uint16_t ult;
+         uint16_t lrs;
+         uint16_t lrt;
++
++        // The top five bits of a G_SETTILE's second word, which the RDP doesn't read: 0 from a game, and set by a port
++        // to say which rects are the same thing. matchRectScrolls pairs a textured rect only with one of the same key.
++        uint8_t pairKey;
+     };
+ 
+     extern void to_json(json &j, const LoadTile &loadTile);
 diff --git a/src/common/rt64_math.cpp b/src/common/rt64_math.cpp
 index c20fb51..13eb9f1 100644
 --- a/src/common/rt64_math.cpp
@@ -1166,7 +1181,7 @@ index 9938e75..3c30e2a 100644
  
          void setup(GBI *gbi) {
 diff --git a/src/gbi/rt64_gbi_rdp.cpp b/src/gbi/rt64_gbi_rdp.cpp
-index 6255872..4fdb999 100644
+index 6255872..645696c 100644
 --- a/src/gbi/rt64_gbi_rdp.cpp
 +++ b/src/gbi/rt64_gbi_rdp.cpp
 @@ -7,6 +7,10 @@
@@ -1180,7 +1195,17 @@ index 6255872..4fdb999 100644
  
  namespace RT64 {
      namespace GBI_RDP {
-@@ -254,8 +258,39 @@ namespace RT64 {
+@@ -53,7 +57,8 @@ namespace RT64 {
+             const uint8_t masks = (*dl)->p1(4, 4);
+             const uint8_t shiftt = (*dl)->p1(10, 4);
+             const uint8_t shifts = (*dl)->p1(0, 4);
+-            state->rdp->setTile(tile, fmt, siz, line, tmem, palette, cmt, cms, maskt, masks, shiftt, shifts);
++            const uint8_t pairKey = (*dl)->p1(27, 5);
++            state->rdp->setTile(tile, fmt, siz, line, tmem, palette, cmt, cms, maskt, masks, shiftt, shifts, pairKey);
+         }
+ 
+         void setTileSize(State *state, DisplayList **dl) {
+@@ -254,8 +259,39 @@ namespace RT64 {
  
          void fullSync(State *state, DisplayList **dl) {
              RT64_LOG_PRINTF("GBI_RDP::fullSync()");
@@ -4286,7 +4311,7 @@ index 5c3c4d2..cba893c 100644
  
          uint32_t rdramUsed;
 diff --git a/src/hle/rt64_game_frame.cpp b/src/hle/rt64_game_frame.cpp
-index 87392d0..20a93b0 100644
+index 87392d0..7729326 100644
 --- a/src/hle/rt64_game_frame.cpp
 +++ b/src/hle/rt64_game_frame.cpp
 @@ -2,6 +2,12 @@
@@ -4650,7 +4675,7 @@ index 87392d0..20a93b0 100644
      TransformMatchResult computeTransformMatch(const hlslpp::float4x4 &curTransform, const hlslpp::float4x4 &curViewProj, const hlslpp::float4x4 &prevTransform, const hlslpp::float4x4 &prevViewProj, const RigidBody *prevRigidBody) {
          TransformMatchResult matchResult;
  
-@@ -226,31 +548,3061 @@ namespace RT64 {
+@@ -226,31 +548,3127 @@ namespace RT64 {
              return matchResult;
          }
  
@@ -5060,7 +5085,16 @@ index 87392d0..20a93b0 100644
 +        // window may start elsewhere in each frame, as long as it is as wide and tall and every tile's moved alike: the
 +        // RDP samples a texcoord less the tile's start, so texcoords compared from that start (tileStart) sample the
 +        // same texels where they meet. With anyTexels, the texels themselves are left out: the same tiles set up the same
-+        // way, whatever they hold (the next picture of an animated sprite, below).
++        // way, whatever they hold (the next picture of an animated sprite, below). Tiles of two pair keys
++        // (LoadTile::pairKey) are never the same: a port gives a rect's tile a key where it knows the rect isn't the one
++        // it looks like, and has no other field to say so in, as tiles that sample the same are the same here whatever
++        // their fields. The Mario Party ports said it with a mirror bit or the palette, then with a mask past the tile's
++        // end, and as each was left out above, black lines came back between the strips of Mario Party 2's shaken
++        // backdrops (n64hub/mario-party-trinity-recomp#327).
++        auto samePairKey = [](const DrawCallTile &a, const DrawCallTile &b) {
++            return !a.valid || !b.valid || (a.loadTile.pairKey == b.loadTile.pairKey);
++        };
++
 +        auto sameTilesIn = [&](const DrawCall &a, const DrawData &aData, const DrawCall &b, const DrawData &bData, bool fromTileStart = false, bool anyTexels = false) {
 +            if (a.tileCount != b.tileCount) {
 +                return false;
@@ -5090,7 +5124,7 @@ index 87392d0..20a93b0 100644
 +                const int aMaskt = sampledMask(ta.maskt, ta.cmt, ta.ult, ta.lrt);
 +                const int bMasks = sampledMask(tb.masks, tb.cms, tb.uls, tb.lrs);
 +                const int bMaskt = sampledMask(tb.maskt, tb.cmt, tb.ult, tb.lrt);
-+                if ((!sameTexels && !anyTexels) ||
++                if ((!sameTexels && !anyTexels) || !samePairKey(ca, cb) ||
 +                    (ta.fmt != tb.fmt) || (ta.siz != tb.siz) || (a.otherMode.textLUT() != b.otherMode.textLUT()) ||
 +                    ((ta.siz == G_IM_SIZ_4b) && (a.otherMode.textLUT() != G_TT_NONE) && (ta.palette != tb.palette)) ||
 +                    (aMasks != bMasks) || (aMaskt != bMaskt) ||
@@ -5408,7 +5442,9 @@ index 87392d0..20a93b0 100644
 +        // pixels span: those strips went unpaired, and the frames between drew them where the game put them while the
 +        // strips beside them grew, the banner torn into bands. Without the row the same strips were 1.72 texels off at
 +        // most.
-+        auto sameCorners = [&](const RectCall &a, const RectCall &b, bool either, bool atScale = false) {
++        // With cutToo, a corner on an edge that lies on its scissor's in either frame may differ where the one across from
++        // it doesn't: the game cut the rect there.
++        auto sameCorners = [&](const RectCall &a, const RectCall &b, bool either, bool atScale = false, bool cutToo = false) {
 +            float aMins[2], aMaxs[2], bMins[2], bMaxs[2];
 +            cornerTexcoords(*a.call, &curData.triTcFloats[a.rawVertex * 2], aMins, aMaxs, !atScale);
 +            cornerTexcoords(*b.call, &prevData.triTcFloats[b.rawVertex * 2], bMins, bMaxs, !atScale);
@@ -5424,6 +5460,20 @@ index 87392d0..20a93b0 100644
 +                }
 +                const bool sameMin = (fabsf(aMin - bMin) <= within);
 +                const bool sameMax = (fabsf(aMax - bMax) <= within);
++                if (cutToo && (sameMin != sameMax)) {
++                    const DrawCall &ca = *a.call;
++                    const DrawCall &cb = *b.call;
++                    const int32_t aStep = int32_t((axis == 0) ? ca.rectDsdx : ca.rectDtdy);
++                    const int32_t bStep = int32_t((axis == 0) ? cb.rectDsdx : cb.rectDtdy);
++                    const bool atUl = (axis == 0) ? ((ca.rect.ulx <= ca.scissorRect.ulx) || (cb.rect.ulx <= cb.scissorRect.ulx)) :
++                        ((ca.rect.uly <= ca.scissorRect.uly) || (cb.rect.uly <= cb.scissorRect.uly));
++                    const bool atLr = (axis == 0) ? ((ca.rect.lrx >= ca.scissorRect.lrx) || (cb.rect.lrx >= cb.scissorRect.lrx)) :
++                        ((ca.rect.lry >= ca.scissorRect.lry) || (cb.rect.lry >= cb.scissorRect.lry));
++                    if ((aStep > 0) && (bStep > 0) && (sameMin ? atLr : atUl)) {
++                        continue;
++                    }
++                }
++
 +                if (either ? (!sameMin && !sameMax) : (!sameMin || !sameMax)) {
 +                    return false;
 +                }
@@ -6367,7 +6417,33 @@ index 87392d0..20a93b0 100644
 +        };
 +
 +        // A look-alike of another size whose edges follow it (edgesFollow) and moved alike (edgeAlike), but not another
-+        // rect's own (above), and its own where that moved alike.
++        // rect's own (above), and its own where that moved alike. Its own that is the same rect rounded otherwise
++        // (roundedAlike) need only have moved as little as one of the same size does (movedLess): a strip a few rows
++        // high moves farther than its height, which edgesFollow doesn't take. Mario Party 2's Rainbow Run scrolls its
++        // sky, strips of 3 and 2 rows drawn 1.42 times as large in a wide window, 5.75 pixels a game frame, and each
++        // strip's height, 4.25 pixels or 4.5, 2.75 or 3, turned over as its edges were rounded to quarter pixels: of
++        // 57 strips on the screen 21 did in one game frame. The most of them followed the strips they meet (below), and
++        // the others were drawn where the game put them while the rest slid, a black line beside each. A strip come in at
++        // one end and one gone at the other break the order the rects' own are found by, and those between have none:
++        // there it is its own that is drawn next to the same strip in both frames, before it or after it (besideAlike),
++        // whatever that strip's scale: the game fits a strip's texels to its rounded height, so the thin ones are drawn
++        // at 0.70 texels a pixel in one frame and 0.79 in the next, and the strip between two of those had none beside
++        // it of the same look.
++        auto besideAlike = [&](size_t r, size_t j) {
++            auto alikeAt = [&](size_t c, size_t p) {
++                if ((c >= curRects.size()) || (p >= prevRects.size())) {
++                    return false;
++                }
++
++                const DrawCall &a = *curRects[c].call;
++                const DrawCall &b = *prevRects[p].call;
++                const bool sameScale = (a.rectDsdx == b.rectDsdx) && (a.rectDtdy == b.rectDtdy);
++                return sameTiles(a, b) && sameCorners(curRects[c], prevRects[p], true, !sameScale);
++            };
++
++            return (curOwn[r] == prevRects.size()) && (((r > 0) && (j > 0) && alikeAt(r - 1, j - 1)) || alikeAt(r + 1, j + 1));
++        };
++
 +        for (size_t r = 0; (r < curRects.size()) && !untextured; r++) {
 +            if ((curFound[r] < prevRects.size()) || curInRow[r]) {
 +                continue;
@@ -6380,7 +6456,8 @@ index 87392d0..20a93b0 100644
 +            for (size_t j = 0; j < prevRects.size(); j++) {
 +                const DrawCall &prevCall = *prevRects[j].call;
 +                if ((ownAlike && (j != curOwn[r])) || !edgeAlike(r, j, alike) || ((prevOwner[j] < curRects.size()) && (prevOwner[j] != r)) || prevUsed[j] ||
-+                    sameSize(curCall, prevCall) || !sameLook(curCall, prevCall) || !edgesFollow(curRects[r], prevRects[j]))
++                    sameSize(curCall, prevCall) || !sameLook(curCall, prevCall) ||
++                    (!edgesFollow(curRects[r], prevRects[j]) && (((j != curOwn[r]) && !besideAlike(r, j)) || !movedLess(curCall, prevCall) || !roundedAlike(r, j))))
 +                {
 +                    continue;
 +                }
@@ -6489,7 +6566,13 @@ index 87392d0..20a93b0 100644
 +        thread_local std::vector<FixedRect> curPrevRect;
 +        curJoined.assign(curRects.size(), false);
 +        curPrevRect.resize(curRects.size());
-+        for (size_t r = 0; (r < curRects.size()) && !untextured; r++) {
++        for (size_t n = 0; (n < (curRects.size() * 2)) && !untextured; n++) {
++            // Then, of those left, one cut at the screen's edge in either frame, its corners there apart (cutToo). Mario
++            // Party 2 zooms the picture behind Totem Pole Pound's winner, strips of 9 and 10 rows, and in the game frame
++            // the one at the top was first cut there (3 to 13, then 0 to 7) it went unpaired: the frames between drew it
++            // at its new place while the strips under it moved up from 12 to 6, a black line between them.
++            const bool cutToo = (n >= curRects.size());
++            const size_t r = cutToo ? (n - curRects.size()) : n;
 +            if ((curFound[r] < prevRects.size()) || curInRow[r]) {
 +                continue;
 +            }
@@ -6500,7 +6583,7 @@ index 87392d0..20a93b0 100644
 +                const DrawCall &prevCall = *prevRects[j].call;
 +                const bool sameScale = (curCall.rectDsdx == prevCall.rectDsdx) && (curCall.rectDtdy == prevCall.rectDtdy);
 +                if (((curOwn[r] < prevRects.size()) && (j != curOwn[r])) || prevUsed[j] || sameScale || !centreMovedLess(curCall, prevCall) ||
-+                    !sameTilesIn(curCall, curData, prevCall, prevData, true) || !sameCorners(curRects[r], prevRects[j], false, true))
++                    !sameTilesIn(curCall, curData, prevCall, prevData, true) || !sameCorners(curRects[r], prevRects[j], false, true, cutToo))
 +                {
 +                    continue;
 +                }
@@ -7046,7 +7129,9 @@ index 87392d0..20a93b0 100644
 +        // left, 20 pixels past the 4:3 picture and well inside the scissor, a few texels narrower as it crosses there:
 +        // of another look and size than the one before it, each paired with nothing, was drawn where the game put it,
 +        // and jumped ahead of its layer in the frames between, and the column beside it, whose place the one before it
-+        // still held unpaired, was taken for a new one and held (n64hub/mario-party-3-recomp#467).
++        // still held unpaired, was taken for a new one and held (n64hub/mario-party-3-recomp#467). Strips of two pair keys
++        // are not one (samePairKey): this pass doesn't compare looks, and it alone still moved a few of the strips of
++        // Mario Party 2's Grab Bag, whose backdrop the game shakes and the port keys, away from the rest.
 +        auto stripSpan = [](const DrawData &data, uint32_t rawVertex, float *span) {
 +            const float *tc = &data.triTcFloats[rawVertex * 2];
 +            span[0] = span[2] = tc[0];
@@ -7064,6 +7149,12 @@ index 87392d0..20a93b0 100644
 +            const DrawCall &p = *pr.call;
 +            if ((c.rectDsdx != p.rectDsdx) || (c.rectDtdy != p.rectDtdy) || (c.rectDsdx <= 0) || (c.rectDtdy <= 0)) {
 +                return false;
++            }
++
++            for (size_t t = 0; (t < std::min(c.tileCount, p.tileCount)) && (c.tileIndex + t < curData.callTiles.size()) && (p.tileIndex + t < prevData.callTiles.size()); t++) {
++                if (!samePairKey(curData.callTiles[c.tileIndex + t], prevData.callTiles[p.tileIndex + t])) {
++                    return false;
++                }
 +            }
 +
 +            float cs[4], ps[4];
@@ -7732,7 +7823,7 @@ index 87392d0..20a93b0 100644
  
      void GameFrame::match(RenderWorker *worker, WorkloadQueue &workloadQueue, const GameFrame &prevFrame, BufferUploader *velocityUploader, bool &velocityUploaderUsed, bool &tileInterpolationUsed, bool &lookAtInterpolationUsed) {
          tileInterpolationUsed = false;
-@@ -260,17 +3612,49 @@ namespace RT64 {
+@@ -260,17 +3678,49 @@ namespace RT64 {
          thread_local std::unordered_map<uint32_t, ModifiedBuffers> workloadsModified;
          workloadsModified.clear();
  
@@ -7788,7 +7879,7 @@ index 87392d0..20a93b0 100644
              const Workload &prevWorkload = workloadQueue.workloads[workloadMap.prevWorkloadIndex];
              workloadMap.viewProjections.clear();
              workloadMap.viewProjections.resize(curWorkload.drawData.viewProjTransforms.size());
-@@ -290,7 +3674,7 @@ namespace RT64 {
+@@ -290,7 +3740,7 @@ namespace RT64 {
              buildTransformIdMap(curWorkload, curWorkload.transformIdMap, curWorkload.transformIgnoredIds);
  
              // Retrieve the matching maps for the current and previous workload.
@@ -7797,7 +7888,7 @@ index 87392d0..20a93b0 100644
              const GameFrameMap::WorkloadMap *prevWorkloadMap = nullptr;
              if (prevFrame.matched && prevFrame.frameMap.workloads[workloadMap.prevWorkloadIndex].mapped) {
                  prevWorkloadMap = &prevFrame.frameMap.workloads[workloadMap.prevWorkloadIndex];
-@@ -316,7 +3700,7 @@ namespace RT64 {
+@@ -316,7 +3766,7 @@ namespace RT64 {
              }
  
              if (!modifiedBuffers.empty()) {
@@ -7806,7 +7897,7 @@ index 87392d0..20a93b0 100644
              }
  
              // Any transforms tagged with the empty ID will be instantly marked as used and skipped.
-@@ -343,6 +3727,14 @@ namespace RT64 {
+@@ -343,6 +3793,14 @@ namespace RT64 {
                  const hlslpp::float4x4 &curProjTransform = curWorkload.drawData.projTransforms[curProj.transformsIndex];
                  for (uint32_t j = 0; j < prevScenes.size(); j++) {
                      const GameIndices::Projection prevFirstProj = prevScenes[j].projections[0];
@@ -7821,7 +7912,7 @@ index 87392d0..20a93b0 100644
                      const Workload &prevWorkload = workloadQueue.workloads[prevFirstProj.workloadIndex];
                      const FramebufferPair &prevFbPair = prevWorkload.fbPairs[prevFirstProj.fbPairIndex];
                      const Projection &prevProj = prevFbPair.projections[prevFirstProj.projectionIndex];
-@@ -356,6 +3748,59 @@ namespace RT64 {
+@@ -356,6 +3814,59 @@ namespace RT64 {
              prevScenesMatched.clear();
              curScenesMatched.resize(curScenes.size());
              prevScenesMatched.resize(prevScenes.size());
@@ -7881,7 +7972,7 @@ index 87392d0..20a93b0 100644
              std::stable_sort(matchCandidates.begin(), matchCandidates.end());
              for (const MatchCandidate &candidate : matchCandidates) {
                  if (curScenesMatched[candidate.curIndex]) {
-@@ -375,6 +3820,22 @@ namespace RT64 {
+@@ -375,6 +3886,22 @@ namespace RT64 {
          matchScenes(perspectiveScenes, prevFrame.perspectiveScenes);
          matchScenes(orthographicScenes, prevFrame.orthographicScenes);
  
@@ -7904,7 +7995,7 @@ index 87392d0..20a93b0 100644
          if (!workloadsModified.empty()) {
              thread_local std::vector<BufferUploader::Upload> uploads;
              uploads.clear();
-@@ -396,6 +3857,20 @@ namespace RT64 {
+@@ -396,6 +3923,20 @@ namespace RT64 {
          else {
              velocityUploaderUsed = false;
          }
@@ -7925,7 +8016,7 @@ index 87392d0..20a93b0 100644
      }
  
      void GameFrame::matchScene(WorkloadQueue &workloadQueue, const GameFrame &prevFrame, const GameScene &curScene, const GameScene &prevScene, std::unordered_map<uint32_t, ModifiedBuffers> &workloadsModified, bool &tileInterpolationUsed, bool &lookAtInterpolationUsed) {
-@@ -403,8 +3878,10 @@ namespace RT64 {
+@@ -403,8 +3944,10 @@ namespace RT64 {
              return;
          }
  
@@ -7938,7 +8029,7 @@ index 87392d0..20a93b0 100644
          curCallHashMap.clear();
          prevCallHashMap.clear();
  
-@@ -423,6 +3900,18 @@ namespace RT64 {
+@@ -423,6 +3966,18 @@ namespace RT64 {
              firstPrevWorkloadMap = &prevFrame.frameMap.workloads[firstPrevProjIndices.workloadIndex];
          }
  
@@ -7957,7 +8048,7 @@ index 87392d0..20a93b0 100644
          // Build a multimap with all potential compatibilities between draw calls in the projections.
          uint32_t mappedViewProjIndex = UINT32_MAX;
          for (uint32_t p = 0; p < curScene.projections.size(); p++) {
-@@ -480,6 +3969,56 @@ namespace RT64 {
+@@ -480,6 +4035,56 @@ namespace RT64 {
                      viewProjMap.mapped = (curProjGroup.matrixId == G_EX_ID_AUTO);
                  }
  
@@ -8014,7 +8105,7 @@ index 87392d0..20a93b0 100644
                  if (viewProjMap.mapped) {
                      if (firstPrevWorkloadMap != nullptr) {
                          const GameFrameMap::ViewProjectionMap &prevViewProjMap = firstPrevWorkloadMap->viewProjections[prevProj.transformsIndex];
-@@ -509,69 +4048,163 @@ namespace RT64 {
+@@ -509,69 +4114,163 @@ namespace RT64 {
              buildCallHashMap(p, prevWorkload, prevProj, prevCallHashMap);
          }
  
@@ -8224,7 +8315,7 @@ index 87392d0..20a93b0 100644
          }
  
          // Compute all the differences between transforms and insert them into a vector that will be sorted according to the differences.
-@@ -592,6 +4225,80 @@ namespace RT64 {
+@@ -592,6 +4291,80 @@ namespace RT64 {
              }
          }
  
@@ -8305,7 +8396,7 @@ index 87392d0..20a93b0 100644
          ModifiedBuffers modifiedBuffers;
          std::stable_sort(matchCandidates.begin(), matchCandidates.end());
          for (const MatchCandidate candidate : matchCandidates) {
-@@ -606,6 +4313,243 @@ namespace RT64 {
+@@ -606,6 +4379,243 @@ namespace RT64 {
              matchTransform(firstCurWorkload, firstPrevWorkload, firstCurWorkloadMap, firstPrevWorkloadMap, candidate.curIndex, candidate.prevIndex, modifiedBuffers);
          }
  
@@ -8549,7 +8640,7 @@ index 87392d0..20a93b0 100644
          if (!modifiedBuffers.empty()) {
              workloadsModified[firstCurProjIndices.workloadIndex].merge(modifiedBuffers);
          }
-@@ -669,17 +4613,160 @@ namespace RT64 {
+@@ -669,17 +4679,160 @@ namespace RT64 {
              const bool wrappedUlt = (curTile.cmt == G_TX_WRAP) && (modulo(integerUlt, curTile.maskt * 4) == modulo(expectedUlt, curTile.maskt * 4));
              const bool wrappedLrs = (curTile.cms == G_TX_WRAP) && (modulo(integerLrs, curTile.masks * 4) == modulo(expectedLrs, curTile.masks * 4));
              const bool wrappedLrt = (curTile.cmt == G_TX_WRAP) && (modulo(integerLrt, curTile.maskt * 4) == modulo(expectedLrt, curTile.maskt * 4));
@@ -8715,7 +8806,7 @@ index 87392d0..20a93b0 100644
          }
  
          // Check for look at matches.
-@@ -727,6 +4814,18 @@ namespace RT64 {
+@@ -727,6 +4880,18 @@ namespace RT64 {
          curTransformMap.mapped = true;
          curWorkloadMap.prevTransformsMapped[prevTransformIndex] = true;
  
@@ -8734,7 +8825,7 @@ index 87392d0..20a93b0 100644
          uint64_t curVertexHash = 0;
          uint64_t prevVertexHash = 0;
          uint32_t curVertexIndex = curWorkload.drawData.worldTransformVertexIndices[curTransformIndex];
-@@ -782,9 +4881,118 @@ namespace RT64 {
+@@ -782,9 +4947,118 @@ namespace RT64 {
  
              modifiedBuffers.texcoordVelocity = true;
          }
@@ -8854,7 +8945,7 @@ index 87392d0..20a93b0 100644
          for (uint32_t c = 0; c < proj.gameCallCount; c++) {
              const GameCall &call = proj.gameCalls[c];
              uint32_t matrixIdHash = 0;
-@@ -802,7 +5010,7 @@ namespace RT64 {
+@@ -802,7 +5076,7 @@ namespace RT64 {
                  doTileMatching = doTileMatching || (group.tileInterpolation == G_EX_COMPONENT_AUTO);
              }
  
@@ -10092,7 +10183,7 @@ index e08b02c..9ace9fc 100644
          void threadAdvanceBarrier();
          void threadLoop();
 diff --git a/src/hle/rt64_rdp.cpp b/src/hle/rt64_rdp.cpp
-index a10c11a..1093e86 100644
+index a10c11a..51307ad 100644
 --- a/src/hle/rt64_rdp.cpp
 +++ b/src/hle/rt64_rdp.cpp
 @@ -149,6 +149,15 @@ namespace RT64 {
@@ -10175,7 +10266,24 @@ index a10c11a..1093e86 100644
              colorImage.changed = true;
              overlapDetected = true;
          }
-@@ -388,6 +453,19 @@ namespace RT64 {
+@@ -317,7 +382,7 @@ namespace RT64 {
+         }
+     }
+ 
+-    void RDP::setTile(uint8_t tile, uint8_t fmt, uint8_t siz, uint16_t line, uint16_t tmem, uint8_t palette, uint8_t cmt, uint8_t cms, uint8_t maskt, uint8_t masks, uint8_t shiftt, uint8_t shifts) {
++    void RDP::setTile(uint8_t tile, uint8_t fmt, uint8_t siz, uint16_t line, uint16_t tmem, uint8_t palette, uint8_t cmt, uint8_t cms, uint8_t maskt, uint8_t masks, uint8_t shiftt, uint8_t shifts, uint8_t pairKey) {
+ #ifdef LOG_TILE_METHODS
+         RT64_LOG_PRINTF("RDP::setTile(tile %u, fmt %u, siz %u, line %u, tmem %u, palette %u, cmt %u, cms %u, maskt %u, masks %u, shiftt %u, shifts %u)", tile, fmt, siz, line, tmem, palette, cmt, cms, maskt, masks, shiftt, shifts);
+ #endif
+@@ -336,6 +401,7 @@ namespace RT64 {
+         t.maskt = maskt;
+         t.shifts = shifts;
+         t.shiftt = shiftt;
++        t.pairKey = pairKey;
+         state->updateDrawStatusAttribute(DrawAttribute::Texture);
+     }
+ 
+@@ -388,6 +454,19 @@ namespace RT64 {
              TMEM[((tmemAddress + 2) ^ tmemXorMask) | UpperTMEM] = RDRAM[(textureAddress + (6 & offsetMask)) ^ 3];
              TMEM[((tmemAddress + 3) ^ tmemXorMask) | UpperTMEM] = RDRAM[(textureAddress + (7 & offsetMask)) ^ 3];
          }
@@ -10195,7 +10303,7 @@ index a10c11a..1093e86 100644
          else {
              // Copy the entire word.
              for (uint32_t i = 0; i < 8; i++) {
-@@ -446,10 +524,13 @@ namespace RT64 {
+@@ -446,10 +525,13 @@ namespace RT64 {
          };
  
          // As an optimization for large texture loads that end up wrapping around in TMEM, we skip rows that have no effect in the final result.
@@ -10211,7 +10319,7 @@ index a10c11a..1093e86 100644
                  textureAddressRow += textureStride * rowsToSkip;
                  tmemXorMask = (rowsToSkip & 0x1) << 2;
                  rowCount -= rowsToSkip;
-@@ -908,6 +989,26 @@ namespace RT64 {
+@@ -908,6 +990,26 @@ namespace RT64 {
          }
      }
  
@@ -10238,7 +10346,7 @@ index a10c11a..1093e86 100644
      void RDP::setFogColor(uint32_t color) {
          hlslpp::float4 &fogColor = fogColorStack[fogColorStackSize - 1];
          fogColor.x = ((color >> 24) & 0xFF) / 255.0f;
-@@ -959,7 +1060,8 @@ namespace RT64 {
+@@ -959,7 +1061,8 @@ namespace RT64 {
      }
      
      void RDP::setPrimDepth(uint16_t z, uint16_t dz) {
@@ -10248,7 +10356,7 @@ index a10c11a..1093e86 100644
          const float Fixed16ToFloat = 1.0f / 65535.0f;
          hlslpp::float2 &primDepth = primDepthStack[primDepthStackSize - 1];
          primDepth.x = (z & 0x7FFFU) * Fixed15ToFloat;
-@@ -1080,6 +1182,7 @@ namespace RT64 {
+@@ -1080,6 +1183,7 @@ namespace RT64 {
          extended.scissorLeftOriginStack[0] = G_EX_ORIGIN_NONE;
          extended.scissorRightOriginStack[0] = G_EX_ORIGIN_NONE;
          extended.drawExtendedFlags = {};
@@ -10256,7 +10364,7 @@ index a10c11a..1093e86 100644
          extended.global.rect = ExtendedAlignment();
          extended.global.scissor = ExtendedAlignment();
          extended.global.rectAspect = G_EX_ASPECT_AUTO;
-@@ -1136,7 +1239,7 @@ namespace RT64 {
+@@ -1136,7 +1240,7 @@ namespace RT64 {
  
          const FixedRect &scissorRect = state->rdp->scissorRectStack[scissorStackSize - 1];
          if (!scissorRect.isNull()) {
@@ -10265,7 +10373,7 @@ index a10c11a..1093e86 100644
  
              FixedRect drawRect;
              for (uint32_t i = 0; i < triCount * 3; i++) {
-@@ -1174,20 +1277,65 @@ namespace RT64 {
+@@ -1174,20 +1278,65 @@ namespace RT64 {
          uly += extAlignment.topOffset;
          lrx += extAlignment.rightOffset;
          lry += extAlignment.bottomOffset;
@@ -10333,7 +10441,7 @@ index a10c11a..1093e86 100644
                  lry = scissorRect.lry;
              }
          }
-@@ -1212,7 +1360,7 @@ namespace RT64 {
+@@ -1212,7 +1361,7 @@ namespace RT64 {
          }
  
          if (!scissorRect.isNull()) {
@@ -10342,7 +10450,7 @@ index a10c11a..1093e86 100644
  
              const FixedRect intRect = scissorRect.intersection(drawRect);
              if (!intRect.isNull()) {
-@@ -1220,13 +1368,43 @@ namespace RT64 {
+@@ -1220,13 +1369,43 @@ namespace RT64 {
                  if (otherMode.zUpd()) {
                      fbPair.drawDepthRect.merge(intRect);
                  }
@@ -10386,7 +10494,7 @@ index a10c11a..1093e86 100644
          drawCall.minWorldMatrix = 0;
          drawCall.maxWorldMatrix = 0;
          drawCall.rect = drawRect;
-@@ -1288,6 +1466,25 @@ namespace RT64 {
+@@ -1288,6 +1467,25 @@ namespace RT64 {
          triTcFloats.emplace_back(flip ? u2 : u1);
          triTcFloats.emplace_back(flip ? v1 : v2);
          drawCall.triangleCount += 2;
@@ -10412,7 +10520,7 @@ index a10c11a..1093e86 100644
  
          // Update the tracked texcoords for the used tiles. Use scissor intersection to figure out 
          // what the bounds of the real sampling will be if necessary.
-@@ -1311,6 +1508,45 @@ namespace RT64 {
+@@ -1311,6 +1509,45 @@ namespace RT64 {
              updateCallTexcoords(u1, v1);
              updateCallTexcoords(u2, v2);
          }
@@ -10459,7 +10567,7 @@ index a10c11a..1093e86 100644
  
      void RDP::drawTexRect(int32_t ulx, int32_t uly, int32_t lrx, int32_t lry, uint8_t tile, int16_t uls, int16_t ult, int16_t dsdx, int16_t dtdy, bool flip) {
 diff --git a/src/hle/rt64_rdp.h b/src/hle/rt64_rdp.h
-index 84f4e7c..9a10753 100644
+index 84f4e7c..44f6e56 100644
 --- a/src/hle/rt64_rdp.h
 +++ b/src/hle/rt64_rdp.h
 @@ -88,6 +88,15 @@ namespace RT64 {
@@ -10478,6 +10586,15 @@ index 84f4e7c..9a10753 100644
              // For stateful methods.
              struct {
                  ExtendedAlignment rect;
+@@ -155,7 +164,7 @@ namespace RT64 {
+         void setCombine(uint64_t combine);
+         void pushCombine();
+         void popCombine();
+-        void setTile(uint8_t tile, uint8_t fmt, uint8_t siz, uint16_t line, uint16_t tmem, uint8_t palette, uint8_t cmt, uint8_t cms, uint8_t maskt, uint8_t masks, uint8_t shiftt, uint8_t shifts);
++        void setTile(uint8_t tile, uint8_t fmt, uint8_t siz, uint16_t line, uint16_t tmem, uint8_t palette, uint8_t cmt, uint8_t cms, uint8_t maskt, uint8_t masks, uint8_t shiftt, uint8_t shifts, uint8_t pairKey = 0);
+         void setTileSize(uint8_t tile, uint16_t uls, uint16_t ult, uint16_t lrs, uint16_t lrt);
+         void clearTileReplacementHash(uint8_t tile);
+         void setTileReplacementHash(uint8_t tile, uint64_t replacementHash);
 @@ -182,6 +191,9 @@ namespace RT64 {
          void setFillColor(uint32_t color);
          void pushFillColor();
