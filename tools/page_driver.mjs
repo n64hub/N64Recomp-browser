@@ -36,8 +36,9 @@
 // ends the run there and fails it, rather than the steps after it pressing keys at a menu for minutes),
 // ["rom", x, y] (clicks there, moved as a click is, and gives the page the ROM; ["rom", code, key, keyCode] presses that
 // key instead, for a launcher whose Load ROM no one spot reaches at every size; then waits for the launcher to take it,
-// below; page.romPresses is then how many presses of Load ROM it took, 1 where the first opened the picker), ["shot",
-// file] (a screenshot of the page),
+// below; page.romPresses is then how many presses of Load ROM it took, 1 where the first opened the picker),
+// ["file", x, y] (or a key, as rom's: the same for the tool's --file, one more file the launcher asks for by a button of
+// its own, a 64DD disk beside a cartridge's ROM, stored as it is), ["shot", file] (a screenshot of the page),
 // ["resize", w, h] (the viewport to that many CSS pixels, as a player's window resized: not on screen, where the
 // window is the desktop's), ["hide", ms] (another tab in front of the page's for ms of wall time, then the page's again,
 // as a player switching tabs: the page's document is hidden, and the browser throttles it as it does a player's) and
@@ -495,7 +496,7 @@ const watchBrowser = (proc, name, profile, dumpDir, line) => {
   return { gone, dumps, tail: () => tail.slice() };
 };
 
-export const open = async (browser, { profile, port, size = [1256, 645], executable, rom, planDir = '.', preload = '',
+export const open = async (browser, { profile, port, size = [1256, 645], executable, rom, file = null, planDir = '.', preload = '',
   headed = false, onScreen = false, uncapped = false, cpuThrottle = 0, scale = 1, firefoxPrefs = {}, chromeFlags = [], affinity = 0, fallbackAdapter = false,
   onLine = () => {}, log = console.log }) => {
   if (fallbackAdapter) preload = preload ? `() => { (${fallbackAdapterPreload})(); (${preload})(); }` : fallbackAdapterPreload;
@@ -610,20 +611,24 @@ export const open = async (browser, { profile, port, size = [1256, 645], executa
         if (value !== undefined) log(`${op}: ${JSON.stringify(value)}`);
         if (op === 'need' && (failed || value === false || value === null)) throw new Error(`${a[0]} gave ${JSON.stringify(value)}`);
       }
-      else if (op === 'rom') {
+      else if (op === 'rom' || op === 'file') {
+        const what = op === 'rom' ? 'ROM' : 'file', button = op === 'rom' ? 'Load ROM' : "the file's button";
+        const picked = op === 'rom' ? rom : file;
+        if (!picked) throw new Error('a file step needs the file: --file <path>');
         const from = Date.now();
         let timer;
         const built = await Promise.race([listBuilt.then(() => true),
           new Promise((resolve) => { timer = setTimeout(() => resolve(false), listBuiltMs); })]);
         clearTimeout(timer);
         const waited = ((Date.now() - from) / 1000).toFixed(1);
-        if (!built) log(`the prebuilt shader list was still building behind the launcher after ${waited} s: pressing Load ROM anyway`);
-        else if (waited !== '0.0') log(`Load ROM waited ${waited} s for the prebuilt shader list building behind the launcher`);
-        page.romPresses = await page.rom(typeof a[0] === 'string' ? async () => { await page.key('down', a); await page.key('up', a); }
-          : async () => page.click(...await place(a[0], a[1])));
-        const start = fs.readFileSync(rom).subarray(0, 4).toString('hex');
-        const archive = !['80371240', '37804012', '40123780'].includes(start);
-        const given = Date.now(), size = archive ? null : (fs.statSync(rom).size + 3) & ~3;
+        if (!built) log(`the prebuilt shader list was still building behind the launcher after ${waited} s: pressing ${button} anyway`);
+        else if (waited !== '0.0') log(`${op === 'rom' ? 'Load ROM' : 'The file'} waited ${waited} s for the prebuilt shader list building behind the launcher`);
+        const presses = await page.give(typeof a[0] === 'string' ? async () => { await page.key('down', a); await page.key('up', a); }
+          : async () => page.click(...await place(a[0], a[1])), picked, what, button);
+        if (op === 'rom') page.romPresses = presses;
+        const start = fs.readFileSync(picked).subarray(0, 4).toString('hex');
+        const archive = op === 'rom' && !['80371240', '37804012', '40123780'].includes(start);
+        const given = Date.now(), size = archive ? null : op === 'rom' ? (fs.statSync(rom).size + 3) & ~3 : fs.statSync(picked).size;
         let at = null;
         while (!at && Date.now() - given < romStoredMs) {
           at = await page.evaluate(storedFile(size));
@@ -631,9 +636,9 @@ export const open = async (browser, { profile, port, size = [1256, 645], executa
           if (!at) await sleep(250);
         }
         const seconds = ((Date.now() - given) / 1000).toFixed(1);
-        if (at === false) log('the page has no FS to see the launcher store the ROM in');
-        else log(at ? `the launcher stored the ROM (${at}) ${seconds} s after it was given`
-          : `the launcher stored no copy of the ROM in ${seconds} s`);
+        if (at === false) log(`the page has no FS to see the launcher store the ${what} in`);
+        else log(at ? `the launcher stored the ${what} (${at}) ${seconds} s after it was given`
+          : `the launcher stored no copy of the ${what} in ${seconds} s`);
       }
       else if (op === 'shot') fs.writeFileSync(a[0], await page.screenshot());
       else if (op === 'resize') {
@@ -766,7 +771,8 @@ const openChrome = async ({ profile, port, width, height, executable, rom, prelo
     click,
     key: (upDown, [code, key, keyCode]) => send('Input.dispatchKeyEvent',
       { type: upDown === 'down' ? 'keyDown' : 'keyUp', code, key: key ?? code, windowsVirtualKeyCode: keyCode ?? 0 }),
-    rom: async (act) => {
+    // Gives the page file where act has it ask for one (a rom step's or a file step's: what and button name them in the log).
+    give: async (act, file, what, button) => {
       await send('Page.setInterceptFileChooserDialog', { enabled: true });
       fileChooser = null;
       let presses = 0;
@@ -776,15 +782,15 @@ const openChrome = async ({ profile, port, width, height, executable, rom, prelo
         for (const until = Date.now() + 10000; !fileChooser && Date.now() < until;) {
           await sleep(100);
           const r = await send('Runtime.evaluate', { expression: clickChooseButton, userGesture: true, returnByValue: true });
-          if (r.result?.result?.value) line('page_driver: the page asked for the ROM with its own button (the click\'s activation had run out): clicked it');
+          if (r.result?.result?.value) line(`page_driver: the page asked for the ${what} with its own button (the click's activation had run out): clicked it`);
         }
         if (fileChooser) break;
         if (tries === 3) throw new Error('no file chooser opened');
-        line('page_driver: no file chooser 10 s after Load ROM: pressing it again');
+        line(`page_driver: no file chooser 10 s after ${button}: pressing it again`);
       }
-      const given = await send('DOM.setFileInputFiles', { files: [path.resolve(rom)], backendNodeId: fileChooser.backendNodeId });
+      const given = await send('DOM.setFileInputFiles', { files: [path.resolve(file)], backendNodeId: fileChooser.backendNodeId });
       await send('Page.setInterceptFileChooserDialog', { enabled: false });
-      if (given.error) throw new Error(`the ROM never reached the page's file input (${given.error.message}): a GC took it`);
+      if (given.error) throw new Error(`the ${what} never reached the page's file input (${given.error.message}): a GC took it`);
       return presses;
     },
     screenshot: async () => Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).result.data, 'base64'),
@@ -995,19 +1001,19 @@ const openFirefox = async ({ profile, port, width, height, executable, rom, prel
     click,
     key: (upDown, [code, key, keyCode]) => evaluate(`window.dispatchEvent(new KeyboardEvent('key${upDown}',
       { bubbles: true, code: ${JSON.stringify(code)}, key: ${JSON.stringify(key ?? code)}, keyCode: ${keyCode ?? 0}, which: ${keyCode ?? 0} })), undefined`),
-    rom: async (act) => {
-      const data = fs.readFileSync(rom);
+    give: async (act, file, what, button) => { // as openChrome's
+      const data = fs.readFileSync(file);
       await evaluate(`window.__romPieces = []; undefined`);
       for (let i = 0; i < data.length; i += 1 << 19) {
         await evaluate(`window.__romPieces.push(Uint8Array.from(atob('${data.subarray(i, i + (1 << 19)).toString('base64')}'), (c) => c.charCodeAt(0))); undefined`);
       }
       await evaluate(`(() => {
         window.__romGiven = false;
-        const click = HTMLInputElement.prototype.click;
+        const click = window.__inputClick ??= HTMLInputElement.prototype.click;
         HTMLInputElement.prototype.click = function () {
           if (this.type !== 'file' || window.__romGiven) return click.apply(this, arguments);
           const files = new DataTransfer();
-          files.items.add(new File(window.__romPieces, ${JSON.stringify(path.basename(rom))}));
+          files.items.add(new File(window.__romPieces, ${JSON.stringify(path.basename(file))}));
           this.files = files.files;
           window.__romGiven = true;
           this.dispatchEvent(new Event('change', { bubbles: true }));
@@ -1020,7 +1026,7 @@ const openFirefox = async ({ profile, port, width, height, executable, rom, prel
           if (await evaluate(`window.__romGiven || (${clickChooseButton}, false)`)) return tries;
         }
         if (tries === 3) throw new Error('the page never asked for a file');
-        line('page_driver: the page asked for no file 10 s after Load ROM: pressing it again');
+        line(`page_driver: the page asked for no file 10 s after ${button}: pressing it again`);
       }
     },
     screenshot: async () => Buffer.from((await send('browsingContext.captureScreenshot', { context })).result.data, 'base64'),

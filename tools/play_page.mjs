@@ -4,7 +4,7 @@
 //   node tools/play_page.mjs <chrome|firefox> <build dir or URL> <rom> <plan.json> [--section <name> | --play <s>]
 //     [--size <w>x<h>] [--shot <file>] [--interval <s>] [--query <?...>] [--port <n>] [--profile <dir>] [--json <file>]
 //     [--browser <path>] [--headed | --on-screen] [--uncapped] [--cpu-throttle <rate>] [--scale <n>] [--preload <file>]
-//     [--gecko-profile <file> | --chrome-trace <file>] [--firefox-pref <name>=<value>]... [--chrome-flag <flag>]...
+//     [--file <file>] [--gecko-profile <file> | --chrome-trace <file>] [--firefox-pref <name>=<value>]... [--chrome-flag <flag>]...
 //     [--fault <device|resize|hidden|audio|reload|reopen>[,...]] [--affinity <n>] [--fallback-adapter] [--pad] [--backcheck]
 //     [--record <file> --game <name> [--build <label>] [--note <text>] [--set <id> --role <baseline|candidate>] [--host-reading <json>]]
 //
@@ -46,6 +46,7 @@
 // and is compared only with runs at the same one.
 // --preload runs a JavaScript file of your own in every document before the page's scripts, after play_page's own
 // (a probe that wraps a WebGPU call, a stand-in for a slow GPU's callbacks): its console lines come out with the rest.
+// --file is the file a plan's "file" steps give the page, one the launcher asks for beside the ROM (page_driver.mjs).
 // --pad plays the plan with a stand-in pad (tools/gamepad_probe.js, preloaded) in place of the keyboard: one pad is
 // plugged in once the load steps are done (the launcher runs SDL), and from the start steps on each key step presses
 // what RecompFrontend's default mappings give the same N64 input on a pad (recompinput's input_mapping.cpp: Space A,
@@ -248,6 +249,7 @@ const set = option(args, '--set', null);
 const role = option(args, '--role', null);
 const hostReadingOption = option(args, '--host-reading', null);
 const preloadFile = option(args, '--preload', null);
+const file = option(args, '--file', null);
 const geckoProfileFile = option(args, '--gecko-profile', null);
 const chromeTraceFile = option(args, '--chrome-trace', null);
 const firefoxPrefs = {};
@@ -280,7 +282,7 @@ if (hostReadingOption !== null) {
 if (args.length !== 4 || !['chrome', 'firefox'].includes(args[0])) {
   console.error('usage: node tools/play_page.mjs <chrome|firefox> <build dir or URL> <rom> <plan.json> [--section <name>] ' +
     '[--play <s>] [--size <w>x<h>] [--shot <file>] [--interval <s>] [--query <?...>] [--port <n>] [--profile <dir>] ' +
-    '[--json <file>] [--browser <path>] [--headed | --on-screen] [--uncapped] [--cpu-throttle <rate>] [--scale <n>] [--preload <file>] [--gecko-profile <file> | --chrome-trace <file>] [--firefox-pref <name>=<value>]... [--chrome-flag <flag>]... [--affinity <n>] [--fallback-adapter] [--fault <device|resize|hidden|audio|reload|reopen>[,...]] [--pad] [--backcheck] [--record <file> --game <name> [--build <label>] [--note <text>] [--set <id> --role <baseline|candidate>] [--host-reading <json>]]');
+    '[--json <file>] [--browser <path>] [--headed | --on-screen] [--uncapped] [--cpu-throttle <rate>] [--scale <n>] [--preload <file>] [--file <file>] [--gecko-profile <file> | --chrome-trace <file>] [--firefox-pref <name>=<value>]... [--chrome-flag <flag>]... [--affinity <n>] [--fallback-adapter] [--fault <device|resize|hidden|audio|reload|reopen>[,...]] [--pad] [--backcheck] [--record <file> --game <name> [--build <label>] [--note <text>] [--set <id> --role <baseline|candidate>] [--host-reading <json>]]');
   process.exit(1);
 }
 const [browser, where, rom, planFile] = args;
@@ -644,7 +646,7 @@ const padPress = async (p, upDown, code) => {
 };
 // A page as play_page drives it: with --pad its keys and the start steps' clicks go to the pad while padDriving.
 const openPage = async () => {
-  const p = await open(browser, { profile, port: portOption ? port + 1 : undefined, size, executable, rom, planDir: path.dirname(planFile),
+  const p = await open(browser, { profile, port: portOption ? port + 1 : undefined, size, executable, rom, file, planDir: path.dirname(planFile),
     preload, headed, onScreen, uncapped, cpuThrottle, scale, firefoxPrefs, chromeFlags, affinity, fallbackAdapter, onLine, log });
   if (pad) {
     const keyboard = p.key, mouse = p.click;

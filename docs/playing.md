@@ -68,6 +68,9 @@ How a page is played and measured. `tools/play_page.mjs`'s and `tools/page_drive
 - Load ROM waits for the shader list Chrome builds behind the launcher: a click while it builds can be lost.
   `page_driver.mjs`'s rom step waits for `RT64: all <n> prebuilt shaders built` itself before it presses, in every plan,
   so a plan's own `until` on it (or on Firefox's line that it builds none there) only times its other steps.
+- A launcher that asks for a second file (a 64DD disk beside the cartridge's ROM) gets it from a `file` step after the
+  `rom` step, `play_page.mjs`'s or `record_shaders.mjs`'s `--file <file>`: the same picker and the same waits as the
+  ROM's. A page stores that file as it is, so the step looks for a stored copy of the file's own size.
 - A level the survey starts may crash when it ends: the screens after it read what the menus before it would have set
   up. So a plan that starts one keeps the player alive for as long as it plays (GoldenEye's `setInvincible()`): a
   GoldenEye play of Dam long enough for its guards to kill Bond stopped on the Mission Failed screen in Chrome and

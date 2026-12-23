@@ -3,14 +3,15 @@
 // each level, and the page, opened with ?record-shaders, prints every shader RT64 meets.
 //
 //   node tools/record_shaders.mjs <plan.json> <build dir> <rom> <out list> [--port <n>] [--profile <dir>] [--only <section>,...]
-//       [--from <load>] [--add]
+//       [--from <load>] [--add] [--file <file>]
 //
 // The build dir is served on 127.0.0.1 with the cross-origin headers a threaded page needs, on a free port, so
 // recordings and plays started beside each other don't clash, and Chrome's debugging port is a free one too; with
 // --port <n> it is n and n + 1. With --profile it is 8917 unless --port: the ROM and saves are kept per origin, port
 // included, so a kept profile needs the same port each time. Chrome (headless, muted, WebGPU on) is
 // started with a profile of its own (--profile, a fresh temporary one without) and driven over the DevTools protocol
-// (page_driver.mjs, shared with play_page.mjs). A profile kept from an earlier run (--profile, a folder that exists) has the ROM stored already, so "setup" is skipped.
+// (page_driver.mjs, shared with play_page.mjs). A profile kept from an earlier run (--profile, a folder that exists) has
+// the ROM stored already, so "setup" is skipped. --file is what the plan's "file" steps give the page.
 // Each section is recorded in a page loaded fresh, so it gets every shader it draws, not only the ones no earlier
 // section drew: the page prints a shader once a load. The plan, JSON:
 //
@@ -58,8 +59,9 @@ const from = Number(option(args, '--from', '1'));
 const add = args.includes('--add');
 if (add) args.splice(args.indexOf('--add'), 1);
 const chrome = option(args, '--chrome', undefined);
+const file = option(args, '--file', null);
 if (args.length !== 4) {
-  console.error('usage: node tools/record_shaders.mjs <plan.json> <build dir> <rom> <out list> [--port <n>] [--profile <dir>] [--only <section>,...] [--from <load>] [--add] [--chrome <path>]');
+  console.error('usage: node tools/record_shaders.mjs <plan.json> <build dir> <rom> <out list> [--port <n>] [--profile <dir>] [--only <section>,...] [--from <load>] [--add] [--file <file>] [--chrome <path>]');
   process.exit(1);
 }
 const [planFile, buildDir, rom, outFile] = args;
@@ -79,7 +81,7 @@ const preload = plan.arguments?.length ? `() => {
   Object.defineProperty(window, 'Module', { configurable: true, get: () => module,
     set: (value) => { module = value; if (value && typeof value === 'object') value.arguments = (value.arguments ?? []).concat(extra); } });
 }` : '';
-const page = await open('chrome', { profile, port: portOption ? port + 1 : undefined, executable: chrome, rom, preload, planDir: path.dirname(planFile), log,
+const page = await open('chrome', { profile, port: portOption ? port + 1 : undefined, executable: chrome, rom, file, preload, planDir: path.dirname(planFile), log,
   onLine: (text) => {
     const shader = /rt64 shader: ((?:[0-9a-f]{8} ?){5})/.exec(text);
     if (shader) { if (keep) printed.push(shader[1].trim()); } else log(text);
