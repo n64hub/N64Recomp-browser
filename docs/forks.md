@@ -2169,6 +2169,10 @@ d76aeb3                ultramodern/src/restart.cpp, threads end through their co
                        and timer threads get no action of their own. The behavior is the same
 N64ModernRuntime       past-pfs: main merged in at d76aeb3 (the same)
 411239f
+N64ModernRuntime       recomp::restart_game off threads.cpp and threadqueue.cpp too, which DKR-R changes in stages of
+b8f1aff                its CMake build (the dkr-patches job stops at the first that fails)
+N64ModernRuntime       past-pfs: main merged in at b8f1aff (the same)
+6ecdaf4
 RecompFrontend 36d758b RECOMPINPUT_SINGLE_PLAYER_UNTIL_ASSIGNED: a game that asks for two players or more
                        (set_player_count_range(2, 2) as its 2P mode is chosen) is no single-player game while nobody
                        is assigned, so the UI opens Assign Players for it as upstream's (b560b73) does: Mario Kart

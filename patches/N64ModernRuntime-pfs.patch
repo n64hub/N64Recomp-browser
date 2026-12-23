@@ -1,4 +1,4 @@
-N64ModernRuntime-pfs: https://github.com/n64hub/N64ModernRuntime-web 411239ff5d49b7a7011cc62634c3c490b7ef3ddf
+N64ModernRuntime-pfs: https://github.com/n64hub/N64ModernRuntime-web 6ecdaf400cbb988bb9f92f90e55d4c7bbe7798b6
 on upstream 6021a7d9f6e970ebdd078951441502343f3b0453 (tools/export_patches.sh)
 
 diff --git a/librecomp/CMakeLists.txt b/librecomp/CMakeLists.txt
@@ -904,7 +904,7 @@ index 67cd86d..70a7c20 100644
              recomp::do_rom_read(rdram, rdram_address, physical_addr, size);
  
 diff --git a/librecomp/src/recomp.cpp b/librecomp/src/recomp.cpp
-index 84025bb..87e70e1 100644
+index 84025bb..9542137 100644
 --- a/librecomp/src/recomp.cpp
 +++ b/librecomp/src/recomp.cpp
 @@ -1,6 +1,7 @@
@@ -1167,7 +1167,7 @@ index 84025bb..87e70e1 100644
 +
 +    // Before the restart's thread starts, which waits for the threads marked here. This one is among them, and ends as it
 +    // throws.
-+    ultramodern::end_game_threads();
++    ultramodern::end_game_threads(rdram);
 +    {
 +        std::lock_guard lock{ boot_state.thread_mutex };
 +        if (boot_state.thread.joinable()) {
@@ -20348,7 +20348,7 @@ index 7ca579e..1c679a3 100644
      int32_t sp;
  } OSThread;
 diff --git a/ultramodern/include/ultramodern/ultramodern.hpp b/ultramodern/include/ultramodern/ultramodern.hpp
-index 46aea61..d8d4651 100644
+index 46aea61..79670bc 100644
 --- a/ultramodern/include/ultramodern/ultramodern.hpp
 +++ b/ultramodern/include/ultramodern/ultramodern.hpp
 @@ -2,6 +2,8 @@
@@ -20394,7 +20394,7 @@ index 46aea61..d8d4651 100644
  void quit();
  void join_event_threads();
  void join_thread_cleaner_thread();
-@@ -172,6 +192,37 @@ void set_callbacks(
+@@ -172,6 +192,36 @@ void set_callbacks(
  );
  } // namespace ultramodern
  
@@ -20412,7 +20412,7 @@ index 46aea61..d8d4651 100644
 +// A game's restart (recomp::restart_game), in the order it calls them.
 +// Ends every game thread, called on the one that runs: the others wait to be resumed, and end from there. The caller
 +// ends as it throws thread_terminated, which it must do next.
-+void end_game_threads();
++void end_game_threads(RDRAM_ARG1);
 +// Waits, on another thread, until all of them have ended. False if the program quits meanwhile.
 +bool wait_for_game_threads_ended();
 +// Puts what the runtime holds for the game back as it was before the game started, after its last thread has ended: its
@@ -20426,7 +20426,6 @@ index 46aea61..d8d4651 100644
 +void clear_timers();
 +bool reset_events();
 +void clear_external_messages();
-+void clear_running_queue();
 +} // namespace ultramodern
 +
  #define MIN(a, b) ((a) < (b) ? (a) : (b))
@@ -20562,7 +20561,7 @@ index 0000000..be6c588
 +
 +#endif
 diff --git a/ultramodern/src/events.cpp b/ultramodern/src/events.cpp
-index 2f1cfb5..fb4ca58 100644
+index 2f1cfb5..1f88502 100644
 --- a/ultramodern/src/events.cpp
 +++ b/ultramodern/src/events.cpp
 @@ -39,10 +39,14 @@ struct DummyWorkloadAction {
@@ -20647,20 +20646,21 @@ index 2f1cfb5..fb4ca58 100644
              const OSViCommonRegs* common_regs = &next_mode->comRegs;
              const OSViFieldRegs* field_regs = &next_mode->fldRegs[field];
              PTR(void) framebuffer = osVirtualToPhysical(next_state->framebuffer);
-@@ -132,8 +184,12 @@ static struct {
+@@ -132,9 +184,13 @@ static struct {
      // The same message queue may be used for multiple events, so share a mutex for all of them
      std::mutex message_mutex;
      uint8_t* rdram;
 -    moodycamel::BlockingConcurrentQueue<Action> action_queue{};
 +    ActionQueue action_queue{};
      moodycamel::BlockingConcurrentQueue<OSTask*> sp_task_queue{};
+     moodycamel::ConcurrentQueue<OSThread*> deleted_threads{};
 +    // A restart's (reset_events): queued as a task once the game queues no more, and what the two threads signal.
 +    OSTask last_sp_task{};
 +    moodycamel::LightweightSemaphore sp_tasks_done{};
 +    moodycamel::LightweightSemaphore lists_done{};
-     moodycamel::ConcurrentQueue<OSThread*> deleted_threads{};
  } events_context{};
  
+ ultramodern::renderer::ViRegs* ultramodern::renderer::get_vi_regs() {
 @@ -175,6 +231,195 @@ uint64_t total_vis = 0;
  
  
@@ -20942,22 +20942,26 @@ index 2f1cfb5..fb4ca58 100644
      uint8_t* rdram = events_context.rdram;
      std::lock_guard lock{ events_context.message_mutex };
      ultramodern::enqueue_external_message_src(events_context.dp.mq, events_context.dp.msg, false, ultramodern::EventMessageSource::Dp);
-@@ -282,6 +571,14 @@ void task_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_r
+@@ -282,6 +571,18 @@ void task_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_r
          if (task == nullptr) {
              return;
          }
 +        if (task == &events_context.last_sp_task) {
 +            // The queue keeps no order between the threads that queue into it, so a task of the game that restarts may
-+            // still be in it. It isn't run: nothing is left to hear it.
-+            while (events_context.sp_task_queue.try_dequeue(task)) {
-+            }
++            // still be in it. It isn't run: nothing is left to hear it. (A recomp's own patch may queue the tasks as another
++            // type.)
++            []<typename T>(moodycamel::BlockingConcurrentQueue<T>& queue) {
++                T task_left;
++                while (queue.try_dequeue(task_left)) {
++                }
++            }(events_context.sp_task_queue);
 +            events_context.sp_tasks_done.signal();
 +            continue;
 +        }
  
          if (!ultramodern::rsp::run_task(PASS_RDRAM task)) {
              fprintf(stderr, "Failed to execute task type: %" PRIu32 "\n", task->t.type);
-@@ -322,6 +619,15 @@ void ultramodern::trigger_config_action() {
+@@ -322,6 +623,15 @@ void ultramodern::trigger_config_action() {
      events_context.action_queue.enqueue(UpdateConfigAction{});
  }
  
@@ -20973,7 +20977,7 @@ index 2f1cfb5..fb4ca58 100644
  std::atomic<ultramodern::renderer::SetupResult> renderer_setup_result = ultramodern::renderer::SetupResult::Success;
  std::atomic<ultramodern::renderer::GraphicsApi> renderer_chosen_api = ultramodern::renderer::GraphicsApi::Auto;
  
-@@ -356,6 +662,9 @@ void gfx_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_re
+@@ -356,6 +666,9 @@ void gfx_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_re
      while (!exited) {
          // Try to pull an action from the queue
          Action action;
@@ -20983,7 +20987,7 @@ index 2f1cfb5..fb4ca58 100644
          if (events_context.action_queue.wait_dequeue_timed(action, 1ms)) {
              // Determine the action type and act on it
              if (const auto* task_action = std::get_if<SpTaskAction>(&action)) {
-@@ -395,6 +704,10 @@ void gfx_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_re
+@@ -395,6 +708,10 @@ void gfx_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_re
              else if (const auto* dummy_workload_action = std::get_if<DummyWorkloadAction>(&action)) {
                  renderer_context->send_dummy_workload(dummy_workload_action->fb_address);
              }
@@ -20994,7 +20998,7 @@ index 2f1cfb5..fb4ca58 100644
          }
      }
  
-@@ -454,9 +767,57 @@ void set_dummy_vi(bool odd) {
+@@ -454,9 +771,57 @@ void set_dummy_vi(bool odd) {
      }
  }
  
@@ -21002,7 +21006,7 @@ index 2f1cfb5..fb4ca58 100644
 +    // The game's last RSP task and display lists, which read its RDRAM. The renderer is readied for the game's start after
 +    // them, as for its first (renderer::prepare_for_game, whose wait doesn't end if the program quits).
 +    events_context.action_queue.enqueue(PrepareForGameAction{ &events_context.lists_done });
-+    events_context.sp_task_queue.enqueue(&events_context.last_sp_task);
++    events_context.sp_task_queue.enqueue({ &events_context.last_sp_task });
 +    for (moodycamel::LightweightSemaphore* done : { &events_context.lists_done, &events_context.sp_tasks_done }) {
 +        while (!done->wait(10000)) {
 +            if (exited) {
@@ -21208,10 +21212,10 @@ index a6af900..53711ac 100644
      if (render_callbacks.create_render_context == nullptr) {
 diff --git a/ultramodern/src/restart.cpp b/ultramodern/src/restart.cpp
 new file mode 100644
-index 0000000..a641c9c
+index 0000000..8afd497
 --- /dev/null
 +++ b/ultramodern/src/restart.cpp
-@@ -0,0 +1,75 @@
+@@ -0,0 +1,89 @@
 +// A game's restart (librecomp's recomp::restart_game): its threads end, and what the runtime holds for it goes back to what
 +// it was before the game started. Here rather than beside what each resets, as recomps' own patches change those files.
 +#include <algorithm>
@@ -21232,6 +21236,15 @@ index 0000000..a641c9c
 +static std::mutex turns_mutex;
 +static std::condition_variable turns_changed;
 +static std::vector<UltraThreadContext::Turn*> turns;
++static uint8_t* game_rdram = nullptr;
++
++// The calling thread's OSThread loses its host thread, as osDestroyThread takes it, so threads.cpp's _thread_func neither
++// starts the thread nor runs another after it.
++static void leave_thread(RDRAM_ARG1) {
++    if (ultramodern::this_thread() != NULLPTR) {
++        TO_PTR(OSThread, ultramodern::this_thread())->context = nullptr;
++    }
++}
 +
 +UltraThreadContext::Turn::Turn() {
 +    std::lock_guard lock{ turns_mutex };
@@ -21247,12 +21260,18 @@ index 0000000..a641c9c
 +void UltraThreadContext::Turn::wait() {
 +    LightweightSemaphore::wait();
 +    if (ended) {
++        leave_thread(game_rdram);
 +        throw ultramodern::thread_terminated{};
 +    }
 +}
 +
-+void ultramodern::end_game_threads() {
++void ultramodern::end_game_threads(RDRAM_ARG1) {
 +    std::lock_guard lock{ turns_mutex };
++    game_rdram = rdram;
++    leave_thread(PASS_RDRAM1);
++    while (!thread_queue_empty(PASS_RDRAM running_queue)) {
++        thread_queue_pop(PASS_RDRAM running_queue);
++    }
 +    // One game thread runs at a time, this one, so every other waits for its turn.
 +    for (UltraThreadContext::Turn* turn : turns) {
 +        turn->ended = true;
@@ -21280,7 +21299,6 @@ index 0000000..a641c9c
 +    }
 +    // Last: the threads above sent some of these.
 +    clear_external_messages();
-+    clear_running_queue();
 +    return true;
 +}
 +
@@ -21460,25 +21478,16 @@ index 1594304..9aff03c 100644
      return rsp_callbacks.run_task(PASS_RDRAM task);
  }
 diff --git a/ultramodern/src/threadqueue.cpp b/ultramodern/src/threadqueue.cpp
-index f9c0fa1..55f9e90 100644
+index f9c0fa1..fb774ec 100644
 --- a/ultramodern/src/threadqueue.cpp
 +++ b/ultramodern/src/threadqueue.cpp
-@@ -1,9 +1,14 @@
+@@ -1,4 +1,5 @@
  #include <cassert>
 +#include <cstdio>
  
  #include "ultramodern/ultramodern.hpp"
  
- static PTR(OSThread) running_queue_impl = NULLPTR;
- 
-+void ultramodern::clear_running_queue() {
-+    running_queue_impl = NULLPTR;
-+}
-+
- static PTR(OSThread)* queue_to_ptr(RDRAM_ARG PTR(PTR(OSThread)) queue) {
-     if (queue == ultramodern::running_queue) {
-         return &running_queue_impl;
-@@ -14,6 +19,19 @@ static PTR(OSThread)* queue_to_ptr(RDRAM_ARG PTR(PTR(OSThread)) queue) {
+@@ -14,6 +15,19 @@ static PTR(OSThread)* queue_to_ptr(RDRAM_ARG PTR(PTR(OSThread)) queue) {
  void ultramodern::thread_queue_insert(RDRAM_ARG PTR(PTR(OSThread)) queue_, PTR(OSThread) toadd_) {
      PTR(OSThread)* cur = queue_to_ptr(PASS_RDRAM queue_);
      OSThread* toadd = TO_PTR(OSThread, toadd_); 
@@ -21498,7 +21507,7 @@ index f9c0fa1..55f9e90 100644
      debug_printf("[Thread Queue] Inserting thread %d into queue 0x%08X\n", toadd->id, (uintptr_t)queue_);
      while (*cur && TO_PTR(OSThread, *cur)->priority > toadd->priority) {
          cur = &TO_PTR(OSThread, *cur)->next;
-@@ -41,16 +59,22 @@ PTR(OSThread) ultramodern::thread_queue_pop(RDRAM_ARG PTR(PTR(OSThread)) queue_)
+@@ -41,16 +55,22 @@ PTR(OSThread) ultramodern::thread_queue_pop(RDRAM_ARG PTR(PTR(OSThread)) queue_)
  }
  
  bool ultramodern::thread_queue_remove(RDRAM_ARG PTR(PTR(OSThread)) queue_, PTR(OSThread) t_) {
@@ -21528,7 +21537,7 @@ index f9c0fa1..55f9e90 100644
  
      return false;
 diff --git a/ultramodern/src/threads.cpp b/ultramodern/src/threads.cpp
-index 6e3ed18..a53059b 100644
+index 6e3ed18..5b58a6b 100644
 --- a/ultramodern/src/threads.cpp
 +++ b/ultramodern/src/threads.cpp
 @@ -147,6 +147,15 @@ void ultramodern::set_native_thread_name(const std::string& name) {
@@ -21560,24 +21569,6 @@ index 6e3ed18..a53059b 100644
      }
  }
  
-@@ -208,7 +221,7 @@ static void _thread_func(RDRAM_ARG PTR(OSThread) self_, PTR(thread_func_t) entry
-     }
- 
-     // Make sure the thread wasn't replaced or destroyed before it was started.
--    if (self->context == thread_context) {
-+    if (!thread_context->running.ended && self->context == thread_context) {
-         debug_printf("[Thread] Thread started: %d\n", self->id);
-         try {
-             // Run the thread's function with the provided argument.
-@@ -222,7 +235,7 @@ static void _thread_func(RDRAM_ARG PTR(OSThread) self_, PTR(thread_func_t) entry
- 
-     // Check if the thread hasn't been destroyed or replaced. If so, then the thread terminated or destroyed itself,
-     // so mark this thread as destroyed and run the next queued thread.
--    if (self->context == thread_context) {
-+    if (!thread_context->running.ended && self->context == thread_context) {
-         self->context = nullptr;
-         run_next_thread(PASS_RDRAM1);
-     }
 @@ -237,7 +250,26 @@ extern "C" void osStartThread(RDRAM_ARG PTR(OSThread) t_) {
  
      // If this is a game thread, insert the new thread into the running queue and then check the running queue.
