@@ -41,10 +41,10 @@ on too),
 build turns on), `RECOMPINPUT_SINGLE_PLAYER_UNTIL_ASSIGNED` (RecompFrontend bf01590) and
 `RECOMPINPUT_RECONNECT_PLAYERS` (RecompFrontend 9fc3d68, on with `RECOMPINPUT_PADS_IN_ORDER` too).
 
-Five are off with Emscripten too, on only where a game turns them on: `RT64_DRAW_LINES` (rt64 73a58f0, 18066b5) and
+Six are off with Emscripten too, on only where a game turns them on: `RT64_DRAW_LINES` (rt64 73a58f0, 18066b5) and
 `RT64_FILTER_BY_ALPHA` (rt64 11878b7, 18066b5), which Mario Party 3 turns on, `RT64_RDP_DECAL_TOLERANCE` (rt64
 bbc5ba1) and `RT64_DROP_CPU_WRITTEN_FRAMEBUFFERS` (rt64 61a544e, ac925ce, fc37405), which Mario Party does, and
-`RT64_SLERP_CAMERA_ROTATION` (rt64 bfdb651), which Turok 2 does.
+`RT64_SLERP_CAMERA_ROTATION` (rt64 bfdb651) and `RT64_VIEWPORT_FAR_CLIP` (rt64 577b6c9), which Turok 2 does.
 
 CI and the pages build none of these for Windows, so an option a game's desktop build turns on meets Windows' headers
 only in that game's Windows build, which is played before it lands. Those headers define `far` and `near` as nothing:
@@ -2148,6 +2148,11 @@ rt64 7b09cfe           past-8bd2cf1: main merged in at 0ae900a
 rt64 f17d902           past-8bd2cf1: main merged in at 506edbb
 rt64 0be9dda           past-8bd2cf1: main merged in at 8e8cbd0 (d3d11.dll held for the run, and a00c5de)
 rt64 aebb20b           past-8bd2cf1: main merged in at 1f02efa
+rt64 577b6c9           RT64_VIEWPORT_FAR_CLIP: a triangle is clipped at its viewport's far plane (depth scale plus
+                       offset), never nearer than upstream's 1022/1024, which is only the usual viewport's (511 and
+                       511). Turok 2's is 1023 and 0: RT64 cut the last 13% of its draw distance off, where its fog
+                       is at 90%, so what the console fades out there ended in an edge and came in over the fog. Off
+                       unless a game turns it on, with Emscripten too
 N64ModernRuntime       wait_for_resumed throws thread_terminated itself, not through osDestroyThread: built with
 ce47018                /EHsc (CMake's default for MSVC and clang-cl), a call to an extern "C" function is taken never
                        to throw, so clang-cl dropped _thread_func's catch around its first wait, and a thread destroyed
