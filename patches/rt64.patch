@@ -1,4 +1,4 @@
-rt64: https://github.com/n64hub/rt64-web 06f4de572189b4391866afb49613fced1eda231a
+rt64: https://github.com/n64hub/rt64-web c1380241b27a3dceb7879fc45aa8d11d04b4131d
 on upstream 5473732a822a4423b5696e7cb18fecc425a59875 (tools/export_patches.sh)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
@@ -4510,7 +4510,7 @@ index 5c3c4d2..cba893c 100644
  
          uint32_t rdramUsed;
 diff --git a/src/hle/rt64_game_frame.cpp b/src/hle/rt64_game_frame.cpp
-index 87392d0..caac23c 100644
+index 87392d0..a418632 100644
 --- a/src/hle/rt64_game_frame.cpp
 +++ b/src/hle/rt64_game_frame.cpp
 @@ -2,6 +2,12 @@
@@ -4604,37 +4604,19 @@ index 87392d0..caac23c 100644
          bool valid = false;
  
          float computeDifference() const {
-@@ -195,62 +258,3599 @@ namespace RT64 {
-                 return FLT_MAX;
+@@ -212,10 +275,416 @@ namespace RT64 {
+                 totalDiff += screenSpaceDifference * ScreenSpaceDiffScale;
              }
  
--            float totalDiff = 0.0f;
-+            float totalDiff = 0.0f;
-+
-+            const float PositionDiffScale = 1.0f;
-+            if (positionDifference < FLT_MAX) {
-+                totalDiff += positionDifference * PositionDiffScale;
-+            }
-+
-+            const float OrientationDiffScale = 1.0f;
-+            if (orientationDifference < FLT_MAX) {
-+                totalDiff += orientationDifference * OrientationDiffScale;
-+            }
-+
-+            const float ScreenSpaceDiffScale = 1.0f;
-+            if (screenSpaceDifference < FLT_MAX) {
-+                totalDiff += screenSpaceDifference * ScreenSpaceDiffScale;
-+            }
-+
 +            const float ScaleDiffScale = 1.0f;
 +            if (scaleDifference < FLT_MAX) {
 +                totalDiff += scaleDifference * ScaleDiffScale;
 +            }
 +
-+            return totalDiff;
-+        }
-+    };
-+
+             return totalDiff;
+         }
+     };
+ 
 +#if RT64_SKIP_CAMERA_CUTS
 +    // Whether a perspective camera cut from one shot to another between two game frames, rather than moved: it turned
 +    // more than 45 degrees in one game frame, or its eye jumped more than 8 of its near plane's distances and more than
@@ -4980,16 +4962,69 @@ index 87392d0..caac23c 100644
 +        return (maxMove > 0.0f) && (maxMove <= extent) && !texcoordsReshaped() && pairedInOrder();
 +    }
 +
-+    TransformMatchResult computeTransformMatch(const hlslpp::float4x4 &curTransform, const hlslpp::float4x4 &curViewProj, const hlslpp::float4x4 &prevTransform, const hlslpp::float4x4 &prevViewProj, const RigidBody *prevRigidBody) {
-+        TransformMatchResult matchResult;
-+
-+        // Do not accept a match between these transforms if the determinant is different, which indicates they're mirrored from each other.
-+        const float m0det = hlslpp::determinant(extract3x3(prevTransform));
-+        const float m1det = hlslpp::determinant(extract3x3(curTransform));
-+        if ((m0det * m1det) < 0.0f) {
-+            return matchResult;
++#if RT64_SKIP_PLACE_SWAPS
++    // Whether a mesh whose vertices changed is still the frame before's, some of it come or gone: at least half of the
++    // points of the one with more of them, and 8 or more, are where the other frame has a vertex too. A map a game draws
++    // in one call adds and drops lines as the player turns, under a matrix that turns them all. Also counts the vertices
++    // at the end of both that neither frame has in the other's (movedTail), after the last one they share: what else the
++    // game draws in that mesh and moves itself (the map's arrow).
++    static bool keepsMostVertices(const DrawData &curDrawData, uint32_t curTransformIndex, const DrawData &prevDrawData, uint32_t prevTransformIndex, uint32_t &movedTail) {
++        thread_local std::vector<TransformPlace> curPoints;
++        thread_local std::vector<TransformPlace> prevPoints;
++        const uint32_t curCount = curDrawData.worldTransformVertexCount(curTransformIndex);
++        const uint32_t prevCount = prevDrawData.worldTransformVertexCount(prevTransformIndex);
++        const uint32_t MinShared = 8;
++        movedTail = 0;
++        if ((curCount < MinShared) || (prevCount < MinShared)) {
++            return false;
 +        }
 +
++        auto pointAt = [](const DrawData &drawData, uint32_t vertexIndex) {
++            const float *pos = &drawData.posFloats[vertexIndex * 3];
++            return TransformPlace{ pos[0], pos[1], pos[2] };
++        };
++
++        auto collectPoints = [&](const DrawData &drawData, uint32_t vertexIndex, uint32_t vertexCount, std::vector<TransformPlace> &points) {
++            points.clear();
++            for (uint32_t i = 0; i < vertexCount; i++) {
++                points.emplace_back(pointAt(drawData, vertexIndex + i));
++            }
++
++            std::sort(points.begin(), points.end());
++            points.erase(std::unique(points.begin(), points.end()), points.end());
++        };
++
++        const uint32_t curIndex = curDrawData.worldTransformVertexIndices[curTransformIndex];
++        const uint32_t prevIndex = prevDrawData.worldTransformVertexIndices[prevTransformIndex];
++        collectPoints(curDrawData, curIndex, curCount, curPoints);
++        collectPoints(prevDrawData, prevIndex, prevCount, prevPoints);
++        size_t shared = 0;
++        for (const TransformPlace &point : curPoints) {
++            shared += std::binary_search(prevPoints.begin(), prevPoints.end(), point) ? 1 : 0;
++        }
++
++        if ((shared < MinShared) || ((shared * 2) < std::max(curPoints.size(), prevPoints.size()))) {
++            return false;
++        }
++
++        while ((movedTail < std::min(curCount, prevCount)) &&
++            !std::binary_search(prevPoints.begin(), prevPoints.end(), pointAt(curDrawData, curIndex + curCount - 1 - movedTail)) &&
++            !std::binary_search(curPoints.begin(), curPoints.end(), pointAt(prevDrawData, prevIndex + prevCount - 1 - movedTail)))
++        {
++            movedTail++;
++        }
++
++        return true;
++    }
++#endif
++
+     TransformMatchResult computeTransformMatch(const hlslpp::float4x4 &curTransform, const hlslpp::float4x4 &curViewProj, const hlslpp::float4x4 &prevTransform, const hlslpp::float4x4 &prevViewProj, const RigidBody *prevRigidBody) {
+         TransformMatchResult matchResult;
+ 
+@@ -226,6 +695,18 @@ namespace RT64 {
+             return matchResult;
+         }
+ 
 +#   if RT64_SKIP_COLLAPSED_MATCHES
 +        // Nor between one that collapses what it draws (a zero determinant) and one that doesn't: a game hides an object
 +        // by scaling it to 0 or loading a matrix of zeros, and the frames between drew a matrix that no game frame had.
@@ -5002,21 +5037,13 @@ index 87392d0..caac23c 100644
 +        }
 +#   endif
 +
-+        // Compute the difference between the translation components of the 4x4 matrices.
-+        const hlslpp::float3 curPos = curTransform[3].xyz;
-+        hlslpp::float3 prevPos = prevTransform[3].xyz;
-+        if (prevRigidBody != nullptr) {
-+            prevPos += prevRigidBody->linearVelocity;
-+        }
-+
-+        matchResult.positionDifference = hlslpp::length(curPos - prevPos);
-+
-+        // Compute the dot product difference between the normalized XYZ vectors of the 3x3 matrices.
-+        matchResult.orientationDifference =
-+            (1.0f - hlslpp::dot(hlslpp::normalize(curTransform[0].xyz), hlslpp::normalize(prevTransform[0].xyz))) +
-+            (1.0f - hlslpp::dot(hlslpp::normalize(curTransform[1].xyz), hlslpp::normalize(prevTransform[1].xyz))) +
-+            (1.0f - hlslpp::dot(hlslpp::normalize(curTransform[2].xyz), hlslpp::normalize(prevTransform[2].xyz)));
-+
+         // Compute the difference between the translation components of the 4x4 matrices.
+         const hlslpp::float3 curPos = curTransform[3].xyz;
+         hlslpp::float3 prevPos = prevTransform[3].xyz;
+@@ -241,6 +722,18 @@ namespace RT64 {
+             (1.0f - hlslpp::dot(hlslpp::normalize(curTransform[1].xyz), hlslpp::normalize(prevTransform[1].xyz))) +
+             (1.0f - hlslpp::dot(hlslpp::normalize(curTransform[2].xyz), hlslpp::normalize(prevTransform[2].xyz)));
+ 
 +        // And how far apart their scales are, as the ratio of each axis's length, since the orientation's axes are
 +        // normalized. Parts of one object that a game draws at one place and orientation and only scales apart tied
 +        // without it, and were paired across, one part's frames between drawn toward another's size and place.
@@ -5029,17 +5056,13 @@ index 87392d0..caac23c 100644
 +            }
 +        }
 +
-+        // Compute the difference between the screen-space position of both transforms on their respective projections.
-+        hlslpp::float4 prevScreenPos = hlslpp::mul(prevTransform[3], prevViewProj);
-+        hlslpp::float4 curScreenPos = hlslpp::mul(curTransform[3], curViewProj);
-+        prevScreenPos = (fabs(prevScreenPos.w) < 1e-6f) ? prevScreenPos : prevScreenPos / prevScreenPos.w;
-+        curScreenPos = (fabs(curScreenPos.w) < 1e-6f) ? curScreenPos : curScreenPos / curScreenPos.w;
-+        matchResult.screenSpaceDifference = hlslpp::length(curScreenPos.xyz - prevScreenPos.xyz);
-+        
-+        matchResult.valid = true;
-+        return matchResult;
-+    }
-+
+         // Compute the difference between the screen-space position of both transforms on their respective projections.
+         hlslpp::float4 prevScreenPos = hlslpp::mul(prevTransform[3], prevViewProj);
+         hlslpp::float4 curScreenPos = hlslpp::mul(curTransform[3], curViewProj);
+@@ -252,6 +745,3169 @@ namespace RT64 {
+         return matchResult;
+     }
+ 
 +#if RT64_GAME_FRAME_WORKLOADS
 +    void GameFrame::alignDrawnWorkloads(const WorkloadQueue &workloadQueue, const std::vector<uint32_t> &curDrawn, const std::vector<uint32_t> &prevDrawn, std::vector<std::pair<uint32_t, uint32_t>> &drawnPairs) {
 +        // Two frames with as many drawn workloads pair them in order. When one draws more (a close-up in a corner that
@@ -8157,60 +8180,34 @@ index 87392d0..caac23c 100644
 +                        const float moveT = vertical ? 0.0f : insidePeriod(slide.dt * tile.shiftt, tile.maskt, tile.cmt);
 +                        askSlide(tileIndex, moveS, moveT, 1.0f, 1.0f, false);
 +                    }
- 
--            const float PositionDiffScale = 1.0f;
--            if (positionDifference < FLT_MAX) {
--                totalDiff += positionDifference * PositionDiffScale;
++
 +                    curSlides[r] = { vertical ? slide.ds : 0.0f, vertical ? 0.0f : slide.dt, true };
 +                    passedOn = true;
 +                    tileInterpolationUsed = true;
 +                    break;
 +                }
-             }
++            }
 +        }
- 
--            const float OrientationDiffScale = 1.0f;
--            if (orientationDifference < FLT_MAX) {
--                totalDiff += orientationDifference * OrientationDiffScale;
++
 +        for (size_t r = 0; r < curRects.size(); r++) {
 +            const DrawCall &curCall = *curRects[r].call;
 +            if (curFound[r] >= prevRects.size()) {
 +                continue;
-             }
- 
--            const float ScreenSpaceDiffScale = 1.0f;
--            if (screenSpaceDifference < FLT_MAX) {
--                totalDiff += screenSpaceDifference * ScreenSpaceDiffScale;
++            }
++
 +            for (uint32_t t = 0; t < curCall.tileCount; t++) {
 +                if ((curCall.tileIndex + t) < tileUsers.size()) {
 +                    tileUsers[curCall.tileIndex + t]++;
 +                }
-             }
--
--            return totalDiff;
-         }
--    };
--
--    TransformMatchResult computeTransformMatch(const hlslpp::float4x4 &curTransform, const hlslpp::float4x4 &curViewProj, const hlslpp::float4x4 &prevTransform, const hlslpp::float4x4 &prevViewProj, const RigidBody *prevRigidBody) {
--        TransformMatchResult matchResult;
- 
--        // Do not accept a match between these transforms if the determinant is different, which indicates they're mirrored from each other.
--        const float m0det = hlslpp::determinant(extract3x3(prevTransform));
--        const float m1det = hlslpp::determinant(extract3x3(curTransform));
--        if ((m0det * m1det) < 0.0f) {
--            return matchResult;
--        }
++            }
++        }
++
 +        // A tile's corners are in quarter texels, and the shader subtracts them from the texcoords it scaled.
 +        for (uint32_t tileIndex : tilesAsked) {
 +            if (tileDiffers[tileIndex] || (tileAsks[tileIndex] < tileUsers[tileIndex])) {
 +                continue;
 +            }
- 
--        // Compute the difference between the translation components of the 4x4 matrices.
--        const hlslpp::float3 curPos = curTransform[3].xyz;
--        hlslpp::float3 prevPos = prevTransform[3].xyz;
--        if (prevRigidBody != nullptr) {
--            prevPos += prevRigidBody->linearVelocity;
++
 +            const TileSlide &slide = tileSlides[tileIndex];
 +            const interop::RDPTile &tile = curData.rdpTiles[tileIndex];
 +            GameFrameMap::TileMap &tileMap = workloadMap.tiles[tileIndex];
@@ -8225,31 +8222,14 @@ index 87392d0..caac23c 100644
 +            tileMap.prevShiftsScale = slide.scaleS;
 +            tileMap.prevShifttScale = slide.scaleT;
 +            tileMap.mapped = true;
-         }
--
--        matchResult.positionDifference = hlslpp::length(curPos - prevPos);
--
--        // Compute the dot product difference between the normalized XYZ vectors of the 3x3 matrices.
--        matchResult.orientationDifference =
--            (1.0f - hlslpp::dot(hlslpp::normalize(curTransform[0].xyz), hlslpp::normalize(prevTransform[0].xyz))) +
--            (1.0f - hlslpp::dot(hlslpp::normalize(curTransform[1].xyz), hlslpp::normalize(prevTransform[1].xyz))) +
--            (1.0f - hlslpp::dot(hlslpp::normalize(curTransform[2].xyz), hlslpp::normalize(prevTransform[2].xyz)));
--
--        // Compute the difference between the screen-space position of both transforms on their respective projections.
--        hlslpp::float4 prevScreenPos = hlslpp::mul(prevTransform[3], prevViewProj);
--        hlslpp::float4 curScreenPos = hlslpp::mul(curTransform[3], curViewProj);
--        prevScreenPos = (fabs(prevScreenPos.w) < 1e-6f) ? prevScreenPos : prevScreenPos / prevScreenPos.w;
--        curScreenPos = (fabs(curScreenPos.w) < 1e-6f) ? curScreenPos : curScreenPos / curScreenPos.w;
--        matchResult.screenSpaceDifference = hlslpp::length(curScreenPos.xyz - prevScreenPos.xyz);
--        
--        matchResult.valid = true;
--        return matchResult;
-     }
++        }
++    }
 +#endif
- 
++
      void GameFrame::match(RenderWorker *worker, WorkloadQueue &workloadQueue, const GameFrame &prevFrame, BufferUploader *velocityUploader, bool &velocityUploaderUsed, bool &tileInterpolationUsed, bool &lookAtInterpolationUsed) {
          tileInterpolationUsed = false;
-@@ -260,17 +3860,49 @@ namespace RT64 {
+         lookAtInterpolationUsed = false;
+@@ -260,17 +3916,49 @@ namespace RT64 {
          thread_local std::unordered_map<uint32_t, ModifiedBuffers> workloadsModified;
          workloadsModified.clear();
  
@@ -8305,7 +8285,7 @@ index 87392d0..caac23c 100644
              const Workload &prevWorkload = workloadQueue.workloads[workloadMap.prevWorkloadIndex];
              workloadMap.viewProjections.clear();
              workloadMap.viewProjections.resize(curWorkload.drawData.viewProjTransforms.size());
-@@ -290,7 +3922,7 @@ namespace RT64 {
+@@ -290,7 +3978,7 @@ namespace RT64 {
              buildTransformIdMap(curWorkload, curWorkload.transformIdMap, curWorkload.transformIgnoredIds);
  
              // Retrieve the matching maps for the current and previous workload.
@@ -8314,7 +8294,7 @@ index 87392d0..caac23c 100644
              const GameFrameMap::WorkloadMap *prevWorkloadMap = nullptr;
              if (prevFrame.matched && prevFrame.frameMap.workloads[workloadMap.prevWorkloadIndex].mapped) {
                  prevWorkloadMap = &prevFrame.frameMap.workloads[workloadMap.prevWorkloadIndex];
-@@ -316,7 +3948,7 @@ namespace RT64 {
+@@ -316,7 +4004,7 @@ namespace RT64 {
              }
  
              if (!modifiedBuffers.empty()) {
@@ -8323,7 +8303,7 @@ index 87392d0..caac23c 100644
              }
  
              // Any transforms tagged with the empty ID will be instantly marked as used and skipped.
-@@ -343,6 +3975,14 @@ namespace RT64 {
+@@ -343,6 +4031,14 @@ namespace RT64 {
                  const hlslpp::float4x4 &curProjTransform = curWorkload.drawData.projTransforms[curProj.transformsIndex];
                  for (uint32_t j = 0; j < prevScenes.size(); j++) {
                      const GameIndices::Projection prevFirstProj = prevScenes[j].projections[0];
@@ -8338,7 +8318,7 @@ index 87392d0..caac23c 100644
                      const Workload &prevWorkload = workloadQueue.workloads[prevFirstProj.workloadIndex];
                      const FramebufferPair &prevFbPair = prevWorkload.fbPairs[prevFirstProj.fbPairIndex];
                      const Projection &prevProj = prevFbPair.projections[prevFirstProj.projectionIndex];
-@@ -356,6 +3996,59 @@ namespace RT64 {
+@@ -356,6 +4052,59 @@ namespace RT64 {
              prevScenesMatched.clear();
              curScenesMatched.resize(curScenes.size());
              prevScenesMatched.resize(prevScenes.size());
@@ -8398,7 +8378,7 @@ index 87392d0..caac23c 100644
              std::stable_sort(matchCandidates.begin(), matchCandidates.end());
              for (const MatchCandidate &candidate : matchCandidates) {
                  if (curScenesMatched[candidate.curIndex]) {
-@@ -375,6 +4068,22 @@ namespace RT64 {
+@@ -375,6 +4124,22 @@ namespace RT64 {
          matchScenes(perspectiveScenes, prevFrame.perspectiveScenes);
          matchScenes(orthographicScenes, prevFrame.orthographicScenes);
  
@@ -8421,7 +8401,7 @@ index 87392d0..caac23c 100644
          if (!workloadsModified.empty()) {
              thread_local std::vector<BufferUploader::Upload> uploads;
              uploads.clear();
-@@ -396,6 +4105,20 @@ namespace RT64 {
+@@ -396,6 +4161,20 @@ namespace RT64 {
          else {
              velocityUploaderUsed = false;
          }
@@ -8442,7 +8422,7 @@ index 87392d0..caac23c 100644
      }
  
      void GameFrame::matchScene(WorkloadQueue &workloadQueue, const GameFrame &prevFrame, const GameScene &curScene, const GameScene &prevScene, std::unordered_map<uint32_t, ModifiedBuffers> &workloadsModified, bool &tileInterpolationUsed, bool &lookAtInterpolationUsed) {
-@@ -403,8 +4126,10 @@ namespace RT64 {
+@@ -403,8 +4182,10 @@ namespace RT64 {
              return;
          }
  
@@ -8455,7 +8435,7 @@ index 87392d0..caac23c 100644
          curCallHashMap.clear();
          prevCallHashMap.clear();
  
-@@ -423,6 +4148,18 @@ namespace RT64 {
+@@ -423,6 +4204,18 @@ namespace RT64 {
              firstPrevWorkloadMap = &prevFrame.frameMap.workloads[firstPrevProjIndices.workloadIndex];
          }
  
@@ -8474,7 +8454,7 @@ index 87392d0..caac23c 100644
          // Build a multimap with all potential compatibilities between draw calls in the projections.
          uint32_t mappedViewProjIndex = UINT32_MAX;
          for (uint32_t p = 0; p < curScene.projections.size(); p++) {
-@@ -480,6 +4217,56 @@ namespace RT64 {
+@@ -480,6 +4273,56 @@ namespace RT64 {
                      viewProjMap.mapped = (curProjGroup.matrixId == G_EX_ID_AUTO);
                  }
  
@@ -8531,7 +8511,7 @@ index 87392d0..caac23c 100644
                  if (viewProjMap.mapped) {
                      if (firstPrevWorkloadMap != nullptr) {
                          const GameFrameMap::ViewProjectionMap &prevViewProjMap = firstPrevWorkloadMap->viewProjections[prevProj.transformsIndex];
-@@ -509,69 +4296,163 @@ namespace RT64 {
+@@ -509,70 +4352,286 @@ namespace RT64 {
              buildCallHashMap(p, prevWorkload, prevProj, prevCallHashMap);
          }
  
@@ -8729,19 +8709,142 @@ index 87392d0..caac23c 100644
 +                    for (uint32_t prevLookAt : prevLookAts) {
 +                        lookAtCheckSet.emplace_back(curLookAt, prevLookAt);
 +                    }
-                 }
-             }
++                }
++            }
 +
 +            curBegin = curEnd;
 +        }
 +
++#if RT64_SKIP_PLACE_SWAPS
++        // Then the calls that are the only one of their kind in both frames, alike in all but how many triangles they
++        // have: a game that draws a whole map in one call adds and drops its lines as the player turns, so the call's
++        // hash changed on a third of Turok's game frames, and nothing in it was paired, on that frame or the next. Each
++        // matrix of the call is tried with the one at its place in the other's, and kept if its vertices are the same,
++        // as many that moved as one (the map's compass, turned by the CPU) or most of them the same points (the map's
++        // lines, turned by their matrix). The last are the same mesh with parts of it come or gone, which the check
++        // for another mesh below lets through (keptMeshes). A kind drawn twice in either frame is left alone, as which of
++        // the calls is which isn't known, and so is a call that draws a mesh twice: Turok 2 draws a block of its level
++        // in one, 80 matrices of a few pieces over and over, and one piece less moves every later one a place on.
++        thread_local std::vector<IndexPair> keptMeshes;
++        keptMeshes.clear();
++        {
++            struct LoneCall {
++                uint64_t kind;
++                uint32_t minWorldMatrix;
++                uint32_t maxWorldMatrix;
++            };
++
++            thread_local std::vector<LoneCall> curLoneCalls;
++            thread_local std::vector<LoneCall> prevLoneCalls;
++            auto collectLoneCalls = [&](const GameScene &scene, const std::vector<std::pair<uint64_t, GameCallMap>> &callHashMap, uint32_t firstWorkloadIndex, std::vector<LoneCall> &loneCalls) {
++                loneCalls.clear();
++                for (const std::pair<uint64_t, GameCallMap> &hashedCall : callHashMap) {
++                    const GameIndices::Projection &projIndices = scene.projections[hashedCall.second.sceneProjIndex];
++                    if (!hashedCall.second.doTransformMatching || (projIndices.workloadIndex != firstWorkloadIndex)) {
++                        continue;
++                    }
++
++                    const Workload &workload = workloadQueue.workloads[projIndices.workloadIndex];
++                    const Projection &proj = workload.fbPairs[projIndices.fbPairIndex].projections[projIndices.projectionIndex];
++                    const DrawCall &callDesc = proj.gameCalls[hashedCall.second.callIndex].callDesc;
++                    struct {
++                        interop::ColorCombiner colorCombiner;
++                        interop::OtherMode otherMode;
++                        uint32_t geometryMode;
++                        uint32_t matrixCount;
++                    } kind = { callDesc.colorCombiner, callDesc.otherMode, callDesc.geometryMode, uint32_t(callDesc.maxWorldMatrix - callDesc.minWorldMatrix) };
++                    loneCalls.push_back({ XXH3_64bits(&kind, sizeof(kind)), callDesc.minWorldMatrix, callDesc.maxWorldMatrix });
++                }
++
++                std::sort(loneCalls.begin(), loneCalls.end(), [](const LoneCall &lhs, const LoneCall &rhs) {
++                    return lhs.kind < rhs.kind;
++                });
++
++                size_t loneCount = 0;
++                for (size_t i = 0; i < loneCalls.size();) {
++                    size_t j = i + 1;
++                    while ((j < loneCalls.size()) && (loneCalls[j].kind == loneCalls[i].kind)) {
++                        j++;
++                    }
++
++                    if (j == (i + 1)) {
++                        loneCalls[loneCount++] = loneCalls[i];
++                    }
++
++                    i = j;
++                }
++
++                loneCalls.resize(loneCount);
++            };
++
++            collectLoneCalls(curScene, curCallHashMap, firstCurProjIndices.workloadIndex, curLoneCalls);
++            collectLoneCalls(prevScene, prevCallHashMap, firstPrevProjIndices.workloadIndex, prevLoneCalls);
++            const DrawData &curDrawData = firstCurWorkload.drawData;
++            const DrawData &prevDrawData = firstPrevWorkload.drawData;
++            auto isAuto = [](const DrawData &drawData, uint32_t transformIndex) {
++                return drawData.transformGroups[drawData.worldTransformGroups[transformIndex]].matrixId == G_EX_ID_AUTO;
++            };
++
++            // Whether no two matrices of the call have the same vertices.
++            thread_local std::vector<uint64_t> callMeshes;
++            auto drawsMeshesOnce = [&](const DrawData &drawData, const LoneCall &call) {
++                callMeshes.clear();
++                for (uint32_t t = call.minWorldMatrix; t <= call.maxWorldMatrix; t++) {
++                    const uint32_t vertexCount = drawData.worldTransformVertexCount(t);
++                    if (vertexCount > 0) {
++                        callMeshes.emplace_back(XXH3_64bits(&drawData.posFloats[drawData.worldTransformVertexIndices[t] * 3], vertexCount * 3 * sizeof(float)));
++                    }
++                }
++
++                std::sort(callMeshes.begin(), callMeshes.end());
++                return std::adjacent_find(callMeshes.begin(), callMeshes.end()) == callMeshes.end();
++            };
++
++            auto prevIt = prevLoneCalls.cbegin();
++            for (const LoneCall &cur : curLoneCalls) {
++                while ((prevIt != prevLoneCalls.cend()) && (prevIt->kind < cur.kind)) {
++                    prevIt++;
++                }
++
++                if ((prevIt == prevLoneCalls.cend()) || (prevIt->kind != cur.kind) || !drawsMeshesOnce(curDrawData, cur) || !drawsMeshesOnce(prevDrawData, *prevIt)) {
++                    continue;
++                }
++
++                for (uint32_t w = 0; w <= (cur.maxWorldMatrix - cur.minWorldMatrix); w++) {
++                    const uint32_t curIndex = cur.minWorldMatrix + w;
++                    const uint32_t prevIndex = prevIt->minWorldMatrix + w;
++                    const uint32_t curCount = curDrawData.worldTransformVertexCount(curIndex);
++                    const uint32_t prevCount = prevDrawData.worldTransformVertexCount(prevIndex);
++                    if ((curCount == 0) || (prevCount == 0) || !isAuto(curDrawData, curIndex) || !isAuto(prevDrawData, prevIndex)) {
++                        continue;
++                    }
++
++                    const uint32_t curVertexIndex = curDrawData.worldTransformVertexIndices[curIndex];
++                    const uint32_t prevVertexIndex = prevDrawData.worldTransformVertexIndices[prevIndex];
++                    uint32_t movedTail = 0;
++                    if ((curCount == prevCount) && (memcmp(&curDrawData.posFloats[curVertexIndex * 3], &prevDrawData.posFloats[prevVertexIndex * 3], curCount * 3 * sizeof(float)) == 0)) {
++                        transformCheckSet.emplace_back(curIndex, prevIndex);
++                    }
++                    else if (keepsMostVertices(curDrawData, curIndex, prevDrawData, prevIndex, movedTail)) {
++                        transformCheckSet.emplace_back(curIndex, prevIndex);
++                        keptMeshes.emplace_back(curIndex, prevIndex);
++                    }
++                    else if ((curCount == prevCount) && verticesMoveAsOne(curDrawData, curVertexIndex, prevDrawData, prevVertexIndex, curCount)) {
++                        transformCheckSet.emplace_back(curIndex, prevIndex);
++                    }
+                 }
+             }
+         }
++#endif
++
 +        // Sorted and without repeats, as the sets were.
 +        for (std::vector<IndexPair> *checkSet : { &transformCheckSet, &tileCheckSet, &lookAtCheckSet }) {
 +            sortUniqueIndexPairs(*checkSet);
-         }
++        }
  
          // Compute all the differences between transforms and insert them into a vector that will be sorted according to the differences.
-@@ -592,6 +4473,111 @@ namespace RT64 {
+         thread_local std::vector<MatchCandidate> matchCandidates;
+@@ -592,6 +4651,115 @@ namespace RT64 {
              }
          }
  
@@ -8801,6 +8904,8 @@ index 87392d0..caac23c 100644
 +        // mesh moving, and is paired. Neither may be a mesh the other frame draws too: one that moves has new vertices
 +        // every frame, while Turok's crates are two models with their corners a few units apart, both in view, and each
 +        // passes for the other moving whenever the two are tried.
++        //
++        // Nor is a mesh another one for a part of it that came or went (keptMeshes, above).
 +        if (!matchCandidates.empty()) {
 +            thread_local std::vector<TransformPlace> curPlaces;
 +            thread_local std::vector<TransformPlace> prevPlaces;
@@ -8829,7 +8934,9 @@ index 87392d0..caac23c 100644
 +            auto tradesPlaces = [&](const MatchCandidate &candidate) {
 +                if ((firstPrevWorkloadMap != nullptr) && (candidate.curIndex < curMeshes.size()) && (candidate.prevIndex < prevMeshes.size())) {
 +                    const GameFrameMap::TransformMap &prevMap = firstPrevWorkloadMap->transforms[candidate.prevIndex];
-+                    if ((!prevMap.mapped || prevMap.verticesStill) && (curMeshes[candidate.curIndex] != prevMeshes[candidate.prevIndex])) {
++                    if ((!prevMap.mapped || prevMap.verticesStill) && (curMeshes[candidate.curIndex] != prevMeshes[candidate.prevIndex]) &&
++                        (std::find(keptMeshes.begin(), keptMeshes.end(), IndexPair(candidate.curIndex, candidate.prevIndex)) == keptMeshes.end()))
++                    {
 +                        const bool moves = meshMoves(candidate);
 +                        if (moves) {
 +                            firstCurWorkloadMap.transforms[candidate.curIndex].verticesMoved = true;
@@ -8853,7 +8960,7 @@ index 87392d0..caac23c 100644
          ModifiedBuffers modifiedBuffers;
          std::stable_sort(matchCandidates.begin(), matchCandidates.end());
          for (const MatchCandidate candidate : matchCandidates) {
-@@ -606,6 +4592,243 @@ namespace RT64 {
+@@ -606,6 +4774,243 @@ namespace RT64 {
              matchTransform(firstCurWorkload, firstPrevWorkload, firstCurWorkloadMap, firstPrevWorkloadMap, candidate.curIndex, candidate.prevIndex, modifiedBuffers);
          }
  
@@ -9097,7 +9204,7 @@ index 87392d0..caac23c 100644
          if (!modifiedBuffers.empty()) {
              workloadsModified[firstCurProjIndices.workloadIndex].merge(modifiedBuffers);
          }
-@@ -669,17 +4892,160 @@ namespace RT64 {
+@@ -669,17 +5074,160 @@ namespace RT64 {
              const bool wrappedUlt = (curTile.cmt == G_TX_WRAP) && (modulo(integerUlt, curTile.maskt * 4) == modulo(expectedUlt, curTile.maskt * 4));
              const bool wrappedLrs = (curTile.cms == G_TX_WRAP) && (modulo(integerLrs, curTile.masks * 4) == modulo(expectedLrs, curTile.masks * 4));
              const bool wrappedLrt = (curTile.cmt == G_TX_WRAP) && (modulo(integerLrt, curTile.maskt * 4) == modulo(expectedLrt, curTile.maskt * 4));
@@ -9263,7 +9370,7 @@ index 87392d0..caac23c 100644
          }
  
          // Check for look at matches.
-@@ -727,6 +5093,18 @@ namespace RT64 {
+@@ -727,6 +5275,18 @@ namespace RT64 {
          curTransformMap.mapped = true;
          curWorkloadMap.prevTransformsMapped[prevTransformIndex] = true;
  
@@ -9282,7 +9389,7 @@ index 87392d0..caac23c 100644
          uint64_t curVertexHash = 0;
          uint64_t prevVertexHash = 0;
          uint32_t curVertexIndex = curWorkload.drawData.worldTransformVertexIndices[curTransformIndex];
-@@ -782,9 +5160,32 @@ namespace RT64 {
+@@ -782,9 +5342,59 @@ namespace RT64 {
  
              modifiedBuffers.texcoordVelocity = true;
          }
@@ -9294,6 +9401,9 @@ index 87392d0..caac23c 100644
 +        // thing moving (verticesMoveAsOne). In a block of its own after the extended GBI's interpolation and the texture
 +        // coordinates', whose lines a game fork may change in its own patches.
 +        const bool autoVertices = (curGroup.matrixId == G_EX_ID_AUTO) && (curGroup.vertexInterpolation == G_EX_COMPONENT_SKIP);
++#if RT64_SKIP_PLACE_SWAPS
++        bool moveTail = false;
++#endif
 +        if (autoVertices && (curVertexCount > 0) && (curVertexCount == prevVertexCount)) {
 +            const std::vector<float> &curPosFloats = curWorkload.drawData.posFloats;
 +            const std::vector<float> &prevPosFloats = prevWorkload.drawData.posFloats;
@@ -9308,7 +9418,31 @@ index 87392d0..caac23c 100644
 +
 +                modifiedBuffers.positionVelocity = true;
 +            }
++#if RT64_SKIP_PLACE_SWAPS
++            else {
++                moveTail = true;
++            }
++#endif
 +        }
++
++#if RT64_SKIP_PLACE_SWAPS
++        // One whose parts came or went keeps what it shares with the frame before's in place, and what comes after the
++        // last vertex they share is moved if it moved as one: the arrow of Turok's map, which the CPU turns against the
++        // matrix that turns the lines, would else step on the game's own frames as the lines turn on every one drawn.
++        moveTail = moveTail || (autoVertices && (curVertexCount != prevVertexCount));
++        uint32_t movedTail = 0;
++        if (moveTail && !curTransformMap.verticesStill && keepsMostVertices(curWorkload.drawData, curTransformIndex, prevWorkload.drawData, prevTransformIndex, movedTail) && (movedTail > 0)) {
++            const uint32_t curTailIndex = curVertexIndex + curVertexCount - movedTail;
++            const uint32_t prevTailIndex = prevVertexIndex + prevVertexCount - movedTail;
++            if (verticesMoveAsOne(curWorkload.drawData, curTailIndex, prevWorkload.drawData, prevTailIndex, movedTail)) {
++                for (uint32_t i = 0; i < (movedTail * 3); i++) {
++                    curWorkload.drawData.velFloats[curTailIndex * 3 + i] = curWorkload.drawData.posFloats[curTailIndex * 3 + i] - prevWorkload.drawData.posFloats[prevTailIndex * 3 + i];
++                }
++
++                modifiedBuffers.positionVelocity = true;
++            }
++        }
++#endif
      }
      
 -    void GameFrame::buildCallHashMap(uint32_t sceneProjIndex, const Workload &workload, const Projection &proj, std::multimap<uint64_t, GameCallMap> &hashMap) const {
@@ -9316,7 +9450,7 @@ index 87392d0..caac23c 100644
          for (uint32_t c = 0; c < proj.gameCallCount; c++) {
              const GameCall &call = proj.gameCalls[c];
              uint32_t matrixIdHash = 0;
-@@ -802,7 +5203,7 @@ namespace RT64 {
+@@ -802,7 +5412,7 @@ namespace RT64 {
                  doTileMatching = doTileMatching || (group.tileInterpolation == G_EX_COMPONENT_AUTO);
              }
  

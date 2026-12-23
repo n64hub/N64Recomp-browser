@@ -15,8 +15,8 @@ bce5e11), `RT64_INTERPOLATE_CAMERA_EYE` (rt64 2c4230e),
 `RT64_PARTIAL_SCREEN_PAIRS` (rt64 89abe33), `RT64_STRETCH_SCREEN_COVERS` (rt64 4550e10), `RT64_KEEP_THIN_RECTS` (rt64
 04dc9cf, which Perfect Dark's desktop build turns on), `RT64_EXACT_PRIM_DEPTH` (rt64 c1000a7, c0d27e5),
 `RT64_SKIP_CAMERA_CUTS` (rt64 b12ecad, which Mario Golf's desktop build turns on), `RT64_SKIP_PLACE_SWAPS` (rt64
-eda3964, 8314128, 21ed4b9, 97d8455, which it turns on too), `RT64_INTERPOLATE_RECT_SCROLLS` (rt64 566092b, c7a0ac4,
-54e47fb, 2d2db0c, d798d28, a17b46a, 952d327, 1ac724a, 0571b69, 55cb360, c8742c7, 8868f0d,
+eda3964, 8314128, 21ed4b9, 97d8455, c138024, which it turns on too), `RT64_INTERPOLATE_RECT_SCROLLS` (rt64 566092b,
+c7a0ac4, 54e47fb, 2d2db0c, d798d28, a17b46a, 952d327, 1ac724a, 0571b69, 55cb360, c8742c7, 8868f0d,
 55f42a3, e102336, 602dcd2, 9a1d37a, cf8bba7, ea78fc1, 12aa560, 84d36bd, 1d1a0ee, 3a0fdea,
 53ce431, fbf407f, a75df38, 1a688aa, db68b9d, 28e2fca, 690a188, 7b31af4, fccca93, 547f3ed, bf04670, 97c5521, a14f6f1, a5f65cb, feafb9d, 7d2a331, 04b4dd1, 09fc5c7,
 954f5a9, 850ed55, 73e28b1, 14f58c5, which it turns on
@@ -2161,7 +2161,15 @@ rt64 97d8455           RT64_SKIP_PLACE_SWAPS: a mesh that keeps changing steps f
                        matchTransform's own vertices go through, moved out of it), and that one's did the frame before
                        (TransformMap's verticesMoved), and neither is a mesh the other frame draws too: Turok's crates
                        are two models a few units apart, which pass that test for each other. A map line that comes or
-                       goes, another count of vertices, still steps for a frame or two
+                       goes is another count of vertices: c138024
+rt64 c138024           RT64_SKIP_PLACE_SWAPS: a map drawn in one call moves with the turn as its lines come and go.
+                       Turok 1's outline and compass are one call, whose triangles, and so its hash, change as the
+                       player turns: nothing in it was paired, and the map held for 3 of 4 pictures at 120 Hz. A call
+                       that is the only one of its kind in both frames, whatever its triangles, has each matrix tried
+                       with the one at its place: kept if its vertices are the same, moved as one, or are mostly the
+                       same points. Not a call that draws a mesh twice (Turok 2's blocks of level), where one piece
+                       less pairs the rest with their neighbours. The vertices after the last shared one, which the
+                       CPU turns (the map's arrow), are moved in matchTransform when they moved as one
 rt64 2f3b66e,          on rt64-web's branch past-8bd2cf1, for a recomp on rt64 at or past 8bd2cf1, which takes
 42bbd40                rt64-shared.patch (patches/moved.txt): upstream merged into the web at 8dea777, rt64 main at
                        d9817c6 (a5e23b0's message says what it brought: a 16-bit fill rect's coverage, #260;
