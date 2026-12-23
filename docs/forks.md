@@ -2146,6 +2146,14 @@ rt64 d5be5f6           a strip whose texels changed as its picture was scaled pa
                        meets, and strips pair with their tile's window where it was before any pairs from its tile's
                        start: a speech box growing or shrinking tore for a frame between where its text changed (Mario
                        Party's game settings, n64hub/mario-party-trinity-recomp#334)
+rt64 06f4de5           Framerate Original's present slots (a60599a) are on the refreshes of the window's own display when
+                       there is more than one, timed by a thread that waits for its vertical blanks (DisplayRefresh):
+                       DWM times one display for every window, so beside one at another rate the slots had no refresh to
+                       sit in, drifted, and near a refresh's edge frames were up 1 and 3 refreshes in stretches. Mario
+                       Party 3's hub at 30 on a 60 Hz display beside a 120 Hz one, 45 s a play: 96, 32 and 0 of 1350
+                       frames not up 2 refreshes before, 12, 0 and 0 after (the 12 drawn late). Not at Framerate
+                       Display, where presents planned on that display's refreshes were repeated more often (21, 103
+                       and 41 of 2700 against 0, 5 and 8). Windows only (n64hub/mario-party-trinity-recomp#334)
 rt64 97d8455           RT64_SKIP_PLACE_SWAPS: a mesh that keeps changing steps for one frame, not for as long as it
                        changes: one left unpaired had just come to the next frame, which left it unpaired again, and
                        the wall lines and compass of Turok 2's map, vertices its CPU moves, stepped at the game's rate.
