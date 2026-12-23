@@ -1,4 +1,4 @@
-rt64: https://github.com/n64hub/rt64-web d5be5f6b074bd8246b9bee09446a9d6fab81a73b
+rt64: https://github.com/n64hub/rt64-web 3f52cce37cd09d9fdd38d70942fdcb9df38d113b
 on upstream 5473732a822a4423b5696e7cb18fecc425a59875 (tools/export_patches.sh)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
@@ -2303,6 +2303,205 @@ index 08f83e5..75800e1 100755
          HMONITOR monitor = MonitorFromWindow(windowHandle, MONITOR_DEFAULTTONEAREST);
          MONITORINFOEX info = {};
          info.cbSize = sizeof(info);
+diff --git a/src/hle/rt64_display_refresh.h b/src/hle/rt64_display_refresh.h
+new file mode 100644
+index 0000000..dfae5a7
+--- /dev/null
++++ b/src/hle/rt64_display_refresh.h
+@@ -0,0 +1,193 @@
++//
++// RT64
++//
++
++#pragma once
++
++#if defined(_WIN32)
++#   ifndef NOMINMAX
++#       define NOMINMAX
++#   endif
++#   include <windows.h>
++#   include <dxgi.h>
++#   pragma comment(lib, "dxgi.lib")
++#endif
++
++#include <algorithm>
++#include <array>
++#include <chrono>
++#include <condition_variable>
++#include <mutex>
++#include <thread>
++
++#include "common/rt64_thread.h"
++#include "common/rt64_timer.h"
++
++namespace RT64 {
++#if defined(_WIN32)
++    // When the display a window is on refreshes, timed by waiting for its vertical blanks on a thread of its own, for
++    // where the compositor's timing can be another display's (PresentQueue::refreshTiming()). The thread waits only
++    // while the timing is asked for.
++    struct DisplayRefresh {
++        // A wait that ends late (the thread was woken late) reads as a later blank, never an earlier one, so the
++        // earliest of the last Samples, each moved on by whole periods, is the one taken.
++        static constexpr uint32_t Samples = 32;
++        static constexpr std::chrono::milliseconds AskedFor = std::chrono::milliseconds(1000);
++
++        std::mutex mutex;
++        std::condition_variable condition;
++        std::thread thread;
++        bool running = false;
++        HMONITOR monitor = nullptr;
++        uint32_t rate = 0;
++        Timestamp asked;
++        std::array<Timestamp, Samples> times;
++        uint64_t count = 0;
++
++        ~DisplayRefresh() {
++            {
++                const std::scoped_lock lock(mutex);
++                running = false;
++            }
++
++            condition.notify_all();
++            if (thread.joinable()) {
++                thread.join();
++            }
++        }
++
++        // The last blank timed and the period between them. False until enough are timed (Samples refreshes after the
++        // first call, or after the window moves to another display), and where the display's blanks can't be waited
++        // for or don't come at its rate.
++        bool timing(HWND window, uint32_t displayRate, Timestamp &vblank, std::chrono::nanoseconds &period) {
++            const HMONITOR windowMonitor = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
++            const Timestamp now = Timer::current();
++            const std::scoped_lock lock(mutex);
++            if ((windowMonitor != monitor) || (displayRate != rate) || ((now - asked) > AskedFor)) {
++                monitor = windowMonitor;
++                rate = displayRate;
++                count = 0;
++            }
++
++            asked = now;
++            if (!running) {
++                running = true;
++                thread = std::thread(&DisplayRefresh::threadLoop, this);
++            }
++
++            condition.notify_all();
++            if (count < Samples) {
++                return false;
++            }
++
++            const std::chrono::nanoseconds nominal(1'000'000'000LL / rate);
++            const Timestamp first = times[count % Samples];
++            const Timestamp last = times[(count - 1) % Samples];
++            const auto refreshesTo = [&](Timestamp time) {
++                return ((time - first) + nominal / 2) / nominal;
++            };
++
++            const int64_t refreshes = refreshesTo(last);
++            if ((refreshes < int64_t(Samples - 1)) || (refreshes > int64_t(Samples * 3 / 2))) {
++                return false;
++            }
++
++            period = std::chrono::duration_cast<std::chrono::nanoseconds>(last - first) / refreshes;
++            if ((period < (nominal * 49 / 50)) || (period > (nominal * 51 / 50))) {
++                return false;
++            }
++
++            vblank = last;
++            for (const Timestamp &time : times) {
++                vblank = std::min(vblank, time + std::chrono::duration_cast<Timestamp::duration>(period * (refreshes - refreshesTo(time))));
++            }
++
++            return true;
++        }
++
++        static IDXGIOutput *findOutput(HMONITOR monitor) {
++            IDXGIFactory1 *factory = nullptr;
++            if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory)))) {
++                return nullptr;
++            }
++
++            IDXGIOutput *found = nullptr;
++            IDXGIAdapter1 *adapter = nullptr;
++            for (UINT i = 0; (found == nullptr) && SUCCEEDED(factory->EnumAdapters1(i, &adapter)); i++) {
++                IDXGIOutput *output = nullptr;
++                for (UINT j = 0; (found == nullptr) && SUCCEEDED(adapter->EnumOutputs(j, &output)); j++) {
++                    DXGI_OUTPUT_DESC desc = {};
++                    if (SUCCEEDED(output->GetDesc(&desc)) && (desc.Monitor == monitor)) {
++                        found = output;
++                    }
++                    else {
++                        output->Release();
++                    }
++                }
++
++                adapter->Release();
++            }
++
++            factory->Release();
++            return found;
++        }
++
++        void threadLoop() {
++            Thread::setCurrentThreadName("RT64 Display Refresh");
++            Thread::setCurrentThreadPriority(Thread::Priority::Highest);
++
++            IDXGIOutput *output = nullptr;
++            HMONITOR outputMonitor = nullptr;
++            std::unique_lock<std::mutex> lock(mutex);
++            while (running) {
++                if ((Timer::current() - asked) > AskedFor) {
++                    condition.wait(lock);
++                    continue;
++                }
++
++                const HMONITOR waitMonitor = monitor;
++                const std::chrono::nanoseconds nominal(1'000'000'000LL / rate);
++                lock.unlock();
++
++                if ((output != nullptr) && (outputMonitor != waitMonitor)) {
++                    output->Release();
++                    output = nullptr;
++                }
++
++                if (output == nullptr) {
++                    output = findOutput(waitMonitor);
++                    outputMonitor = waitMonitor;
++                }
++
++                const Timestamp before = Timer::current();
++                const bool waited = (output != nullptr) && SUCCEEDED(output->WaitForVBlank());
++                const Timestamp after = Timer::current();
++                if (!waited && (output != nullptr)) {
++                    output->Release();
++                    output = nullptr;
++                }
++
++                lock.lock();
++                if (waited && (waitMonitor == monitor)) {
++                    // A display that is off or going to sleep can return at once, again and again.
++                    if ((count == 0) || ((after - times[(count - 1) % Samples]) > (nominal / 2))) {
++                        times[count % Samples] = after;
++                        count++;
++                    }
++                    else if ((after - before) < (nominal / 8)) {
++                        condition.wait_for(lock, std::chrono::milliseconds(1));
++                    }
++                }
++                else if (!waited) {
++                    count = 0;
++                    condition.wait_for(lock, std::chrono::milliseconds(250), [&]() { return !running; });
++                }
++            }
++
++            if (output != nullptr) {
++                output->Release();
++            }
++        }
++    };
++#endif
++};
 diff --git a/src/hle/rt64_draw_call.h b/src/hle/rt64_draw_call.h
 index 0e62be1..d2fe5e9 100644
 --- a/src/hle/rt64_draw_call.h
@@ -9170,10 +9369,10 @@ index e1889e5..3a6cb10 100644
  };
 \ No newline at end of file
 diff --git a/src/hle/rt64_present_queue.cpp b/src/hle/rt64_present_queue.cpp
-index 3227ab1..59081b5 100644
+index 3227ab1..196fde4 100644
 --- a/src/hle/rt64_present_queue.cpp
 +++ b/src/hle/rt64_present_queue.cpp
-@@ -7,8 +7,21 @@
+@@ -7,8 +7,22 @@
  #include "common/rt64_thread.h"
  #include "rhi/rt64_render_hooks.h"
  
@@ -9181,6 +9380,7 @@ index 3227ab1..59081b5 100644
 +#   include <emscripten.h>
 +#endif
 +
++#include "rt64_display_refresh.h"
  #include "rt64_workload_queue.h"
  
 +#if defined(_WIN32)
@@ -9195,7 +9395,7 @@ index 3227ab1..59081b5 100644
  namespace RT64 {
      // PresentQueue
  
-@@ -36,6 +49,14 @@ namespace RT64 {
+@@ -36,6 +50,14 @@ namespace RT64 {
      }
  
      void PresentQueue::advanceToNextPresent() {
@@ -9210,7 +9410,7 @@ index 3227ab1..59081b5 100644
          int nextWriteCursor = (writeCursor + 1) % presents.size();
  
          // Stall the thread until the barrier is lifted if we're trying to write on a present being used by the GPU.
-@@ -72,6 +93,10 @@ namespace RT64 {
+@@ -72,6 +94,10 @@ namespace RT64 {
          }
      }
  
@@ -9221,7 +9421,7 @@ index 3227ab1..59081b5 100644
      void PresentQueue::waitForIdle() {
          std::unique_lock<std::mutex> threadLock(threadMutex);
      }
-@@ -88,6 +113,17 @@ namespace RT64 {
+@@ -88,6 +114,17 @@ namespace RT64 {
  
          viRenderer = std::make_unique<VIRenderer>();
  
@@ -9239,7 +9439,7 @@ index 3227ab1..59081b5 100644
          presentThreadRunning = true;
          presentThread = new std::thread(&PresentQueue::threadLoop, this);
      }
-@@ -99,25 +135,48 @@ namespace RT64 {
+@@ -99,25 +136,48 @@ namespace RT64 {
          hlslpp::float2 resolutionScale;
          EnhancementConfiguration::Presentation::Mode presentationMode;
          bool removeBlackBorders;
@@ -9288,7 +9488,7 @@ index 3227ab1..59081b5 100644
  
          // TODO: There's a possible race condition interactions that can happen while the workload
          // queue is rendering extra frames and the present event is processed while it's generating
-@@ -142,6 +201,11 @@ namespace RT64 {
+@@ -142,6 +202,11 @@ namespace RT64 {
              Framebuffer *viFb = nullptr;
              if (!viewRDRAM) {
                  viFb = fbManager.find(present.screenVI.fbAddress());
@@ -9300,7 +9500,7 @@ index 3227ab1..59081b5 100644
              }
  
              Framebuffer *presentFb = viFb;
-@@ -170,11 +234,19 @@ namespace RT64 {
+@@ -170,11 +235,19 @@ namespace RT64 {
                      if (!present.debuggerFramebuffer.view && (presentationMode == EnhancementConfiguration::Presentation::Mode::SkipBuffering)) {
                          for (size_t h = 0; h < viHistory.history.size(); h++) {
                              const VIHistory::Present &entry = viHistory.history[h];
@@ -9321,7 +9521,7 @@ index 3227ab1..59081b5 100644
                      }
  
                      // Present early (or games that behave like it) will make it so that the presented image is a color image
-@@ -187,7 +259,24 @@ namespace RT64 {
+@@ -187,7 +260,24 @@ namespace RT64 {
                  }
  
                  if (presentFb->interpolationEnabled) {
@@ -9347,7 +9547,7 @@ index 3227ab1..59081b5 100644
                  }
                  else {
                      lockedWorkloadMutex = true;
-@@ -215,6 +304,9 @@ namespace RT64 {
+@@ -215,6 +305,9 @@ namespace RT64 {
                  if (!present.paused && (viHistory.top().vi != present.screenVI)) {
                      viHistory.pushVI(present.screenVI, viFb->width);
                  }
@@ -9357,7 +9557,7 @@ index 3227ab1..59081b5 100644
              }
              else {
                  uint32_t fbAddress = present.screenVI.fbAddress();
-@@ -236,6 +328,7 @@ namespace RT64 {
+@@ -236,6 +329,7 @@ namespace RT64 {
                  colorTarget->downsampleMultiplier = 1;
  
                  scratchFb.nativeTarget.resetBufferHistory();
@@ -9365,7 +9565,7 @@ index 3227ab1..59081b5 100644
  
                  {
                      RenderWorkerExecution workerExecution(ext.presentGraphicsWorker);
-@@ -256,6 +349,107 @@ namespace RT64 {
+@@ -256,6 +350,107 @@ namespace RT64 {
              }
          }
  
@@ -9473,7 +9673,7 @@ index 3227ab1..59081b5 100644
          // Create the framebuffers if necessary.
          if (swapChainFramebuffers.empty()) {
              uint32_t textureCount = ext.swapChain->getTextureCount();
-@@ -271,6 +465,7 @@ namespace RT64 {
+@@ -271,6 +466,7 @@ namespace RT64 {
              if ((framesToPresent > 1) && (usingMSAA || (i > 0))) {
                  // Stall until the interpolated color target is available.
                  const uint32_t targetIndex = usingMSAA ? i : (i - 1);
@@ -9481,7 +9681,7 @@ index 3227ab1..59081b5 100644
                  std::unique_lock<std::mutex> interpolatedLock(ext.sharedResources->interpolatedMutex);
                  ext.sharedResources->interpolatedCondition.wait(interpolatedLock, [&]() {
                      return (frameCounters.available > targetIndex) || ((frameCounters.available == targetIndex) && frameCounters.skipped);
-@@ -280,14 +475,87 @@ namespace RT64 {
+@@ -280,14 +476,87 @@ namespace RT64 {
                  if ((frameCounters.available == targetIndex) && frameCounters.skipped) {
                      framesToPresent = std::min(int(frameCounters.available), i + 1);
                      frameCountersNextPresented = frameCounters.count;
@@ -9570,7 +9770,7 @@ index 3227ab1..59081b5 100644
                  }
                  else {
                      colorTarget = nullptr;
-@@ -296,10 +564,22 @@ namespace RT64 {
+@@ -296,10 +565,22 @@ namespace RT64 {
              else if (framesToPresent == 1) {
                  frameCountersNextPresented = frameCounters.count;
              }
@@ -9593,7 +9793,7 @@ index 3227ab1..59081b5 100644
                  swapChainValid = ext.swapChain->acquireTexture(acquiredSemaphore.get(), &swapChainIndex);
              }
  
-@@ -313,6 +593,7 @@ namespace RT64 {
+@@ -313,6 +594,7 @@ namespace RT64 {
                  
                  VIRenderer::RenderParams renderParams;
                  if (colorTarget != nullptr) {
@@ -9601,7 +9801,7 @@ index 3227ab1..59081b5 100644
                      renderParams.device = ext.device;
                      renderParams.commandList = commandList;
                      renderParams.swapChain = ext.swapChain;
-@@ -353,6 +634,18 @@ namespace RT64 {
+@@ -353,6 +635,18 @@ namespace RT64 {
                      drawHook(commandList, swapChainFramebuffer);
                  }
  
@@ -9620,7 +9820,7 @@ index 3227ab1..59081b5 100644
                  {
                      const std::scoped_lock lock(inspectorMutex);
                      if (inspector != nullptr) {
-@@ -369,6 +662,7 @@ namespace RT64 {
+@@ -369,6 +663,7 @@ namespace RT64 {
                  }
              }
  
@@ -9628,7 +9828,7 @@ index 3227ab1..59081b5 100644
              if (lockedWorkloadMutex) {
                  ext.sharedResources->workloadMutex.unlock();
                  lockedWorkloadMutex = false;
-@@ -378,6 +672,7 @@ namespace RT64 {
+@@ -378,6 +673,7 @@ namespace RT64 {
                  {
                      std::unique_lock<std::mutex> interpolatedLock(ext.sharedResources->interpolatedMutex);
                      frameCounters.presented = frameCountersNextPresented;
@@ -9636,7 +9836,7 @@ index 3227ab1..59081b5 100644
                  }
  
                  ext.sharedResources->interpolatedCondition.notify_all();
-@@ -391,20 +686,203 @@ namespace RT64 {
+@@ -391,21 +687,230 @@ namespace RT64 {
              if (presentFrame && swapChainValid) {
                  // Wait until the approximate time the next present should be at the current intended rate.
                  if ((presentTimestamp != Timestamp()) && (targetRate > 0) && (targetRate > viOriginalRate)) {
@@ -9678,7 +9878,7 @@ index 3227ab1..59081b5 100644
 +#           if defined(__EMSCRIPTEN__)
 +                else {
 +                    presentSlot = Timestamp();
-                 }
++                }
 +#           else
 +                // At the game's own rate, on a display at least half again as fast.
 +                if ((targetRate == 0) && (viOriginalRate > 0) && ((swapChainRate * 2) >= (viOriginalRate * 3))) {
@@ -9687,7 +9887,7 @@ index 3227ab1..59081b5 100644
 +                }
 +                else {
 +                    presentSlot = Timestamp();
-+                }
+                 }
 +#           endif
  
                  if (presentWaitEnabled) {
@@ -9770,6 +9970,32 @@ index 3227ab1..59081b5 100644
 +        (void)(period);
 +        return false;
 +#   endif
+     }
+ 
++    // The refreshes of the display the window is on, for the slots below. The compositor times one display's for every
++    // window, so with more than one display they can be another's, at another rate or with its blanks at other moments:
++    // there the window's own display is timed instead (DisplayRefresh), and the compositor's are taken only where that
++    // can't be. Without its display's refreshes a slot keeps the game's period but drifts through the refresh as the two
++    // clocks differ, and while the slots are near its edge each present makes it or misses it by chance: at 30 on a 60 Hz
++    // display beside a 120 Hz one, three 45 s plays of Mario Party 3's hub showed 96, 32 and 0 of their 1350 frames for 1
++    // or 3 refreshes, in bunches, and with the window's own display timed 12 (frames that were late), 0 and 0.
++    // The presents planned at Framerate Display (threadPresent()) keep the compositor's alone: planned on that 60 Hz
++    // display's own, 21, 103 and 41 of the hub's 2700 presents in 45 s stayed up longer than a refresh, and off it 0, 5
++    // and 8.
++    bool PresentQueue::refreshTiming(uint32_t swapChainRate, Timestamp &vblank, std::chrono::nanoseconds &period) {
++#   if defined(_WIN32)
++        if ((swapChainRate > 0) && (ext.appWindow != nullptr) && (GetSystemMetrics(SM_CMONITORS) > 1)) {
++            if (displayRefresh == nullptr) {
++                displayRefresh = std::make_unique<DisplayRefresh>();
++            }
++
++            if (displayRefresh->timing(ext.appWindow->windowHandle, swapChainRate, vblank, period)) {
++                return true;
++            }
++        }
++#   endif
++
++        return compositorRefresh(swapChainRate, vblank, period);
 +    }
 +
 +    // At the game's own rate (Framerate Original) nothing else spaces the presents: each went out as soon as its frame
@@ -9809,7 +10035,7 @@ index 3227ab1..59081b5 100644
 +
 +        Timestamp vblank;
 +        std::chrono::nanoseconds refresh(0);
-+        const bool onRefreshes = compositorRefresh(swapChainRate, vblank, refresh);
++        const bool onRefreshes = refreshTiming(swapChainRate, vblank, refresh);
 +        if (onRefreshes) {
 +            const int64_t r = refresh.count();
 +            const int64_t phase = ((std::chrono::duration_cast<std::chrono::nanoseconds>(presentSlot - vblank).count() % r) + r) % r;
@@ -9836,12 +10062,13 @@ index 3227ab1..59081b5 100644
 +
 +            originalSlotCount = 0;
 +        }
-     }
++    }
 +#endif
- 
++
      void PresentQueue::skipInterpolation() {
          {
-@@ -416,6 +894,205 @@ namespace RT64 {
+             std::unique_lock<std::mutex> interpolatedLock(ext.sharedResources->interpolatedMutex);
+@@ -416,6 +921,205 @@ namespace RT64 {
          ext.sharedResources->interpolatedCondition.notify_all();
      }
  
@@ -10047,7 +10274,7 @@ index 3227ab1..59081b5 100644
      void PresentQueue::notifyPresentId(const Present &present) {
          {
              std::scoped_lock<std::mutex> cursorLock(presentIdMutex);
-@@ -446,12 +1123,15 @@ namespace RT64 {
+@@ -446,12 +1150,15 @@ namespace RT64 {
  
          int processCursor = -1;
          bool skipPresent = false;
@@ -10063,7 +10290,7 @@ index 3227ab1..59081b5 100644
                  cursorCondition.wait(cursorLock, [&]() {
                      return (writeCursor != threadCursor) || !presentThreadRunning;
                  });
-@@ -459,7 +1139,23 @@ namespace RT64 {
+@@ -459,7 +1166,23 @@ namespace RT64 {
                  if (presentThreadRunning) {
                      processCursor = threadCursor;
                      threadCursor = (threadCursor + 1) % presents.size();
@@ -10088,7 +10315,7 @@ index 3227ab1..59081b5 100644
                  }
              }
  
-@@ -501,15 +1197,86 @@ namespace RT64 {
+@@ -501,15 +1224,86 @@ namespace RT64 {
                      }
                  }
  
@@ -10178,7 +10405,7 @@ index 3227ab1..59081b5 100644
                      skipInterpolation();
                      notifyPresentId(present);
 diff --git a/src/hle/rt64_present_queue.h b/src/hle/rt64_present_queue.h
-index e08b02c..9ace9fc 100644
+index e08b02c..4686fc5 100644
 --- a/src/hle/rt64_present_queue.h
 +++ b/src/hle/rt64_present_queue.h
 @@ -4,6 +4,10 @@
@@ -10192,7 +10419,7 @@ index e08b02c..9ace9fc 100644
  #include "common/rt64_profiling_timer.h"
  #include "gui/rt64_inspector.h"
  #include "render/rt64_vi_renderer.h"
-@@ -11,6 +15,7 @@
+@@ -11,10 +15,12 @@
  #include "rt64_application_window.h"
  #include "rt64_present.h"
  #include "rt64_shared_queue_resources.h"
@@ -10200,7 +10427,12 @@ index e08b02c..9ace9fc 100644
  
  #define PRESENT_QUEUE_SIZE 4
  
-@@ -57,6 +62,61 @@ namespace RT64 {
+ namespace RT64 {
++    struct DisplayRefresh;
+     struct WorkloadQueue;
+ 
+     struct PresentQueue {
+@@ -57,6 +63,65 @@ namespace RT64 {
          Timestamp presentTimestamp;
          VIHistory viHistory;
          bool presentWaitEnabled = false;
@@ -10226,6 +10458,10 @@ index e08b02c..9ace9fc 100644
 +        // waitForOriginalSlot()'s window: the frames in it, and the shortest any of them waited for its slot.
 +        uint32_t originalSlotCount = 0;
 +        std::chrono::nanoseconds originalSlotSpare = {};
++#   if defined(_WIN32)
++        // refreshTiming()'s, made when there is first more than one display.
++        std::unique_ptr<DisplayRefresh> displayRefresh;
++#   endif
 +
 +        // present-stats (?present-stats): when each present was queued, and where the present thread's time went in the
 +        // game frames since it last waited for one or dropped one, which it prints at each one it drops (threadLoop()).
@@ -10262,10 +10498,11 @@ index e08b02c..9ace9fc 100644
  
          PresentQueue();
          ~PresentQueue();
-@@ -69,6 +129,10 @@ namespace RT64 {
+@@ -69,6 +134,11 @@ namespace RT64 {
          void setup(const External &ext);
          void threadPresent(const Present &present, bool &swapChainValid);
          void skipInterpolation();
++        bool refreshTiming(uint32_t swapChainRate, Timestamp &vblank, std::chrono::nanoseconds &period);
 +        void waitForOriginalSlot(uint32_t originalRate, uint32_t swapChainRate);
 +        void pace(bool presentDropped);
 +        void resetBusyFrames();

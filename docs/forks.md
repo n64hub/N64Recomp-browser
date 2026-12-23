@@ -2152,7 +2152,7 @@ rt64 3f52cce           Framerate Original's present slots (a60599a) are on the r
                        sit in, drifted, and near a refresh's edge frames were up 1 and 3 refreshes in stretches. Mario
                        Party 3's hub at 30 on a 60 Hz display beside a 120 Hz one, 45 s a play: 96, 32 and 0 of 1350
                        frames not up 2 refreshes before, 12, 0 and 0 after (the 12 drawn late). Not at Framerate
-                       Display, whose presents planned on that display's refreshes stayed up twice more often (21, 103
+                       Display, where presents planned on that display's refreshes were repeated more often (21, 103
                        and 41 of 2700 against 0, 5 and 8). Windows only (n64hub/mario-party-trinity-recomp#334)
 rt64 2f3b66e,          on rt64-web's branch past-8bd2cf1, for a recomp on rt64 at or past 8bd2cf1, which takes
 42bbd40                rt64-shared.patch (patches/moved.txt): upstream merged into the web at 8dea777, rt64 main at
