@@ -1,4 +1,4 @@
-N64ModernRuntime-pfs: https://github.com/n64hub/N64ModernRuntime-web 574ff75afd0fa137d2bdf05f17b6f6162a59c76f
+N64ModernRuntime-pfs: https://github.com/n64hub/N64ModernRuntime-web 411239ff5d49b7a7011cc62634c3c490b7ef3ddf
 on upstream 6021a7d9f6e970ebdd078951441502343f3b0453 (tools/export_patches.sh)
 
 diff --git a/librecomp/CMakeLists.txt b/librecomp/CMakeLists.txt
@@ -106,7 +106,7 @@ index b1b50cb..4c11af7 100644
      void init_heap(uint8_t* rdram, uint32_t address);
      void* alloc(uint8_t* rdram, size_t size);
 diff --git a/librecomp/include/librecomp/game.hpp b/librecomp/include/librecomp/game.hpp
-index e81aa54..1f91983 100644
+index e81aa54..d8f6a90 100644
 --- a/librecomp/include/librecomp/game.hpp
 +++ b/librecomp/include/librecomp/game.hpp
 @@ -3,6 +3,7 @@
@@ -139,11 +139,11 @@ index e81aa54..1f91983 100644
          Version project_version;
          ultramodern::renderer::WindowHandle window_handle;
          recomp::rsp::callbacks_t rsp_callbacks;
-@@ -122,8 +125,24 @@ namespace recomp {
-     bool flashram_allowed();
+@@ -126,4 +129,22 @@ namespace recomp {
+     std::string current_mod_game_id();
+ }
  
-     void start_game(const std::u8string& game_id, const std::string& game_mode_id);
-+
++namespace recomp {
 +    /// Starts the running game again from its boot, in the same window and with the same mods, as a console's reset does:
 +    /// its threads end, its RDRAM and overlays are what they were as it first started, and its entrypoint runs. What the
 +    /// save holds is kept, as a cartridge keeps it. Host state that recompiled code, patches or the program keep of the
@@ -158,11 +158,9 @@ index e81aa54..1f91983 100644
 +    /// kept. LIBRECOMP_RESTART_GAME says a runtime has these.
 +    bool restart_game(uint8_t* rdram, std::function<void()> before_boot);
 +    void allow_restarts();
-     std::u8string current_game_id();
-     std::string current_mod_game_id();
- }
++}
 +#define LIBRECOMP_RESTART_GAME 1
- 
++
  #endif
 diff --git a/librecomp/include/librecomp/mods.hpp b/librecomp/include/librecomp/mods.hpp
 index 37556bd..9380157 100644
@@ -906,7 +904,7 @@ index 67cd86d..70a7c20 100644
              recomp::do_rom_read(rdram, rdram_address, physical_addr, size);
  
 diff --git a/librecomp/src/recomp.cpp b/librecomp/src/recomp.cpp
-index 84025bb..bdf5b08 100644
+index 84025bb..87e70e1 100644
 --- a/librecomp/src/recomp.cpp
 +++ b/librecomp/src/recomp.cpp
 @@ -1,6 +1,7 @@
@@ -1090,7 +1088,7 @@ index 84025bb..bdf5b08 100644
      // Update the status register in the context
      ctx->status_reg = new_sr;
  }
-@@ -697,6 +764,94 @@ void recomp::mods::set_mod_index(const std::string &mod_game_id, const std::stri
+@@ -697,6 +764,93 @@ void recomp::mods::set_mod_index(const std::string &mod_game_id, const std::stri
      return mod_context->set_mod_index(mod_game_id, mod_id, index);
  }
  
@@ -1136,8 +1134,7 @@ index 84025bb..bdf5b08 100644
 +
 +static void restart_thread_func(uint8_t* rdram, std::function<void()> before_boot) {
 +    ultramodern::set_native_thread_name("Game Start Thread");
-+    ultramodern::wait_for_game_threads_ended();
-+    if (!ultramodern::reset_game_state()) {
++    if (!ultramodern::wait_for_game_threads_ended() || !ultramodern::reset_game_state()) {
 +        // The program quits.
 +        return;
 +    }
@@ -1155,7 +1152,7 @@ index 84025bb..bdf5b08 100644
 +    recomp_context context = boot_state.context;
 +    context.f_odd = context.mips3_float_mode ? &context.f1.u32l : &context.f0.u32h;
 +
-+    ultramodern::set_entrypoint_thread();
++    ultramodern::set_restart_thread();
 +    try {
 +        boot_state.game->entrypoint(rdram, &context);
 +    } catch (ultramodern::thread_terminated& terminated) {
@@ -1185,7 +1182,7 @@ index 84025bb..bdf5b08 100644
  bool wait_for_game_started(uint8_t* rdram, recomp_context* context) {
      game_status.wait(GameStatus::None);
  
-@@ -706,6 +861,16 @@ bool wait_for_game_started(uint8_t* rdram, recomp_context* context) {
+@@ -706,6 +860,16 @@ bool wait_for_game_started(uint8_t* rdram, recomp_context* context) {
              {
                  if (!recomp::load_stored_rom(current_game.value())) {
                      ultramodern::error_handling::message_box("Error opening stored ROM! Please restart this program.");
@@ -1202,7 +1199,7 @@ index 84025bb..bdf5b08 100644
                  }
  
                  auto find_it = game_roms.find(current_game.value());
-@@ -747,11 +912,25 @@ bool wait_for_game_started(uint8_t* rdram, recomp_context* context) {
+@@ -747,11 +911,25 @@ bool wait_for_game_started(uint8_t* rdram, recomp_context* context) {
                      }
                  }
  
@@ -1228,7 +1225,7 @@ index 84025bb..bdf5b08 100644
                  try {
                      game_entry.entrypoint(rdram, context);
                  } catch (ultramodern::thread_terminated& terminated) {
-@@ -768,8 +947,111 @@ bool wait_for_game_started(uint8_t* rdram, recomp_context* context) {
+@@ -768,8 +946,111 @@ bool wait_for_game_started(uint8_t* rdram, recomp_context* context) {
      }
  }
  
@@ -1340,7 +1337,7 @@ index 84025bb..bdf5b08 100644
      recomp::check_all_stored_roms();
  
      recomp::rsp::set_callbacks(cfg.rsp_callbacks);
-@@ -809,12 +1091,13 @@ void recomp::start(const recomp::Configuration& cfg) {
+@@ -809,12 +1090,13 @@ void recomp::start(const recomp::Configuration& cfg) {
      uint8_t* rdram;
      bool alloc_failed;
  #ifdef _WIN32
@@ -1358,7 +1355,7 @@ index 84025bb..bdf5b08 100644
          if (alloc_failed) {
              VirtualFree(rdram, 0, MEM_RELEASE);
          }
-@@ -853,6 +1136,8 @@ void recomp::start(const recomp::Configuration& cfg) {
+@@ -853,6 +1135,8 @@ void recomp::start(const recomp::Configuration& cfg) {
          while (!wait_for_game_started(rdram, &context)) {}
      }, window_handle, rdram};
  
@@ -1367,19 +1364,19 @@ index 84025bb..bdf5b08 100644
      while (!exited) {
          ultramodern::sleep_milliseconds(1);
          if (gfx_callbacks.update_gfx != nullptr) {
-@@ -863,6 +1148,12 @@ void recomp::start(const recomp::Configuration& cfg) {
-     graphics_shutdown_ready.signal();
+@@ -861,6 +1145,12 @@ void recomp::start(const recomp::Configuration& cfg) {
+     }
  
-     game_thread.join();
+     graphics_shutdown_ready.signal();
 +    {
 +        std::lock_guard lock{ boot_state.thread_mutex };
 +        if (boot_state.thread.joinable()) {
 +            boot_state.thread.join();
 +        }
 +    }
+ 
+     game_thread.join();
      ultramodern::join_event_threads();
-     ultramodern::join_thread_cleaner_thread();
-     ultramodern::join_saving_thread();
 diff --git a/librecomp/src/rom_archive.cpp b/librecomp/src/rom_archive.cpp
 new file mode 100644
 index 0000000..d4311a2
@@ -20148,10 +20145,10 @@ index 0000000..675be4b
 +#undef PRF_STR
 +#undef PRF_STR_INT_2
 diff --git a/ultramodern/CMakeLists.txt b/ultramodern/CMakeLists.txt
-index 54cdd9f..742149a 100644
+index 54cdd9f..c5b703d 100644
 --- a/ultramodern/CMakeLists.txt
 +++ b/ultramodern/CMakeLists.txt
-@@ -42,3 +42,52 @@ target_compile_options(ultramodern PRIVATE
+@@ -42,3 +42,55 @@ target_compile_options(ultramodern PRIVATE
  if (WIN32)
      add_compile_definitions(NOMINMAX)
  endif()
@@ -20183,6 +20180,9 @@ index 54cdd9f..742149a 100644
 +if (ULTRAMODERN_LOADS_WAIT_FOR_DISPLAY_LISTS OR EMSCRIPTEN)
 +    target_compile_definitions(ultramodern PRIVATE ULTRAMODERN_LOADS_WAIT_FOR_DISPLAY_LISTS=1)
 +endif()
++
++# A game's restart from its boot (librecomp's recomp::restart_game).
++target_sources(ultramodern PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/restart.cpp")
 +
 +# The VI thread queues a VI's screen update after it swaps in the framebuffer the game gave it, not before
 +# (src/events.cpp, vi_thread_func).
@@ -20348,7 +20348,7 @@ index 7ca579e..1c679a3 100644
      int32_t sp;
  } OSThread;
 diff --git a/ultramodern/include/ultramodern/ultramodern.hpp b/ultramodern/include/ultramodern/ultramodern.hpp
-index 46aea61..b5c7456 100644
+index 46aea61..d8d4651 100644
 --- a/ultramodern/include/ultramodern/ultramodern.hpp
 +++ b/ultramodern/include/ultramodern/ultramodern.hpp
 @@ -2,6 +2,8 @@
@@ -20360,17 +20360,26 @@ index 46aea61..b5c7456 100644
  #include <cassert>
  #include <stdexcept>
  #include <span>
-@@ -25,6 +27,9 @@ struct UltraThreadContext {
+@@ -23,7 +25,17 @@
+ 
+ struct UltraThreadContext {
      std::thread host_thread;
-     moodycamel::LightweightSemaphore running;
+-    moodycamel::LightweightSemaphore running;
++    // What the thread waits on for its turn to run. A game's restart (src/restart.cpp) ends the thread through it: it
++    // knows every one there is, from osCreateThread until its host thread has ended and its context is deleted.
++    struct Turn : moodycamel::LightweightSemaphore {
++        Turn();
++        ~Turn();
++        // Throws thread_terminated if the game restarts, before anything of its RDRAM is read, which is about to be
++        // written over.
++        void wait();
++        // Set by a restart (end_game_threads): the thread ends wherever it waits, and runs no other as it does.
++        std::atomic_bool ended = false;
++    } running;
      moodycamel::LightweightSemaphore initialized;
-+    // Set for every game thread as the game restarts (end_game_threads): wherever it waits, it ends there, and runs no
-+    // other thread as it does.
-+    std::atomic_bool ended = false;
  };
  
- namespace ultramodern {
-@@ -144,6 +149,14 @@ struct gfx_callbacks_t {
+@@ -144,6 +156,14 @@ struct gfx_callbacks_t {
  };
  
  bool is_game_started();
@@ -20385,7 +20394,7 @@ index 46aea61..b5c7456 100644
  void quit();
  void join_event_threads();
  void join_thread_cleaner_thread();
-@@ -172,6 +185,35 @@ void set_callbacks(
+@@ -172,6 +192,37 @@ void set_callbacks(
  );
  } // namespace ultramodern
  
@@ -20404,12 +20413,14 @@ index 46aea61..b5c7456 100644
 +// Ends every game thread, called on the one that runs: the others wait to be resumed, and end from there. The caller
 +// ends as it throws thread_terminated, which it must do next.
 +void end_game_threads();
-+// Waits, on another thread, until all of them have ended.
-+void wait_for_game_threads_ended();
++// Waits, on another thread, until all of them have ended. False if the program quits meanwhile.
++bool wait_for_game_threads_ended();
 +// Puts what the runtime holds for the game back as it was before the game started, after its last thread has ended: its
 +// timers, its events' message queues, the messages on their way, its VI mode, osSetTime's clock. The RSP tasks and display
 +// lists it had queued are done first, since they read its RDRAM. False if the program quits meanwhile.
 +bool reset_game_state();
++// Makes the calling thread, which runs the entrypoint again, one of the game's (is_game_thread).
++void set_restart_thread();
 +
 +// Its parts, each in the file that holds what it resets.
 +void clear_timers();
@@ -20551,18 +20562,10 @@ index 0000000..be6c588
 +
 +#endif
 diff --git a/ultramodern/src/events.cpp b/ultramodern/src/events.cpp
-index 2f1cfb5..efdcaee 100644
+index 2f1cfb5..fb4ca58 100644
 --- a/ultramodern/src/events.cpp
 +++ b/ultramodern/src/events.cpp
-@@ -5,6 +5,7 @@
- #include <variant>
- #include <unordered_map>
- #include <utility>
-+#include <memory>
- #include <mutex>
- #include <queue>
- #include <cstring>
-@@ -39,10 +40,19 @@ struct DummyWorkloadAction {
+@@ -39,10 +39,14 @@ struct DummyWorkloadAction {
      int32_t fb_address;
  };
  
@@ -20571,12 +20574,7 @@ index 2f1cfb5..efdcaee 100644
 +    moodycamel::LightweightSemaphore* done;
 +};
 +
-+// Signals once the graphics thread has done every action queued before it (reset_events).
-+struct FenceAction {
-+    std::shared_ptr<moodycamel::LightweightSemaphore> done;
-+};
-+
-+using Action = std::variant<SpTaskAction, ScreenUpdateAction, UpdateConfigAction, DummyWorkloadAction, PrepareForGameAction, FenceAction>;
++using Action = std::variant<SpTaskAction, ScreenUpdateAction, UpdateConfigAction, DummyWorkloadAction, PrepareForGameAction>;
  
  struct ViState {
 -    const OSViMode* mode;
@@ -20584,7 +20582,7 @@ index 2f1cfb5..efdcaee 100644
      PTR(void) framebuffer;
      PTR(OSMesg) mq;
      OSMesg msg;
-@@ -54,6 +64,44 @@ struct ViState {
+@@ -54,6 +58,44 @@ struct ViState {
  #define VI_STATE_BLACK 0x20
  #define VI_STATE_REPEATLINE 0x40
  
@@ -20629,7 +20627,7 @@ index 2f1cfb5..efdcaee 100644
  static struct {
      struct {
          std::thread thread;
-@@ -69,9 +117,19 @@ static struct {
+@@ -69,9 +111,19 @@ static struct {
          ViState* get_cur_state() {
              return &states[cur_state];
          }
@@ -20649,19 +20647,21 @@ index 2f1cfb5..efdcaee 100644
              const OSViCommonRegs* common_regs = &next_mode->comRegs;
              const OSViFieldRegs* field_regs = &next_mode->fldRegs[field];
              PTR(void) framebuffer = osVirtualToPhysical(next_state->framebuffer);
-@@ -132,8 +190,10 @@ static struct {
+@@ -132,8 +184,12 @@ static struct {
      // The same message queue may be used for multiple events, so share a mutex for all of them
      std::mutex message_mutex;
      uint8_t* rdram;
 -    moodycamel::BlockingConcurrentQueue<Action> action_queue{};
 +    ActionQueue action_queue{};
      moodycamel::BlockingConcurrentQueue<OSTask*> sp_task_queue{};
-+    // The tasks in it and the one that runs.
-+    std::atomic<uint32_t> sp_tasks_left{ 0 };
++    // A restart's (reset_events): queued as a task once the game queues no more, and what the two threads signal.
++    OSTask last_sp_task{};
++    moodycamel::LightweightSemaphore sp_tasks_done{};
++    moodycamel::LightweightSemaphore lists_done{};
      moodycamel::ConcurrentQueue<OSThread*> deleted_threads{};
  } events_context{};
  
-@@ -175,6 +235,195 @@ uint64_t total_vis = 0;
+@@ -175,6 +231,195 @@ uint64_t total_vis = 0;
  
  
  extern std::atomic_bool exited;
@@ -20857,7 +20857,7 @@ index 2f1cfb5..efdcaee 100644
  extern moodycamel::LightweightSemaphore graphics_shutdown_ready;
  
  void set_dummy_vi(bool odd);
-@@ -204,10 +453,31 @@ void vi_thread_func() {
+@@ -204,10 +449,31 @@ void vi_thread_func() {
              // printf("Skipping the next VI wait\n");
              next = std::chrono::high_resolution_clock::now();
          }
@@ -20889,7 +20889,7 @@ index 2f1cfb5..efdcaee 100644
          if (new_total_vis > total_vis + 1) {
              //printf("Skipped % " PRId64 " frames in VI interupt thread!\n", new_total_vis - total_vis - 1);
          }
-@@ -222,12 +492,20 @@ void vi_thread_func() {
+@@ -222,12 +488,20 @@ void vi_thread_func() {
              events_context.action_queue.enqueue(DummyWorkloadAction{events_context.vi.get_next_state()->framebuffer});
          }
  
@@ -20910,7 +20910,7 @@ index 2f1cfb5..efdcaee 100644
  
          // If the game has started, handle sending VI and AI events.
          if (ultramodern::is_game_started()) {
-@@ -252,16 +530,31 @@ void vi_thread_func() {
+@@ -252,16 +526,31 @@ void vi_thread_func() {
          if (events_callbacks.vi_callback != nullptr) {
              events_callbacks.vi_callback();
          }
@@ -20942,15 +20942,22 @@ index 2f1cfb5..efdcaee 100644
      uint8_t* rdram = events_context.rdram;
      std::lock_guard lock{ events_context.message_mutex };
      ultramodern::enqueue_external_message_src(events_context.dp.mq, events_context.dp.msg, false, ultramodern::EventMessageSource::Dp);
-@@ -290,6 +583,7 @@ void task_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_r
+@@ -282,6 +571,14 @@ void task_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_r
+         if (task == nullptr) {
+             return;
+         }
++        if (task == &events_context.last_sp_task) {
++            // The queue keeps no order between the threads that queue into it, so a task of the game that restarts may
++            // still be in it. It isn't run: nothing is left to hear it.
++            while (events_context.sp_task_queue.try_dequeue(task)) {
++            }
++            events_context.sp_tasks_done.signal();
++            continue;
++        }
  
-         // Tell the game that the RSP has completed
-         sp_complete();
-+        events_context.sp_tasks_left--;
-     }
- }
- 
-@@ -322,6 +616,15 @@ void ultramodern::trigger_config_action() {
+         if (!ultramodern::rsp::run_task(PASS_RDRAM task)) {
+             fprintf(stderr, "Failed to execute task type: %" PRIu32 "\n", task->t.type);
+@@ -322,6 +619,15 @@ void ultramodern::trigger_config_action() {
      events_context.action_queue.enqueue(UpdateConfigAction{});
  }
  
@@ -20966,7 +20973,7 @@ index 2f1cfb5..efdcaee 100644
  std::atomic<ultramodern::renderer::SetupResult> renderer_setup_result = ultramodern::renderer::SetupResult::Success;
  std::atomic<ultramodern::renderer::GraphicsApi> renderer_chosen_api = ultramodern::renderer::GraphicsApi::Auto;
  
-@@ -356,6 +659,9 @@ void gfx_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_re
+@@ -356,6 +662,9 @@ void gfx_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_re
      while (!exited) {
          // Try to pull an action from the queue
          Action action;
@@ -20976,7 +20983,7 @@ index 2f1cfb5..efdcaee 100644
          if (events_context.action_queue.wait_dequeue_timed(action, 1ms)) {
              // Determine the action type and act on it
              if (const auto* task_action = std::get_if<SpTaskAction>(&action)) {
-@@ -395,6 +701,13 @@ void gfx_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_re
+@@ -395,6 +704,10 @@ void gfx_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_re
              else if (const auto* dummy_workload_action = std::get_if<DummyWorkloadAction>(&action)) {
                  renderer_context->send_dummy_workload(dummy_workload_action->fb_address);
              }
@@ -20984,33 +20991,24 @@ index 2f1cfb5..efdcaee 100644
 +                renderer_context->prepare_for_game();
 +                prepare_action->done->signal();
 +            }
-+            else if (const auto* fence_action = std::get_if<FenceAction>(&action)) {
-+                fence_action->done->signal();
-+            }
          }
      }
  
-@@ -454,9 +767,74 @@ void set_dummy_vi(bool odd) {
+@@ -454,9 +767,57 @@ void set_dummy_vi(bool odd) {
      }
  }
  
 +bool ultramodern::reset_events() {
-+    using namespace std::chrono_literals;
-+
-+    // The game's last RSP tasks and display lists, which read its RDRAM. A program that quits stops the graphics thread,
-+    // so the fence is the thread's to signal after this has given up on it.
-+    auto lists_done = std::make_shared<moodycamel::LightweightSemaphore>();
-+    events_context.action_queue.enqueue(FenceAction{ lists_done });
-+    while (!lists_done->wait(10000)) {
-+        if (exited) {
-+            return false;
++    // The game's last RSP task and display lists, which read its RDRAM. The renderer is readied for the game's start after
++    // them, as for its first (renderer::prepare_for_game, whose wait doesn't end if the program quits).
++    events_context.action_queue.enqueue(PrepareForGameAction{ &events_context.lists_done });
++    events_context.sp_task_queue.enqueue(&events_context.last_sp_task);
++    for (moodycamel::LightweightSemaphore* done : { &events_context.lists_done, &events_context.sp_tasks_done }) {
++        while (!done->wait(10000)) {
++            if (exited) {
++                return false;
++            }
 +        }
-+    }
-+    while (events_context.sp_tasks_left != 0) {
-+        if (exited) {
-+            return false;
-+        }
-+        std::this_thread::sleep_for(1ms);
 +    }
 +
 +    std::lock_guard lock{ events_context.message_mutex };
@@ -21026,17 +21024,6 @@ index 2f1cfb5..efdcaee 100644
 +        set_dummy_vi(false);
 +        events_context.vi.cur_state ^= 1;
 +    }
-+    return true;
-+}
-+
-+bool ultramodern::reset_game_state() {
-+    clear_timers();
-+    if (!reset_events()) {
-+        return false;
-+    }
-+    // Last: the threads above sent some of these.
-+    clear_external_messages();
-+    clear_running_queue();
 +    return true;
 +}
 +
@@ -21065,14 +21052,6 @@ index 2f1cfb5..efdcaee 100644
  }
  
  extern "C" void osViSetMode(RDRAM_ARG PTR(OSViMode) mode_) {
-@@ -566,6 +944,7 @@ void ultramodern::submit_rsp_task(RDRAM_ARG PTR(OSTask) task_) {
-     }
-     // Set all other tasks as the RSP task
-     else {
-+        events_context.sp_tasks_left++;
-         events_context.sp_task_queue.enqueue(task);
-     }
- }
 diff --git a/ultramodern/src/mesgqueue.cpp b/ultramodern/src/mesgqueue.cpp
 index 9944a02..d8efbc3 100644
 --- a/ultramodern/src/mesgqueue.cpp
@@ -21227,6 +21206,87 @@ index a6af900..53711ac 100644
  
  std::unique_ptr<ultramodern::renderer::RendererContext> ultramodern::renderer::create_render_context(uint8_t* rdram, WindowHandle window_handle, bool developer_mode) {
      if (render_callbacks.create_render_context == nullptr) {
+diff --git a/ultramodern/src/restart.cpp b/ultramodern/src/restart.cpp
+new file mode 100644
+index 0000000..a641c9c
+--- /dev/null
++++ b/ultramodern/src/restart.cpp
+@@ -0,0 +1,75 @@
++// A game's restart (librecomp's recomp::restart_game): its threads end, and what the runtime holds for it goes back to what
++// it was before the game started. Here rather than beside what each resets, as recomps' own patches change those files.
++#include <algorithm>
++#include <atomic>
++#include <chrono>
++#include <condition_variable>
++#include <mutex>
++#include <vector>
++
++#include "ultramodern/ultra64.h"
++#include "ultramodern/ultramodern.hpp"
++
++extern std::atomic_bool exited;
++// threads.cpp's
++extern thread_local bool is_game_thread;
++
++// The turn of every game thread that has a host thread.
++static std::mutex turns_mutex;
++static std::condition_variable turns_changed;
++static std::vector<UltraThreadContext::Turn*> turns;
++
++UltraThreadContext::Turn::Turn() {
++    std::lock_guard lock{ turns_mutex };
++    turns.push_back(this);
++}
++
++UltraThreadContext::Turn::~Turn() {
++    std::lock_guard lock{ turns_mutex };
++    turns.erase(std::remove(turns.begin(), turns.end(), this), turns.end());
++    turns_changed.notify_all();
++}
++
++void UltraThreadContext::Turn::wait() {
++    LightweightSemaphore::wait();
++    if (ended) {
++        throw ultramodern::thread_terminated{};
++    }
++}
++
++void ultramodern::end_game_threads() {
++    std::lock_guard lock{ turns_mutex };
++    // One game thread runs at a time, this one, so every other waits for its turn.
++    for (UltraThreadContext::Turn* turn : turns) {
++        turn->ended = true;
++    }
++    for (UltraThreadContext::Turn* turn : turns) {
++        turn->signal();
++    }
++}
++
++bool ultramodern::wait_for_game_threads_ended() {
++    std::unique_lock lock{ turns_mutex };
++    // The thread that deletes the contexts stops as the program quits.
++    while (!turns_changed.wait_for(lock, std::chrono::milliseconds{ 10 }, []() { return turns.empty(); })) {
++        if (exited) {
++            return false;
++        }
++    }
++    return true;
++}
++
++bool ultramodern::reset_game_state() {
++    clear_timers();
++    if (!reset_events()) {
++        return false;
++    }
++    // Last: the threads above sent some of these.
++    clear_external_messages();
++    clear_running_queue();
++    return true;
++}
++
++void ultramodern::set_restart_thread() {
++    ::is_game_thread = true;
++}
 diff --git a/ultramodern/src/rsp.cpp b/ultramodern/src/rsp.cpp
 index 1594304..9aff03c 100644
 --- a/ultramodern/src/rsp.cpp
@@ -21468,22 +21528,10 @@ index f9c0fa1..55f9e90 100644
  
      return false;
 diff --git a/ultramodern/src/threads.cpp b/ultramodern/src/threads.cpp
-index 6e3ed18..8c3dfba 100644
+index 6e3ed18..a53059b 100644
 --- a/ultramodern/src/threads.cpp
 +++ b/ultramodern/src/threads.cpp
-@@ -1,7 +1,11 @@
-+#include <algorithm>
-+#include <condition_variable>
- #include <cstdio>
-+#include <mutex>
- #include <thread>
- #include <cassert>
- #include <string>
-+#include <vector>
- 
- #include "ultramodern/ultra64.h"
- #include "ultramodern/ultramodern.hpp"
-@@ -147,15 +151,53 @@ void ultramodern::set_native_thread_name(const std::string& name) {
+@@ -147,6 +147,15 @@ void ultramodern::set_native_thread_name(const std::string& name) {
      pthread_setname_np(name.c_str());
  }
  
@@ -21499,33 +21547,7 @@ index 6e3ed18..8c3dfba 100644
  void ultramodern::set_native_thread_priority(ThreadPriority pri) {}
  #endif
  
-+// The game threads that have a host thread, from osCreateThread until it ends: a restart ends each (end_game_threads).
-+static std::mutex live_threads_mutex;
-+static std::condition_variable live_threads_changed;
-+static std::vector<UltraThreadContext*> live_threads;
-+
-+void ultramodern::end_game_threads() {
-+    std::lock_guard lock{ live_threads_mutex };
-+    // One game thread runs at a time, this one, so every other waits on its semaphore and wakes in wait_for_resumed.
-+    for (UltraThreadContext* context : live_threads) {
-+        context->ended = true;
-+    }
-+    for (UltraThreadContext* context : live_threads) {
-+        context->running.signal();
-+    }
-+}
-+
-+void ultramodern::wait_for_game_threads_ended() {
-+    std::unique_lock lock{ live_threads_mutex };
-+    live_threads_changed.wait(lock, []() { return live_threads.empty(); });
-+}
-+
- void wait_for_resumed(RDRAM_ARG UltraThreadContext* thread_context) {
-     thread_context->running.wait();
-+    // The game restarts: end here, before anything of its RDRAM is read, which the restart is about to write over.
-+    if (thread_context->ended) {
-+        throw ultramodern::thread_terminated{};
-+    }
+@@ -155,7 +164,11 @@ void wait_for_resumed(RDRAM_ARG UltraThreadContext* thread_context) {
      // If this thread's context was replaced by another thread or deleted, destroy it again from its own context.
      // This will trigger thread cleanup instead.
      if (TO_PTR(OSThread, ultramodern::this_thread())->context != thread_context) {
@@ -21538,37 +21560,25 @@ index 6e3ed18..8c3dfba 100644
      }
  }
  
-@@ -208,7 +250,7 @@ static void _thread_func(RDRAM_ARG PTR(OSThread) self_, PTR(thread_func_t) entry
+@@ -208,7 +221,7 @@ static void _thread_func(RDRAM_ARG PTR(OSThread) self_, PTR(thread_func_t) entry
      }
  
      // Make sure the thread wasn't replaced or destroyed before it was started.
 -    if (self->context == thread_context) {
-+    if (!thread_context->ended && self->context == thread_context) {
++    if (!thread_context->running.ended && self->context == thread_context) {
          debug_printf("[Thread] Thread started: %d\n", self->id);
          try {
              // Run the thread's function with the provided argument.
-@@ -221,12 +263,18 @@ static void _thread_func(RDRAM_ARG PTR(OSThread) self_, PTR(thread_func_t) entry
-     }
+@@ -222,7 +235,7 @@ static void _thread_func(RDRAM_ARG PTR(OSThread) self_, PTR(thread_func_t) entry
  
      // Check if the thread hasn't been destroyed or replaced. If so, then the thread terminated or destroyed itself,
--    // so mark this thread as destroyed and run the next queued thread.
+     // so mark this thread as destroyed and run the next queued thread.
 -    if (self->context == thread_context) {
-+    // so mark this thread as destroyed and run the next queued thread. A restart ends every thread, and runs none.
-+    if (!thread_context->ended && self->context == thread_context) {
++    if (!thread_context->running.ended && self->context == thread_context) {
          self->context = nullptr;
          run_next_thread(PASS_RDRAM1);
      }
- 
-+    {
-+        std::lock_guard lock{ live_threads_mutex };
-+        std::erase(live_threads, thread_context);
-+        live_threads_changed.notify_all();
-+    }
-+
-     // Dispose of this thread now that it's completed or terminated.
-     ultramodern::cleanup_thread(thread_context);
- }
-@@ -237,7 +285,26 @@ extern "C" void osStartThread(RDRAM_ARG PTR(OSThread) t_) {
+@@ -237,7 +250,26 @@ extern "C" void osStartThread(RDRAM_ARG PTR(OSThread) t_) {
  
      // If this is a game thread, insert the new thread into the running queue and then check the running queue.
      if (thread_self) {
@@ -21595,18 +21605,7 @@ index 6e3ed18..8c3dfba 100644
          ultramodern::check_running_queue(PASS_RDRAM1);
      }
      // Otherwise, immediately start the thread and terminate this one.
-@@ -263,6 +330,10 @@ extern "C" void osCreateThread(RDRAM_ARG PTR(OSThread) t_, OSId id, PTR(thread_f
-     // Pass the context as an argument to the thread function to ensure that it can't get cleared before the thread captures its value.
-     UltraThreadContext* context = new UltraThreadContext{};
-     t->context = context;
-+    {
-+        std::lock_guard lock{ live_threads_mutex };
-+        live_threads.push_back(context);
-+    }
-     context->host_thread = std::thread{_thread_func, PASS_RDRAM t_, entrypoint, arg, t->context};
- 
-     // Wait until the thread is initialized to indicate that it's ready to be started.
-@@ -276,11 +347,35 @@ extern "C" void osStopThread(RDRAM_ARG PTR(OSThread) t_) {
+@@ -276,11 +308,35 @@ extern "C" void osStopThread(RDRAM_ARG PTR(OSThread) t_) {
      }
      // Check if the thread is stopping itself (arg is null or thread_self).
      if (t_ == thread_self) {
@@ -21643,7 +21642,7 @@ index 6e3ed18..8c3dfba 100644
  
  extern "C" void osDestroyThread(RDRAM_ARG PTR(OSThread) t_) {
 diff --git a/ultramodern/src/timer.cpp b/ultramodern/src/timer.cpp
-index ee26c45..c258a34 100644
+index ee26c45..de338e7 100644
 --- a/ultramodern/src/timer.cpp
 +++ b/ultramodern/src/timer.cpp
 @@ -1,6 +1,7 @@
@@ -21693,17 +21692,7 @@ index ee26c45..c258a34 100644
  struct OSTimer {
      PTR(OSTimer) unused1;
      PTR(OSTimer) unused2;
-@@ -37,11 +70,16 @@ struct RemoveTimerAction {
-     PTR(OSTimer) timer;
- };
- 
--using Action = std::variant<AddTimerAction, RemoveTimerAction>;
-+// Every timer, for a game that restarts (clear_timers).
-+struct ClearTimersAction {
-+    moodycamel::LightweightSemaphore* done;
-+};
-+
-+using Action = std::variant<AddTimerAction, RemoveTimerAction, ClearTimersAction>;
+@@ -41,7 +74,7 @@ using Action = std::variant<AddTimerAction, RemoveTimerAction>;
  
  struct {
      std::thread thread;
@@ -21712,7 +21701,7 @@ index ee26c45..c258a34 100644
  } timer_context;
  
  uint64_t duration_to_ticks(std::chrono::high_resolution_clock::duration duration) {
-@@ -66,10 +104,78 @@ uint64_t time_now() {
+@@ -66,10 +99,83 @@ uint64_t time_now() {
      return duration_to_ticks(std::chrono::high_resolution_clock::now() - start_time);
  }
  
@@ -21781,6 +21770,11 @@ index ee26c45..c258a34 100644
 +};
 +#endif
 +
++// What a RemoveTimerAction has for its timer to remove them all, for a game that restarts (clear_timers): no OSTimer's
++// address, which is a multiple of 8. Then the semaphore, signaled once the timer thread has.
++constexpr PTR(OSTimer) every_timer = -1;
++static moodycamel::LightweightSemaphore timers_cleared;
++
  void timer_thread(RDRAM_ARG1) {
      ultramodern::set_native_thread_name("Timer Thread");
      ultramodern::set_native_thread_priority(ultramodern::ThreadPriority::VeryHigh);
@@ -21799,36 +21793,23 @@ index ee26c45..c258a34 100644
      
      // Lambda to process a timer action to handle adding and removing timers
      auto process_timer_action = [&](const Action& action) {
-@@ -94,6 +201,14 @@ void timer_thread(RDRAM_ARG1) {
+@@ -93,6 +200,15 @@ void timer_thread(RDRAM_ARG1) {
+         if (const auto* add_action = std::get_if<AddTimerAction>(&action)) {
              active_timers.insert(add_action->timer);
          } else if (const auto* remove_action = std::get_if<RemoveTimerAction>(&action)) {
-             active_timers.erase(remove_action->timer);
-+        } else if (const auto* clear_action = std::get_if<ClearTimersAction>(&action)) {
-+            // The queue keeps no order between the threads that queue into it, so an action the game queued before this
-+            // one may still be in it. No game thread is left to queue another.
-+            Action before;
-+            while (timer_context.action_queue.try_dequeue(before)) {
++            if (remove_action->timer == every_timer) {
++                // The queue keeps no order between the threads that queue into it, so an action
++                // the game queued before this one may still be in it. No game thread is left to queue another.
++                Action before;
++                while (timer_context.action_queue.try_dequeue(before)) {
++                }
++                active_timers.clear();
++                timers_cleared.signal();
 +            }
-+            active_timers.clear();
-+            clear_action->done->signal();
+             active_timers.erase(remove_action->timer);
          }
      };
- 
-@@ -140,6 +255,13 @@ void timer_thread(RDRAM_ARG1) {
-     }
- }
- 
-+void ultramodern::clear_timers() {
-+    moodycamel::LightweightSemaphore done;
-+    timer_context.action_queue.enqueue(ClearTimersAction{ &done });
-+    done.wait();
-+    ostime_offset = 0;
-+}
-+
- void ultramodern::init_timers(RDRAM_ARG1) {
-     timer_context.thread = std::thread{ timer_thread, PASS_RDRAM1 };
-     timer_context.thread.detach();
-@@ -149,8 +271,54 @@ uint32_t ultramodern::get_speed_multiplier() {
+@@ -149,8 +265,54 @@ uint32_t ultramodern::get_speed_multiplier() {
      return speed_multiplier;
  }
  
@@ -21884,3 +21865,16 @@ index ee26c45..c258a34 100644
  }
  
  std::chrono::high_resolution_clock::duration ultramodern::time_since_start() {
+@@ -204,6 +366,12 @@ extern "C" int osStopTimer(RDRAM_ARG PTR(OSTimer) t_) {
+     return 0;
+ }
+ 
++void ultramodern::clear_timers() {
++    timer_context.action_queue.enqueue(RemoveTimerAction{ every_timer });
++    timers_cleared.wait();
++    ostime_offset = 0;
++}
++
+ #ifdef _WIN32
+ 
+ // The implementations of std::chrono::sleep_until and sleep_for were affected by changing the system clock backwards in older versions

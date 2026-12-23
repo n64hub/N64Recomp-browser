@@ -2164,6 +2164,11 @@ N64ModernRuntime       recomp::restart_game, for a program that called recomp::a
                        for a game that doesn't ask, but a list of its live threads
 N64ModernRuntime       past-pfs: main merged in at 8fdda1d (recomp::restart_game)
 574ff75
+N64ModernRuntime       recomp::restart_game clear of the lines recomps' own patches change: most of it is
+d76aeb3                ultramodern/src/restart.cpp, threads end through their context's `running`, and the graphics
+                       and timer threads get no action of their own. The behavior is the same
+N64ModernRuntime       past-pfs: main merged in at d76aeb3 (the same)
+411239f
 RecompFrontend 36d758b RECOMPINPUT_SINGLE_PLAYER_UNTIL_ASSIGNED: a game that asks for two players or more
                        (set_player_count_range(2, 2) as its 2P mode is chosen) is no single-player game while nobody
                        is assigned, so the UI opens Assign Players for it as upstream's (b560b73) does: Mario Kart
