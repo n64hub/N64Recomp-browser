@@ -1,4 +1,4 @@
-N64ModernRuntime-pfs: https://github.com/n64hub/N64ModernRuntime-web c9178d03e9994e443a71b1235639a49dba83d2f2
+N64ModernRuntime-pfs: https://github.com/n64hub/N64ModernRuntime-web d8aa59a06ac96e7c77a25a29a9c1a81bfd4d6df9
 on upstream 6021a7d9f6e970ebdd078951441502343f3b0453 (tools/export_patches.sh)
 
 diff --git a/librecomp/CMakeLists.txt b/librecomp/CMakeLists.txt
@@ -904,7 +904,7 @@ index 67cd86d..70a7c20 100644
              recomp::do_rom_read(rdram, rdram_address, physical_addr, size);
  
 diff --git a/librecomp/src/recomp.cpp b/librecomp/src/recomp.cpp
-index 84025bb..d38183b 100644
+index 84025bb..663db1a 100644
 --- a/librecomp/src/recomp.cpp
 +++ b/librecomp/src/recomp.cpp
 @@ -1,6 +1,7 @@
@@ -1236,7 +1236,7 @@ index 84025bb..d38183b 100644
                  try {
                      game_entry.entrypoint(rdram, context);
                  } catch (ultramodern::thread_terminated& terminated) {
-@@ -768,8 +950,111 @@ bool wait_for_game_started(uint8_t* rdram, recomp_context* context) {
+@@ -768,8 +950,132 @@ bool wait_for_game_started(uint8_t* rdram, recomp_context* context) {
      }
  }
  
@@ -1342,13 +1342,47 @@ index 84025bb..d38183b 100644
 +    }
 +}
 +
++#ifndef __EMSCRIPTEN__
++// Whether recomp::start has returned with a game started. The game's own threads and the timer thread are detached, so
++// they still run then.
++static std::atomic_bool game_threads_run_on = false;
++
++// Ends the process before the destructors of the program's globals, which those threads read: a message queue or the
++// running game's id read once destroyed crashed the program as it quit. recomp::start registers it first thing, so what
++// a recomp registers with atexit while it runs still runs, before this. What was made before it goes with the process:
++// stdio is flushed here, a std::ofstream among a recomp's globals isn't, and the exit status is 0 whatever main
++// returned.
++static void end_process_under_game_threads() {
++    if (!game_threads_run_on.load()) {
++        return;
++    }
++    std::cout.flush();
++    std::clog.flush();
++    std::fflush(nullptr);
++    std::_Exit(EXIT_SUCCESS);
++}
++#endif
++
  void recomp::start(const recomp::Configuration& cfg) {
      project_version = cfg.project_version;
 +
      recomp::check_all_stored_roms();
  
      recomp::rsp::set_callbacks(cfg.rsp_callbacks);
-@@ -809,12 +1094,13 @@ void recomp::start(const recomp::Configuration& cfg) {
+@@ -783,6 +1089,12 @@ void recomp::start(const recomp::Configuration& cfg) {
+ 
+     ultramodern::gfx_callbacks_t gfx_callbacks = cfg.gfx_callbacks;
+ 
++#ifndef __EMSCRIPTEN__
++    // Once, however many sessions a recomp starts, and here because recomps' own patches change the lines above.
++    [[maybe_unused]] static const int exit_handler = std::atexit(end_process_under_game_threads);
++    game_threads_run_on.store(false);
++#endif
++
+     ultramodern::gfx_callbacks_t::gfx_data_t gfx_data{};
+ 
+     if (gfx_callbacks.create_gfx) {
+@@ -809,12 +1121,13 @@ void recomp::start(const recomp::Configuration& cfg) {
      uint8_t* rdram;
      bool alloc_failed;
  #ifdef _WIN32
@@ -1366,7 +1400,7 @@ index 84025bb..d38183b 100644
          if (alloc_failed) {
              VirtualFree(rdram, 0, MEM_RELEASE);
          }
-@@ -853,6 +1139,8 @@ void recomp::start(const recomp::Configuration& cfg) {
+@@ -853,6 +1166,8 @@ void recomp::start(const recomp::Configuration& cfg) {
          while (!wait_for_game_started(rdram, &context)) {}
      }, window_handle, rdram};
  
@@ -1375,7 +1409,7 @@ index 84025bb..d38183b 100644
      while (!exited) {
          ultramodern::sleep_milliseconds(1);
          if (gfx_callbacks.update_gfx != nullptr) {
-@@ -861,6 +1149,25 @@ void recomp::start(const recomp::Configuration& cfg) {
+@@ -861,6 +1176,29 @@ void recomp::start(const recomp::Configuration& cfg) {
      }
  
      graphics_shutdown_ready.signal();
@@ -1397,6 +1431,10 @@ index 84025bb..d38183b 100644
 +    [[maybe_unused]] auto munmap = [](void* address, size_t size) {
 +        return game_status.load() == GameStatus::Running ? 0 : ::munmap(address, size);
 +    };
++#endif
++#ifndef __EMSCRIPTEN__
++    // Those threads run on past main's return too (end_process_under_game_threads).
++    game_threads_run_on.store(game_status.load() == GameStatus::Running);
 +#endif
  
      game_thread.join();
