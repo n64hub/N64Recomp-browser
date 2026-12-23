@@ -42,6 +42,7 @@ namespace {
             return;
         }
         const prompt = document.createElement('div');
+        prompt.className = 'prompt'; // shell.html leaves Tab to the browser while it shows
         prompt.style.cssText = 'position:fixed;inset:0;display:flex;gap:1em;align-items:center;justify-content:center;' +
             'background:rgba(0,0,0,0.6);z-index:1000';
         const button = (text, action) => {

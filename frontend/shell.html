@@ -173,6 +173,15 @@
       };
     }
   }
+  // Tab is a game's key (Turok 2's map), and to the browser it moves the focus on: with nothing left on the page to
+  // focus, to the browser's own bar, or in the hub's frame to the hub's next button. The page then gets no more keys, and
+  // the browser ends the pointer lock, which opens the menu over the game (RecompFrontend's web_watch_pointer_lock).
+  // SDL asks for a key it takes to be kept from the browser, but its handlers run on the program's thread and
+  // Emscripten can't wait for their answer, so the page keeps this one itself; SDL still gets it. Where the
+  // page shows buttons to choose from (Reload once it stopped, file_picker.cpp's), Tab stays the browser's.
+  addEventListener('keydown', (e) => {
+    if (e.key === 'Tab' && !document.querySelector('#status.failed, .prompt')) e.preventDefault();
+  });
   // SDL sizes the canvas's buffer to the canvas's box at each of the window's resize events. On a phone turned from
   // upright to landscape in the hub's frame (Chrome 124 on Android) no event came after the box was landscape: the
   // buffer kept its upright size, stretched to the wide box, and the game was a short strip with black above and below
