@@ -2192,6 +2192,11 @@ N64ModernRuntime       quitting: recomp::start leaves rdram mapped and ultramode
                        (bad_optional_access)
 N64ModernRuntime       past-pfs: main merged in at 67d5d83 (the same)
 f7214db
+N64ModernRuntime       quitting clear of the lines recomps' own patches change: quit() resets a copy, and the free of rdram
+60f8d05                does nothing once a game has started. A recomp whose own patches end every thread first and leave the
+                       game's status Quit still frees it
+N64ModernRuntime       past-pfs: main merged in at 60f8d05 (the same)
+c9178d0
 RecompFrontend 36d758b RECOMPINPUT_SINGLE_PLAYER_UNTIL_ASSIGNED: a game that asks for two players or more
                        (set_player_count_range(2, 2) as its 2P mode is chosen) is no single-player game while nobody
                        is assigned, so the UI opens Assign Players for it as upstream's (b560b73) does: Mario Kart
