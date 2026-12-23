@@ -2197,6 +2197,13 @@ N64ModernRuntime       quitting clear of the lines recomps' own patches change: 
                        game's status Quit still frees it
 N64ModernRuntime       past-pfs: main merged in at 60f8d05 (the same)
 c9178d0
+N64ModernRuntime       quitting ends the process before its globals are destroyed: the game's detached threads and the timer
+d450413                thread still run then, and one that read the message queue was a SIGSEGV. An atexit handler,
+                       registered as recomp::start begins and acting only once it returned with a game started,
+                       flushes stdio and calls _Exit(0). What a recomp registers with atexit in play still runs; its
+                       globals' destructors, and what it registered before recomp::start, don't
+N64ModernRuntime       past-pfs: main merged in at d450413 (the same)
+9f979f2
 RecompFrontend 36d758b RECOMPINPUT_SINGLE_PLAYER_UNTIL_ASSIGNED: a game that asks for two players or more
                        (set_player_count_range(2, 2) as its 2P mode is chosen) is no single-player game while nobody
                        is assigned, so the UI opens Assign Players for it as upstream's (b560b73) does: Mario Kart

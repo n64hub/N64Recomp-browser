@@ -3,5 +3,5 @@
 # is N64Recomp-web, at the commits those pin. A recomp pins its submodules to these same commits (tools/fetch_forks.sh
 # checks them out here).
 rt64              https://github.com/n64hub/rt64-web               5ac58ee4204daeea0abb272b3c7eee35585f9d96
-N64ModernRuntime  https://github.com/n64hub/N64ModernRuntime-web   60f8d05f8175d3b87de891d653a7ca04c990de58
+N64ModernRuntime  https://github.com/n64hub/N64ModernRuntime-web   d45041399b10b0b50b3bd55d4623a5cd53cff9d7
 RecompFrontend    https://github.com/n64hub/RecompFrontend-web     272970f08a20498088a3cb36c16fa0b05dac3570
