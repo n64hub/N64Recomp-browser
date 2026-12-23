@@ -1,4 +1,4 @@
-rt64: https://github.com/n64hub/rt64-web 50f1782c583ef101c6fa60da3c8fb97d4ce867c6
+rt64: https://github.com/n64hub/rt64-web 15b3c5d90bef0a0e5b605edee4604765f0726f17
 on upstream 5473732a822a4423b5696e7cb18fecc425a59875 (tools/export_patches.sh)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
@@ -14537,7 +14537,7 @@ index 5a331aa..83473cc 100644
  
                  processCursor = -1;
 diff --git a/src/hle/rt64_workload_queue.h b/src/hle/rt64_workload_queue.h
-index bde2f03..775d11b 100644
+index bde2f03..9fb1cb8 100644
 --- a/src/hle/rt64_workload_queue.h
 +++ b/src/hle/rt64_workload_queue.h
 @@ -5,6 +5,7 @@
@@ -14618,14 +14618,14 @@ index bde2f03..775d11b 100644
      struct WorkloadQueue {
          struct External {
              RenderDevice *device = nullptr;
-@@ -56,6 +114,7 @@ namespace RT64 {
-             float aspectRatioScale = 1.0f;
-             float extAspectPercentage = 1.0f;
+@@ -58,6 +116,7 @@ namespace RT64 {
              uint32_t targetRate = 0;
-+            bool presentsPlanned = false;
              bool postBlendNoise = false;
              bool postBlendNoiseNegative = false;
++            bool presentsPlanned = false;
          };
+ 
+         External ext;
 @@ -68,7 +127,61 @@ namespace RT64 {
          std::mutex cursorMutex;
          std::condition_variable cursorCondition;
