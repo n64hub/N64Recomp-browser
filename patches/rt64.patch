@@ -1,4 +1,4 @@
-rt64: https://github.com/n64hub/rt64-web 15b3c5d90bef0a0e5b605edee4604765f0726f17
+rt64: https://github.com/n64hub/rt64-web c632767773989b34d0f3bd359af8867870670a48
 on upstream 5473732a822a4423b5696e7cb18fecc425a59875 (tools/export_patches.sh)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
@@ -18416,7 +18416,7 @@ index 3b991ff..64895f6 100644
          std::unique_ptr<RenderPipeline> postBlendDitherNoiseSubPipeline;
          std::unique_ptr<RenderPipeline> postBlendDitherNoiseSubNegativePipeline;
 diff --git a/src/render/rt64_raster_shader_cache.cpp b/src/render/rt64_raster_shader_cache.cpp
-index bf7b669..eed7ad5 100644
+index bf7b669..be86461 100644
 --- a/src/render/rt64_raster_shader_cache.cpp
 +++ b/src/render/rt64_raster_shader_cache.cpp
 @@ -6,6 +6,52 @@
@@ -18472,7 +18472,29 @@ index bf7b669..eed7ad5 100644
  #define ENABLE_OPTIMIZED_SHADER_GENERATION
  
  namespace RT64 {
-@@ -60,7 +106,7 @@ namespace RT64 {
+@@ -16,6 +62,9 @@ namespace RT64 {
+ 
+         this->shaderCache = shaderCache;
+ 
++        // Held until this returns, and loop() takes it before it sets threadRunning. A thread that was quick to start could
++        // otherwise be told to stop by the line below: it never took a shader, and waitForAll() waited for it forever.
++        const std::unique_lock<std::mutex> queueLock(shaderCache->descQueueMutex);
+         thread = std::make_unique<std::thread>(&CompilationThread::loop, this);
+         threadRunning = false;
+     }
+@@ -28,6 +77,11 @@ namespace RT64 {
+     }
+ 
+     void RasterShaderCache::CompilationThread::loop() {
++        // Wait for the constructor to be done with threadRunning.
++        {
++            const std::unique_lock<std::mutex> queueLock(shaderCache->descQueueMutex);
++        }
++
+         Thread::setCurrentThreadName("RT64 Shader");
+ 
+         // The shader compilation thread should have idle priority by default as the application can use the ubershader in the meantime.
+@@ -60,7 +114,7 @@ namespace RT64 {
                  assert((shaderCache->shaderUber != nullptr) && "Ubershader should've been created by the time a new shader is submitted to the cache.");
                  const RenderPipelineLayout *uberPipelineLayout = shaderCache->shaderUber->pipelineLayout.get();
                  const RenderMultisampling multisampling = shaderCache->multisampling;
@@ -18481,7 +18503,7 @@ index bf7b669..eed7ad5 100644
  
                  {
                      const std::unique_lock<std::mutex> lock(shaderCache->GPUShadersMutex);
-@@ -93,6 +139,10 @@ namespace RT64 {
+@@ -93,6 +147,10 @@ namespace RT64 {
  
      RasterShaderCache::~RasterShaderCache() {
          compilationThreads.clear();
@@ -18492,7 +18514,7 @@ index bf7b669..eed7ad5 100644
      }
  
      void RasterShaderCache::setup(RenderDevice *device, RenderShaderFormat shaderFormat, const ShaderLibrary *shaderLibrary, const RenderMultisampling &multisampling) {
-@@ -105,13 +155,516 @@ namespace RT64 {
+@@ -105,13 +163,516 @@ namespace RT64 {
          shaderUber = std::make_unique<RasterShaderUber>(device, shaderFormat, multisampling, shaderLibrary, ubershaderThreadCount);
          usesHDR = shaderLibrary->usesHDR;
  
@@ -19010,7 +19032,7 @@ index bf7b669..eed7ad5 100644
          {
              std::unique_lock<std::mutex> queueLock(submissionMutex);
  
-@@ -125,6 +678,28 @@ namespace RT64 {
+@@ -125,6 +686,28 @@ namespace RT64 {
              found = true;
          }
  
@@ -19039,7 +19061,7 @@ index bf7b669..eed7ad5 100644
          // Push a new shader compilation to the queue.
          {
              const std::unique_lock<std::mutex> queueLock(descQueueMutex);
-@@ -134,6 +709,42 @@ namespace RT64 {
+@@ -134,6 +717,42 @@ namespace RT64 {
          descQueueChanged.notify_all();
      }
      
@@ -19082,7 +19104,7 @@ index bf7b669..eed7ad5 100644
      void RasterShaderCache::waitForAll() {
          {
              std::unique_lock<std::mutex> queueLock(descQueueMutex);
-@@ -165,6 +776,18 @@ namespace RT64 {
+@@ -165,6 +784,18 @@ namespace RT64 {
          const std::unique_lock<std::mutex> lock(GPUShadersMutex);
          auto shaderIt = GPUShaders.find(shaderHash);
          if (shaderIt == GPUShaders.end()) {
