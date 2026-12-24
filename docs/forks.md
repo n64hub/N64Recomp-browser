@@ -2179,6 +2179,10 @@ rt64 50f1782,          newestFrameFirst: a plan on the display's refreshes (1af4
                        plan's edge, 102, 19 and 119 of 1800 before and none after; at 120 Hz 35 and 16 of 5400, then 13
                        and 4. A frame at the edge is shown up to a refresh later. Desktop builds only, as the option.
                        15b3c5d puts its setting last in WorkloadConfiguration, where DKR-R's own patch merges with it
+rt64 6a0e6b9           RasterShaderCache: a shader thread is told to run before it starts. The constructor cleared the flag
+                       after the start and the thread set it itself, so one that was quick ended at once and was still
+                       counted as busy: waitForAll() waited for it forever, and a change of anti-aliasing froze the picture.
+                       The destructor clears the flag under the queue's lock, so no thread misses it. Upstream's bug too
 rt64 2f3b66e,          on rt64-web's branch past-8bd2cf1, for a recomp on rt64 at or past 8bd2cf1, which takes
 42bbd40                rt64-shared.patch (patches/moved.txt): upstream merged into the web at 8dea777, rt64 main at
                        d9817c6 (a5e23b0's message says what it brought: a 16-bit fill rect's coverage, #260;
