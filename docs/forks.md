@@ -41,10 +41,11 @@ on too),
 build turns on), `RECOMPINPUT_SINGLE_PLAYER_UNTIL_ASSIGNED` (RecompFrontend bf01590) and
 `RECOMPINPUT_RECONNECT_PLAYERS` (RecompFrontend 9fc3d68, on with `RECOMPINPUT_PADS_IN_ORDER` too).
 
-Five are off with Emscripten too, on only where a game turns them on: `RT64_DRAW_LINES` (rt64 73a58f0, 18066b5) and
+Six are off with Emscripten too, on only where a game turns them on: `RT64_DRAW_LINES` (rt64 73a58f0, 18066b5) and
 `RT64_FILTER_BY_ALPHA` (rt64 11878b7, 18066b5), which Mario Party 3 turns on, `RT64_RDP_DECAL_TOLERANCE` (rt64
-bbc5ba1) and `RT64_DROP_CPU_WRITTEN_FRAMEBUFFERS` (rt64 61a544e, ac925ce, fc37405), which Mario Party does, and
-`RT64_SLERP_CAMERA_ROTATION` (rt64 bfdb651), which Turok 2 does.
+bbc5ba1) and `RT64_DROP_CPU_WRITTEN_FRAMEBUFFERS` (rt64 61a544e, ac925ce, fc37405), which Mario Party does,
+`RT64_SLERP_CAMERA_ROTATION` (rt64 bfdb651), which Turok 2 does, and `RECOMPINPUT_FAST_FORWARD` (RecompFrontend
+1381dee), which the three Mario Parties do.
 
 CI and the pages build none of these for Windows, so an option a game's desktop build turns on meets Windows' headers
 only in that game's Windows build, which is played before it lands. Those headers define `far` and `near` as nothing:
@@ -2266,4 +2267,12 @@ RecompFrontend 36d758b RECOMPINPUT_SINGLE_PLAYER_UNTIL_ASSIGNED: a game that ask
 RecompFrontend 272970f renderer::set_console_grain(strength): RT64's ditherNoise.consoleStrength (rt64 397a45e) from a
                        game's option, set before the render context starts and taken before its next display list after,
                        as set_newest_frame_first is. 0, the default, draws as before
+RecompFrontend 1381dee RECOMPINPUT_FAST_FORWARD, an option a game turns on (off on the desktop and the web alike): a
+                       Fast-Forward input, listed after the N64's on the controls page and saved with them, last in the
+                       GameInput enum so no other input moves. It starts unbound: the game gives it its defaults before
+                       the profiles load, and runs itself faster while it is held (the Mario Parties, whose retraces
+                       come three times as often). profiles::is_input_held(input) is whether any player holds an input
+                       that is no N64 button, never while a menu is open. Then 72ca119, its lines moved off
+                       the ones games' own patches change, and b5a5002, recompui built with the option too, or the
+                       controls page, which it draws, didn't list the input
 ```
