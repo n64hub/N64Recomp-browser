@@ -1,4 +1,4 @@
-RecompFrontend: https://github.com/n64hub/RecompFrontend-web 9b47627738ed7c79999e8aa456a09e3b15092e77
+RecompFrontend: https://github.com/n64hub/RecompFrontend-web 27e9d86d698f8984a1ce786ec2f1c8408997d29c
 on upstream b2c5c18d73054416c844486611fd2c2b9d8a4927 (tools/export_patches.sh)
 
 diff --git a/recompinput/CMakeLists.txt b/recompinput/CMakeLists.txt
@@ -1152,22 +1152,10 @@ index 277a421..603418e 100644
          return;
      }
 diff --git a/recompui/src/composites/ui_mod_installer.cpp b/recompui/src/composites/ui_mod_installer.cpp
-index 1f98b3c..a2c67c3 100644
+index 1f98b3c..597ab91 100644
 --- a/recompui/src/composites/ui_mod_installer.cpp
 +++ b/recompui/src/composites/ui_mod_installer.cpp
-@@ -2,6 +2,11 @@
- 
- #include "librecomp/mods.hpp"
- 
-+#include <algorithm>
-+
-+// The games this program has, which are those the runtime takes mods for. Defined by the recomp.
-+extern std::vector<recomp::GameEntry> supported_games;
-+
- namespace recompui {
-     static const std::string ManifestFilename = "mod.json";
-     static const char *TextureDatabaseFilename = "rt64.json";
-@@ -15,11 +20,30 @@ namespace recompui {
+@@ -15,6 +15,9 @@ namespace recompui {
          return file_path.extension() == ".so" || file_path.filename().string().find(".so.") != std::string::npos;
  #elif defined(__APPLE__)
          return file_path.extension() == ".dylib";
@@ -1177,41 +1165,44 @@ index 1f98b3c..a2c67c3 100644
  #else
          static_assert(false, "Unimplemented for this platform.");
  #endif
+@@ -27,6 +30,23 @@ namespace recompui {
+         return stream.bad() ? 0 : count;
      }
  
 +    // What to tell the player about a mod made for a game this program doesn't have, or nothing for one it can load. The
 +    // runtime leaves such a mod out of the mod list with a line only in the program's output.
-+    static std::string wrong_game_message(const recomp::mods::ModManifest &manifest) {
++    static std::string wrong_game_message(const recomp::mods::ModManifest &manifest, const std::string &display_name) {
 +        for (const std::string &mod_game_id : manifest.mod_game_ids) {
-+            bool known = std::any_of(supported_games.begin(), supported_games.end(), [&mod_game_id](const recomp::GameEntry &game) {
-+                return game.mod_game_id == mod_game_id;
-+            });
++            bool known = false;
++            for (const recomp::GameEntry &game : supported_games) {
++                known = known || game.mod_game_id == mod_game_id;
++            }
 +
 +            if (!known) {
-+                return manifest.display_name + " is made for another game (" + mod_game_id + ") and can't be installed here.";
++                return display_name + " is made for another game (" + mod_game_id + ") and can't be installed here.";
 +            }
 +        }
 +
 +        return {};
 +    }
 +
-     size_t zip_write_func(void *opaque, mz_uint64 offset, const void *bytes, size_t count) {
-         std::ofstream &stream = *(std::ofstream *)(opaque);
-         stream.seekp(offset, std::ios::beg);
-@@ -43,6 +67,12 @@ namespace recompui {
-             exists = (open_error == recomp::mods::ModOpenError::Good);
- 
-             if (exists) {
-+                std::string wrong_game = wrong_game_message(manifest);
+     void start_single_mod_installation(const std::filesystem::path &file_path, recomp::mods::ZipModFileHandle &file_handle, std::function<void(std::filesystem::path, size_t, size_t)> progress_callback, ModInstaller::Result &result) {
+         // Check for the existence of the manifest file.
+         std::filesystem::path mods_directory = recomp::mods::get_mods_directory();
+@@ -47,6 +67,12 @@ namespace recompui {
+                 installation.display_name = manifest.display_name;
+                 installation.mod_version = manifest.version;
+                 installation.mod_file = target_path;
++
++                std::string wrong_game = wrong_game_message(manifest, installation.display_name);
 +                if (!wrong_game.empty()) {
 +                    result.error_messages.emplace_back(std::move(wrong_game));
 +                    return;
 +                }
-+
-                 installation.mod_id = manifest.mod_id;
-                 installation.display_name = manifest.display_name;
-                 installation.mod_version = manifest.version;
-@@ -108,6 +138,10 @@ namespace recompui {
+             }
+         }
+         else if (file_path.extension() == ".rtz") {
+@@ -108,6 +134,10 @@ namespace recompui {
          std::list<std::filesystem::path> dynamic_lib_files;
          std::list<ModInstaller::Installation>::iterator first_nrm_iterator = result.pending_installations.end();
          bool found_mod = false;
@@ -1222,7 +1213,7 @@ index 1f98b3c..a2c67c3 100644
          for (mz_uint i = 0; i < num_files; i++) {
              mz_uint filename_length = mz_zip_reader_get_filename(zip_archive, i, filename, sizeof(filename));
              if (filename_length == 0) {
-@@ -151,6 +185,7 @@ namespace recompui {
+@@ -151,6 +181,7 @@ namespace recompui {
  
                  // Check for the existence of the manifest file.
                  bool exists = false;
@@ -1230,15 +1221,15 @@ index 1f98b3c..a2c67c3 100644
                  std::vector<char> manifest_bytes = extracted_file_handle->read_file(ManifestFilename, exists);
                  if (exists) {
                      // Parse the manifest file to check for its validity.
-@@ -160,6 +195,7 @@ namespace recompui {
-                     exists = (open_error == recomp::mods::ModOpenError::Good);
- 
-                     if (exists) {
-+                        wrong_game = wrong_game_message(manifest);
-                         installation.mod_id = manifest.mod_id;
+@@ -164,6 +195,7 @@ namespace recompui {
                          installation.display_name = manifest.display_name;
                          installation.mod_version = manifest.version;
-@@ -178,6 +214,13 @@ namespace recompui {
+                         installation.mod_file = target_path;
++                        wrong_game = wrong_game_message(manifest, installation.display_name);
+                     }
+                 }
+                 else if (target_path.extension() == ".rtz") {
+@@ -178,6 +210,13 @@ namespace recompui {
                      }
                  }
  
@@ -1252,7 +1243,7 @@ index 1f98b3c..a2c67c3 100644
                  bool skip_mod = false;
                  if (recomp::mods::is_mod_deprecated(installation.mod_id, installation.mod_version)) {
                      recomp::mods::DeprecationStatus deprecation_status = recomp::mods::get_mod_deprecation_status(installation.mod_id);
-@@ -212,6 +255,7 @@ namespace recompui {
+@@ -212,6 +251,7 @@ namespace recompui {
                  }
  
                  result.pending_installations.emplace_back(installation);
@@ -1260,7 +1251,7 @@ index 1f98b3c..a2c67c3 100644
  
                  // Store the first nrm found for any dynamic libraries that might be found.
                  if ((first_nrm_iterator == result.pending_installations.end()) && (target_path.extension() == ".nrm")) {
-@@ -266,6 +310,10 @@ namespace recompui {
+@@ -266,6 +306,10 @@ namespace recompui {
              }
          }
  
@@ -1271,6 +1262,20 @@ index 1f98b3c..a2c67c3 100644
          if (!found_mod) {
              result.error_messages.emplace_back("No mods found in " + path.filename().string() + ".");
          }
+diff --git a/recompui/src/composites/ui_mod_installer.h b/recompui/src/composites/ui_mod_installer.h
+index ea463b9..284672f 100644
+--- a/recompui/src/composites/ui_mod_installer.h
++++ b/recompui/src/composites/ui_mod_installer.h
+@@ -8,6 +8,9 @@
+ #include <string>
+ #include <list>
+ 
++// The games this program has, which are those the runtime takes mods for. Defined by the recomp.
++extern std::vector<recomp::GameEntry> supported_games;
++
+ namespace recompui {
+     struct ModInstaller {
+         struct Installation {
 diff --git a/recompui/src/composites/ui_mod_menu.cpp b/recompui/src/composites/ui_mod_menu.cpp
 index 02455fd..4683572 100644
 --- a/recompui/src/composites/ui_mod_menu.cpp

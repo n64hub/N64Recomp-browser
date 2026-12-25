@@ -2275,7 +2275,7 @@ RecompFrontend 1381dee RECOMPINPUT_FAST_FORWARD, an option a game turns on (off 
                        that is no N64 button, never while a menu is open. Then 72ca119, its lines moved off
                        the ones games' own patches change, and b5a5002, recompui built with the option too, or the
                        controls page, which it draws, didn't list the input
-RecompFrontend 9b47627 Install Mods, and a drop on the window, refuse a mod whose manifest names a game that isn't in
+RecompFrontend 27e9d86 Install Mods, and a drop on the window, refuse a mod whose manifest names a game that isn't in
                        supported_games: the prompt says which mod and that it is made for another game, and nothing is
                        copied. It was copied into the mods folder and left out of the mod list with a line only in the
                        program's output. A texture pack without a manifest installs as before, and a package holding a
