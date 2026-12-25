@@ -437,7 +437,10 @@ n64hub/RecompFrontend-web           N64Recomp/RecompFrontend recompui on WebGPU,
                                                                   Graphics tab's Texture LOD, Sharp or the
                                                                   console's Original mip-map levels, and its
                                                                   Texture Filtering, each draw's own filter or
-                                                                  every texture at its nearest texel
+                                                                  every texture at its nearest texel; with
+                                                                  RECOMPINPUT_FAST_FORWARD, an option, a
+                                                                  Fast-Forward button to hold, which the game
+                                                                  reads and runs faster by
 n64hub/hlslpp-web                   redorav/hlslpp           fixes to the WebAssembly SIMD backend RT64's
                                                                   CPU-side matrices use with -msimd128
 ```

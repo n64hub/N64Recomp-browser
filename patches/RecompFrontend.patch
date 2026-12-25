@@ -1,8 +1,8 @@
-RecompFrontend: https://github.com/n64hub/RecompFrontend-web 272970f08a20498088a3cb36c16fa0b05dac3570
+RecompFrontend: https://github.com/n64hub/RecompFrontend-web 72ca11985335445c38dd58b44a05fb153d2bc390
 on upstream b2c5c18d73054416c844486611fd2c2b9d8a4927 (tools/export_patches.sh)
 
 diff --git a/recompinput/CMakeLists.txt b/recompinput/CMakeLists.txt
-index 899372b..7976ba9 100644
+index 899372b..e4d473d 100644
 --- a/recompinput/CMakeLists.txt
 +++ b/recompinput/CMakeLists.txt
 @@ -44,6 +44,10 @@ if (WIN32)
@@ -16,7 +16,7 @@ index 899372b..7976ba9 100644
  endif()
  
  target_compile_options(recompinput PRIVATE
-@@ -55,3 +59,32 @@ if (WIN32)
+@@ -55,3 +59,41 @@ if (WIN32)
  endif()
  
  target_link_libraries(recompinput PUBLIC)
@@ -49,6 +49,15 @@ index 899372b..7976ba9 100644
 +if (RECOMPINPUT_RECONNECT_PLAYERS OR RECOMPINPUT_PADS_IN_ORDER OR EMSCRIPTEN)
 +    target_compile_definitions(recompinput PRIVATE RECOMPINPUT_RECONNECT_PLAYERS=1)
 +endif()
++
++# A Fast-Forward input to hold, listed after the N64's on the controls page and saved with them. It starts unbound: a
++# game gives it its defaults (set_default_mapping_for_controller and _keyboard) before the profiles load, reads it with
++# profiles::is_input_held, and runs itself faster while it is held. A file saved before the input existed gives it the
++# defaults. PUBLIC, because it adds to the GameInput enum the headers declare.
++option(RECOMPINPUT_FAST_FORWARD "A Fast-Forward input the player binds and the game reads (profiles::is_input_held)" OFF)
++if (RECOMPINPUT_FAST_FORWARD)
++    target_compile_definitions(recompinput PUBLIC RECOMPINPUT_FAST_FORWARD=1)
++endif()
 diff --git a/recompinput/include/recompinput/input_state.h b/recompinput/include/recompinput/input_state.h
 index 1961e29..0dc0354 100644
 --- a/recompinput/include/recompinput/input_state.h
@@ -77,6 +86,33 @@ index 1961e29..0dc0354 100644
      void set_rumble(int controller_num, bool on);
      void update_rumble();
      bool should_override_keystate(SDL_Scancode key, SDL_Keymod mod);
+diff --git a/recompinput/include/recompinput/input_types.h b/recompinput/include/recompinput/input_types.h
+index f5ed6c0..f19543f 100644
+--- a/recompinput/include/recompinput/input_types.h
++++ b/recompinput/include/recompinput/input_types.h
+@@ -6,6 +6,14 @@
+ #include "json/json.hpp"
+ #include "SDL.h"
+ 
++// RECOMPINPUT_FAST_FORWARD's input, after all the others so that no other's value moves. No button of the N64's: a game
++// reads it with profiles::is_input_held. Not in DEFINE_ALL_INPUTS, whose lines games' own patches add their inputs to.
++#ifdef RECOMPINPUT_FAST_FORWARD
++#define DEFINE_FAST_FORWARD_INPUT() DEFINE_INPUT(FAST_FORWARD, 0, "Fast-Forward")
++#else
++#define DEFINE_FAST_FORWARD_INPUT()
++#endif
++
+ namespace recompinput {
+     #define DEFINE_N64_BUTTON_INPUTS() \
+         DEFINE_INPUT(A, 0x8000, "A") \
+@@ -48,6 +56,7 @@ namespace recompinput {
+     // - This represents what any controller/keyboard can bind to.
+     enum class GameInput {
+         DEFINE_ALL_INPUTS()
++        DEFINE_FAST_FORWARD_INPUT()
+ 
+         COUNT,
+         N64_BUTTON_START = A,
 diff --git a/recompinput/include/recompinput/players.h b/recompinput/include/recompinput/players.h
 index 6c59b61..ec2a157 100644
 --- a/recompinput/include/recompinput/players.h
@@ -96,10 +132,20 @@ index 6c59b61..ec2a157 100644
      struct Player {
          SDL_GameController* controller = nullptr;
 diff --git a/recompinput/include/recompinput/profiles.h b/recompinput/include/recompinput/profiles.h
-index 45bedd1..d6819a0 100644
+index 45bedd1..77582c3 100644
 --- a/recompinput/include/recompinput/profiles.h
 +++ b/recompinput/include/recompinput/profiles.h
-@@ -56,6 +56,9 @@ namespace recompinput {
+@@ -44,6 +44,9 @@ namespace recompinput {
+         InputDevice get_input_profile_device(int profile_index);
+         bool is_input_profile_custom(int profile_index);
+         int get_input_profile_count();
++        // Whether any player holds the input, each on the profiles get_n64_input reads for them, and like it never while
++        // the game's input is off (a menu is open). For an input that is no button of the N64's (GameInput::FAST_FORWARD).
++        bool is_input_held(GameInput input);
+         const std::vector<int> get_indices_for_custom_profiles(InputDevice device);
+         void set_input_profile_for_player(int player_index, int profile_index, InputDevice device);
+         int get_input_profile_for_player(int player_index, InputDevice device);
+@@ -56,6 +59,9 @@ namespace recompinput {
          int get_controller_profile_index_from_sdl_controller(SDL_GameController *game_controller);
          std::string get_mp_keyboard_profile_key(int player_index);
          std::string get_mp_keyboard_profile_name(int player_index);
@@ -561,6 +607,26 @@ index 03ed871..6e48f81 100644
      state.controller = controller;
  }
  
+diff --git a/recompinput/src/input_types.cpp b/recompinput/src/input_types.cpp
+index c6786e6..4e5e507 100644
+--- a/recompinput/src/input_types.cpp
++++ b/recompinput/src/input_types.cpp
+@@ -9,6 +9,7 @@ namespace recompinput {
+ #define DEFINE_INPUT(name, value, readable) readable,
+ static std::array<std::string, num_game_inputs> game_input_names = {
+     DEFINE_ALL_INPUTS()
++    DEFINE_FAST_FORWARD_INPUT()
+ };
+ #undef DEFINE_INPUT
+ 
+@@ -32,6 +33,7 @@ static std::array<std::string, num_game_inputs> game_input_descriptions = get_de
+ #define DEFINE_INPUT(name, value, readable) #name,
+ static const std::array<std::string, num_game_inputs> game_input_enum_names = {
+     DEFINE_ALL_INPUTS()
++    DEFINE_FAST_FORWARD_INPUT()
+ };
+ #undef DEFINE_INPUT
+ 
 diff --git a/recompinput/src/players.cpp b/recompinput/src/players.cpp
 index 08cb3f3..c577d0d 100644
 --- a/recompinput/src/players.cpp
@@ -620,7 +686,7 @@ index 08cb3f3..c577d0d 100644
      auto player_array = PlayerState.get_player_array(temp_player);
      if (!player_array.player_is_assigned(player_index)) {
 diff --git a/recompinput/src/profiles.cpp b/recompinput/src/profiles.cpp
-index c89956e..24d499f 100644
+index c89956e..1de8a44 100644
 --- a/recompinput/src/profiles.cpp
 +++ b/recompinput/src/profiles.cpp
 @@ -93,13 +93,33 @@ namespace recompinput {
@@ -686,7 +752,7 @@ index c89956e..24d499f 100644
              break;
          default:
              assert(false && "Unknown input device.");
-@@ -371,6 +413,50 @@ namespace recompinput {
+@@ -371,6 +413,75 @@ namespace recompinput {
          return "SERIAL_" + guid.serial + "_VID_" + std::to_string(guid.vendor) + "_PID_" + std::to_string(guid.product) +"_VERSION_" + std::to_string(guid.version) +"_CRC16_" + std::to_string(guid.crc16);
      }
  
@@ -722,6 +788,31 @@ index c89956e..24d499f 100644
 +    }
 +#endif
 +
++    bool profiles::is_input_held(GameInput input) {
++        if (recompinput::game_input_disabled()) {
++            return false;
++        }
++        auto held = [&](int player_index, int profile_index) {
++            if (profile_index < 0) {
++                return false;
++            }
++#ifdef RECOMPINPUT_SINGLE_PLAYER_UNTIL_ASSIGNED
++            if (!player_reads_profile(player_index, profile_index)) {
++                return false;
++            }
++#endif
++            return recompinput::get_input_digital(player_index, input_profiles[profile_index].mappings[(size_t)input]);
++        };
++        const bool single_player = players::is_single_player_mode();
++        for (int player_index = 0; player_index < (int)players::get_max_number_of_players(); player_index++) {
++            if (held(player_index, single_player ? get_sp_controller_profile_index() : players_input_profile_indices[player_index].first)
++                || held(player_index, single_player ? get_sp_keyboard_profile_index() : players_input_profile_indices[player_index].second)) {
++                return true;
++            }
++        }
++        return false;
++    }
++
 +    bool profiles::controller_player_has_keyboard(int player_index) {
 +#ifdef RECOMPINPUT_SINGLE_PLAYER_UNTIL_ASSIGNED
 +        if (players::is_single_player_mode() || players::get_player_input_device(player_index) != InputDevice::Controller) {
@@ -737,7 +828,7 @@ index c89956e..24d499f 100644
      bool profiles::get_n64_input(int player_index, uint16_t* buttons_out, float* x_out, float* y_out) {
          uint16_t cur_buttons = 0;
          float cur_x = 0.0f;
-@@ -380,6 +466,11 @@ namespace recompinput {
+@@ -380,6 +491,11 @@ namespace recompinput {
                  if (profile_index < 0) {
                      return;
                  }
@@ -749,7 +840,7 @@ index c89956e..24d499f 100644
  
                  const input_mapping_array &mappings = input_profiles[profile_index].mappings;
                  for (size_t i = 0; i < n64_button_values.size(); i++) {
-@@ -391,6 +482,11 @@ namespace recompinput {
+@@ -391,6 +507,11 @@ namespace recompinput {
                  if (profile_index < 0) {
                      return;
                  }
@@ -761,7 +852,7 @@ index c89956e..24d499f 100644
  
                  const input_mapping_array &mappings = input_profiles[profile_index].mappings;
                  cur_x += recompinput::get_input_analog(player_index, mappings[(size_t)GameInput::X_AXIS_POS]) - recompinput::get_input_analog(player_index, mappings[(size_t)GameInput::X_AXIS_NEG]);
-@@ -415,6 +511,21 @@ namespace recompinput {
+@@ -415,6 +536,21 @@ namespace recompinput {
      }
  
      static void add_input_bindings(json& out, int profile_index, GameInput input) {
@@ -783,7 +874,7 @@ index c89956e..24d499f 100644
          const std::string& input_name = recompinput::get_game_input_enum_name(input);
          json& out_array = out[input_name];
          out_array = json::array();
-@@ -439,6 +550,9 @@ namespace recompinput {
+@@ -439,6 +575,9 @@ namespace recompinput {
              profile["device"] = profiles::get_input_profile_device(i);
              profile["custom"] = profiles::is_input_profile_custom(i);
              profile["mappings"] = json();
