@@ -2185,6 +2185,14 @@ c632767                cleared the thread's flag after starting it and the threa
                        anti-aliasing froze the picture. The constructor now holds the queue's lock while it starts the
                        thread, which takes it once before it sets the flag. Upstream's bug too. c632767 leaves the lines
                        DKR-R's own RT64 patch changes (the same fix) and Rogue Squadron's adds to as upstream's
+rt64 9401402           Framerate Original's present slots (a60599a) across a late frame: the game's rate reads unknown
+                       for the few frames after one, which skipped the slots and started them again; they keep the last
+                       known rate's, for 8 frames at most. And the slots a late frame moved stay moved at 60 Hz too: a
+                       refresh there was past the wait that moved them straight back, so each 3-refresh frame was
+                       followed by one of 1. Five recorded plays of a Mario Party 2 minigame on two displays, at 60 and
+                       120 Hz, their 22,000 frames' draw times through the old rule and the new: 345 frames not up their
+                       2 or 4 refreshes before, 168 after, most of them the late ones. Desktop builds only
+                       (n64hub/mario-party-trinity-recomp#334)
 rt64 2f3b66e,          on rt64-web's branch past-8bd2cf1, for a recomp on rt64 at or past 8bd2cf1, which takes
 42bbd40                rt64-shared.patch (patches/moved.txt): upstream merged into the web at 8dea777, rt64 main at
                        d9817c6 (a5e23b0's message says what it brought: a 16-bit fill rect's coverage, #260;

@@ -1,4 +1,4 @@
-rt64: https://github.com/n64hub/rt64-web c632767773989b34d0f3bd359af8867870670a48
+rt64: https://github.com/n64hub/rt64-web 9401402f0e235b9b81b77b9331f98221ad023c80
 on upstream 5473732a822a4423b5696e7cb18fecc425a59875 (tools/export_patches.sh)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
@@ -9587,7 +9587,7 @@ index e1889e5..3a6cb10 100644
  };
 \ No newline at end of file
 diff --git a/src/hle/rt64_present_queue.cpp b/src/hle/rt64_present_queue.cpp
-index 3227ab1..250c33f 100644
+index 3227ab1..320967e 100644
 --- a/src/hle/rt64_present_queue.cpp
 +++ b/src/hle/rt64_present_queue.cpp
 @@ -7,8 +7,22 @@
@@ -10088,7 +10088,7 @@ index 3227ab1..250c33f 100644
                  }
  
                  ext.sharedResources->interpolatedCondition.notify_all();
-@@ -391,20 +721,227 @@ namespace RT64 {
+@@ -391,21 +721,244 @@ namespace RT64 {
              if (presentFrame && swapChainValid) {
                  // Wait until the approximate time the next present should be at the current intended rate.
                  if ((presentTimestamp != Timestamp()) && (targetRate > 0) && (targetRate > viOriginalRate)) {
@@ -10126,16 +10126,31 @@ index 3227ab1..250c33f 100644
 +                        Timer::preciseSleepUntil(presentTimestamp + std::chrono::nanoseconds(1'000'000'000 / targetRate));
 +                    }
 +#               endif
-                 }
++                }
 +#           if defined(__EMSCRIPTEN__)
 +                else {
 +                    presentSlot = Timestamp();
 +                }
 +#           else
-+                // At the game's own rate, on a display at least half again as fast.
-+                if ((targetRate == 0) && (viOriginalRate > 0) && ((swapChainRate * 2) >= (viOriginalRate * 3))) {
++                // At the game's own rate, on a display at least half again as fast. The rate is unknown (0) while the last
++                // three frames took different numbers of VIs, so for the few after every late frame: those keep the
++                // slots of the rate before it. No more than a few: a game that goes on alternating between frame lengths
++                // has no such rate, and slots a wrong rate apart would hold its frames back.
++                constexpr uint32_t UnknownRateFrames = 8;
++                if (viOriginalRate > 0) {
++                    originalSlotRate = viOriginalRate;
++                    originalSlotUnknown = 0;
+                 }
++                else if (originalSlotUnknown < UnknownRateFrames) {
++                    originalSlotUnknown++;
++                }
++                else {
++                    originalSlotRate = 0;
++                }
++
++                if ((targetRate == 0) && (originalSlotRate > 0) && ((swapChainRate * 2) >= (originalSlotRate * 3))) {
 +                    PhaseTimer phaseTimer(this, PhaseSleep);
-+                    waitForOriginalSlot(viOriginalRate, swapChainRate);
++                    waitForOriginalSlot(originalSlotRate, swapChainRate);
 +                }
 +                else {
 +                    presentSlot = Timestamp();
@@ -10184,8 +10199,8 @@ index 3227ab1..250c33f 100644
 +
 +        ext.sharedResources->interpolatedCondition.notify_all();
 +#   endif
-+    }
-+
+     }
+ 
 +#if !defined(__EMSCRIPTEN__)
 +    // The display's refreshes as the compositor times them (DWM, as the swap chain is windowed): when one is, and their
 +    // period. False where it can't tell, or where its period isn't the swap chain's rate (another display's).
@@ -10261,16 +10276,17 @@ index 3227ab1..250c33f 100644
 +    // 10-15 ms after the others' pace, now and then 35), so the slots stay where a late frame moved them, and the frames
 +    // after it wait that much longer: moved back at the next frame, as they were, each late frame was a refresh too long
 +    // beside one a refresh too short, and the next one late again. Only a frame more than LongSpare before its slot
-+    // moves them back at once (the game's rate isn't the one it reports), and once every frame of the last
-+    // OriginalSlotWindow (2 s at 30) has waited longer than MaxSpare (on the refreshes, a refresh more), they move
-+    // earlier (on the refreshes, by whole ones), so a slow stretch's delay isn't kept.
++    // moves them back at once (the game's rate isn't the one it reports). LongSpare is more than a game frame, since at
++    // 60 Hz the refresh a late frame moves them by is half of one, and the frames already waited some. Once every frame
++    // of the last OriginalSlotWindow (2 s at 30) has waited longer than MaxSpare (on the refreshes, a refresh more), they
++    // move earlier (on the refreshes, by whole ones), so a slow stretch's delay isn't kept.
 +    void PresentQueue::waitForOriginalSlot(uint32_t originalRate, uint32_t swapChainRate) {
 +        using namespace std::chrono_literals;
 +        constexpr std::chrono::nanoseconds Margin = 2ms;
 +        constexpr std::chrono::nanoseconds MaxSpare = 4ms;
 +        constexpr uint32_t OriginalSlotWindow = 60;
 +        const std::chrono::nanoseconds period(1'000'000'000 / originalRate);
-+        const std::chrono::nanoseconds LongSpare = period * 3 / 4;
++        const std::chrono::nanoseconds LongSpare = period * 5 / 4;
 +        const Timestamp drawn = Timer::current();
 +        const std::chrono::nanoseconds spare = std::chrono::duration_cast<std::chrono::nanoseconds>((presentSlot + period) - drawn);
 +        if ((presentSlot == Timestamp()) || (spare <= 0ns) || (spare > LongSpare)) {
@@ -10312,12 +10328,13 @@ index 3227ab1..250c33f 100644
 +
 +            originalSlotCount = 0;
 +        }
-     }
++    }
 +#endif
- 
++
      void PresentQueue::skipInterpolation() {
          {
-@@ -416,6 +953,205 @@ namespace RT64 {
+             std::unique_lock<std::mutex> interpolatedLock(ext.sharedResources->interpolatedMutex);
+@@ -416,6 +969,205 @@ namespace RT64 {
          ext.sharedResources->interpolatedCondition.notify_all();
      }
  
@@ -10523,7 +10540,7 @@ index 3227ab1..250c33f 100644
      void PresentQueue::notifyPresentId(const Present &present) {
          {
              std::scoped_lock<std::mutex> cursorLock(presentIdMutex);
-@@ -446,12 +1182,15 @@ namespace RT64 {
+@@ -446,12 +1198,15 @@ namespace RT64 {
  
          int processCursor = -1;
          bool skipPresent = false;
@@ -10539,7 +10556,7 @@ index 3227ab1..250c33f 100644
                  cursorCondition.wait(cursorLock, [&]() {
                      return (writeCursor != threadCursor) || !presentThreadRunning;
                  });
-@@ -459,7 +1198,23 @@ namespace RT64 {
+@@ -459,7 +1214,23 @@ namespace RT64 {
                  if (presentThreadRunning) {
                      processCursor = threadCursor;
                      threadCursor = (threadCursor + 1) % presents.size();
@@ -10564,7 +10581,7 @@ index 3227ab1..250c33f 100644
                  }
              }
  
-@@ -501,15 +1256,86 @@ namespace RT64 {
+@@ -501,15 +1272,86 @@ namespace RT64 {
                      }
                  }
  
@@ -10654,7 +10671,7 @@ index 3227ab1..250c33f 100644
                      skipInterpolation();
                      notifyPresentId(present);
 diff --git a/src/hle/rt64_present_queue.h b/src/hle/rt64_present_queue.h
-index e08b02c..7b946b1 100644
+index e08b02c..e09a3e9 100644
 --- a/src/hle/rt64_present_queue.h
 +++ b/src/hle/rt64_present_queue.h
 @@ -4,6 +4,10 @@
@@ -10681,7 +10698,7 @@ index e08b02c..7b946b1 100644
      struct WorkloadQueue;
  
      struct PresentQueue {
-@@ -57,6 +63,67 @@ namespace RT64 {
+@@ -57,6 +63,69 @@ namespace RT64 {
          Timestamp presentTimestamp;
          VIHistory viHistory;
          bool presentWaitEnabled = false;
@@ -10706,6 +10723,8 @@ index e08b02c..7b946b1 100644
 +        Timestamp presentSlot;
 +        // waitForOriginalSlot()'s window: the frames in it, and the shortest any of them waited for its slot.
 +        uint32_t originalSlotCount = 0;
++        uint32_t originalSlotRate = 0; // The game's last known rate, which the slots keep for a few frames of an unknown one.
++        uint32_t originalSlotUnknown = 0; // The frames in a row whose rate was unknown.
 +        std::chrono::nanoseconds originalSlotSpare = {};
 +#   if defined(_WIN32)
 +        // refreshTiming()'s, made when there is first more than one display.
@@ -10749,7 +10768,7 @@ index e08b02c..7b946b1 100644
  
          PresentQueue();
          ~PresentQueue();
-@@ -69,6 +136,11 @@ namespace RT64 {
+@@ -69,6 +138,11 @@ namespace RT64 {
          void setup(const External &ext);
          void threadPresent(const Present &present, bool &swapChainValid);
          void skipInterpolation();
