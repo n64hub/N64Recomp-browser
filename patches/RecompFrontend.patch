@@ -1,8 +1,8 @@
-RecompFrontend: https://github.com/n64hub/RecompFrontend-web 72ca11985335445c38dd58b44a05fb153d2bc390
+RecompFrontend: https://github.com/n64hub/RecompFrontend-web b5a50025fc129e2a7d9b1b8f6e59cbdea0dc7b9a
 on upstream b2c5c18d73054416c844486611fd2c2b9d8a4927 (tools/export_patches.sh)
 
 diff --git a/recompinput/CMakeLists.txt b/recompinput/CMakeLists.txt
-index 899372b..e4d473d 100644
+index 899372b..0fdb57e 100644
 --- a/recompinput/CMakeLists.txt
 +++ b/recompinput/CMakeLists.txt
 @@ -44,6 +44,10 @@ if (WIN32)
@@ -16,7 +16,7 @@ index 899372b..e4d473d 100644
  endif()
  
  target_compile_options(recompinput PRIVATE
-@@ -55,3 +59,41 @@ if (WIN32)
+@@ -55,3 +59,43 @@ if (WIN32)
  endif()
  
  target_link_libraries(recompinput PUBLIC)
@@ -53,10 +53,12 @@ index 899372b..e4d473d 100644
 +# A Fast-Forward input to hold, listed after the N64's on the controls page and saved with them. It starts unbound: a
 +# game gives it its defaults (set_default_mapping_for_controller and _keyboard) before the profiles load, reads it with
 +# profiles::is_input_held, and runs itself faster while it is held. A file saved before the input existed gives it the
-+# defaults. PUBLIC, because it adds to the GameInput enum the headers declare.
++# defaults. PUBLIC, because it adds to the GameInput enum the headers declare, and recompui's too, which includes those
++# headers without linking this library: without it the controls page didn't list the input.
 +option(RECOMPINPUT_FAST_FORWARD "A Fast-Forward input the player binds and the game reads (profiles::is_input_held)" OFF)
 +if (RECOMPINPUT_FAST_FORWARD)
 +    target_compile_definitions(recompinput PUBLIC RECOMPINPUT_FAST_FORWARD=1)
++    target_compile_definitions(recompui PUBLIC RECOMPINPUT_FAST_FORWARD=1)
 +endif()
 diff --git a/recompinput/include/recompinput/input_state.h b/recompinput/include/recompinput/input_state.h
 index 1961e29..0dc0354 100644
