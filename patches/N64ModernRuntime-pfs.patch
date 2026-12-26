@@ -1,4 +1,4 @@
-N64ModernRuntime-pfs: https://github.com/n64hub/N64ModernRuntime-web 32470d8345a69e3bd774cc4e2d2044fe84f05776
+N64ModernRuntime-pfs: https://github.com/n64hub/N64ModernRuntime-web 4cb45831f3fe09569c38aec5a451848aa88a5387
 on upstream 6021a7d9f6e970ebdd078951441502343f3b0453 (tools/export_patches.sh)
 
 diff --git a/librecomp/CMakeLists.txt b/librecomp/CMakeLists.txt
@@ -21686,7 +21686,7 @@ index 0000000..be6c588
 +
 +#endif
 diff --git a/ultramodern/src/events.cpp b/ultramodern/src/events.cpp
-index 2f1cfb5..5a6c9bc 100644
+index 2f1cfb5..1093c89 100644
 --- a/ultramodern/src/events.cpp
 +++ b/ultramodern/src/events.cpp
 @@ -17,6 +17,8 @@
@@ -22123,14 +22123,14 @@ index 2f1cfb5..5a6c9bc 100644
          if (events_context.action_queue.wait_dequeue_timed(action, 1ms)) {
              // Determine the action type and act on it
              if (const auto* task_action = std::get_if<SpTaskAction>(&action)) {
-@@ -377,6 +694,7 @@ void gfx_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_re
-                 // TODO hook the parsed event up to the actual parsing point when a callback is added to RT64.
+@@ -378,6 +695,7 @@ void gfx_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_re
                  ultramodern::extensions::on_displaylist_parsed(displaylist);
                  ultramodern::extensions::on_displaylist_completed(displaylist);
-+                ultramodern::game_state::graphics_task_over();
                  // printf("Renderer ProcessDList time: %d us\n", static_cast<u32>(std::chrono::duration_cast<std::chrono::microseconds>(renderer_end - renderer_start).count()));
++                ultramodern::game_state::graphics_task_over();
              }
              else if (const auto* screen_update_action = std::get_if<ScreenUpdateAction>(&action)) {
+                 events_context.vi.update_screen_regs = screen_update_action->regs;
 @@ -395,6 +713,10 @@ void gfx_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_re
              else if (const auto* dummy_workload_action = std::get_if<DummyWorkloadAction>(&action)) {
                  renderer_context->send_dummy_workload(dummy_workload_action->fb_address);

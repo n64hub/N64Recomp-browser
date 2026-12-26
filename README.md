@@ -462,7 +462,7 @@ says are "on every build" or "desktop builds only", and `RT64_STRETCH_CPU_CHANGE
 turns them on, and the Graphics tab's Texture LOD (RecompFrontend 08b3685) and Texture Filtering (RecompFrontend
 4a5780b), on every build, whose defaults, Sharp and Original, are what upstream always does, and the folder a launcher
 names in `RECOMPLAUNCHER_DATA` (RecompFrontend f8fb0c8), used on every desktop build a launcher starts with it, and
-`recomp::game_state` (N64ModernRuntime 06d6e4e), which does nothing until a game asks for it. Each
+`recomp::game_state` (N64ModernRuntime 6b6e17c), which does nothing until a game asks for it. Each
 commit's message says what it does and why.
 
 `patches/` holds each fork as one patch, everything its `main` adds to the upstream commit it is on, so a recomp can
