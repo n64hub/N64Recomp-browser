@@ -2260,6 +2260,9 @@ d450413                thread still run then, and one that read the message queu
                        globals' destructors, and what it registered before recomp::start, don't
 N64ModernRuntime       past-pfs: main merged in at d450413 (the same)
 9f979f2
+N64ModernRuntime       select_rom makes the config folder before it stores the ROM, on every build: a ROM given on the
+7426f31                command line on a first start was taken before anything had made the folder, so its copy wasn't
+                       written and the game said the ROM was missing
 RecompFrontend 36d758b RECOMPINPUT_SINGLE_PLAYER_UNTIL_ASSIGNED: a game that asks for two players or more
                        (set_player_count_range(2, 2) as its 2P mode is chosen) is no single-player game while nobody
                        is assigned, so the UI opens Assign Players for it as upstream's (b560b73) does: Mario Kart
@@ -2281,4 +2284,9 @@ RecompFrontend 27e9d86 Install Mods, and a drop on the window, refuse a mod whos
                        program's output. A texture pack without a manifest installs as before, and a package holding a
                        mod's builds for several games installs the one for this game without a word. Pages install no
                        mods
+RecompFrontend f8fb0c8 RECOMPLAUNCHER_DATA: a game a launcher starts with it (RecompLauncher, Quiver Launcher) keeps its
+                       settings, saves, mods and stored ROM, and RT64's log and inspector layout, in the folder it names,
+                       inside the game's own, ahead of portable.txt and the per-user folder. Read wide on Windows, whose
+                       getenv can't hold every name. Nothing is copied from the old folder; without it nothing changes, and
+                       a page never reads it
 ```
