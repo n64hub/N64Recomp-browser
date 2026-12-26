@@ -1,4 +1,4 @@
-N64ModernRuntime: https://github.com/n64hub/N64ModernRuntime-web 43ef6f00d28d66e617b1c1b0f9a96b1ef7cdbada
+N64ModernRuntime: https://github.com/n64hub/N64ModernRuntime-web 736285dceaa454be1b35176f066a89202f94c397
 on upstream cdf5abbd5026fef5c364c676e4667c45e42b6863 (tools/export_patches.sh)
 
 diff --git a/librecomp/CMakeLists.txt b/librecomp/CMakeLists.txt
@@ -23674,7 +23674,7 @@ index 6e3ed18..4cef0ac 100644
      UltraThreadContext* cur_context = t->context;
      if (cur_context != nullptr) {
 diff --git a/ultramodern/src/timer.cpp b/ultramodern/src/timer.cpp
-index ee26c45..93a1132 100644
+index ee26c45..f7b9714 100644
 --- a/ultramodern/src/timer.cpp
 +++ b/ultramodern/src/timer.cpp
 @@ -1,7 +1,9 @@
@@ -23929,14 +23929,14 @@ index ee26c45..93a1132 100644
  }
  
  extern "C" int osSetTimer(RDRAM_ARG PTR(OSTimer) t_, OSTime countdown, OSTime interval, PTR(OSMesgQueue) mq, OSMesg msg) {
-@@ -192,6 +360,7 @@ extern "C" int osSetTimer(RDRAM_ARG PTR(OSTimer) t_, OSTime countdown, OSTime in
+@@ -188,6 +356,7 @@ extern "C" int osSetTimer(RDRAM_ARG PTR(OSTimer) t_, OSTime countdown, OSTime in
+     } else {
+         t->timestamp = countdown + time_now();
+     }
++    timer_set.store(true, std::memory_order_relaxed);
+     t->interval = interval;
      t->mq = mq;
      t->msg = msg;
- 
-+    timer_set.store(true, std::memory_order_relaxed);
-     timer_context.action_queue.enqueue(AddTimerAction{ t_ });
- 
-     return 0;
 @@ -204,6 +373,30 @@ extern "C" int osStopTimer(RDRAM_ARG PTR(OSTimer) t_) {
      return 0;
  }
