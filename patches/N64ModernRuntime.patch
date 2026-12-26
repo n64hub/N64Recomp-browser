@@ -1,4 +1,4 @@
-N64ModernRuntime: https://github.com/n64hub/N64ModernRuntime-web d45041399b10b0b50b3bd55d4623a5cd53cff9d7
+N64ModernRuntime: https://github.com/n64hub/N64ModernRuntime-web 7426f31d3600613016cb5165ed8b4dfcabcde27c
 on upstream cdf5abbd5026fef5c364c676e4667c45e42b6863 (tools/export_patches.sh)
 
 diff --git a/librecomp/CMakeLists.txt b/librecomp/CMakeLists.txt
@@ -1538,7 +1538,7 @@ index 43509ba..71ee4d9 100644
              recomp::do_rom_read(rdram, rdram_address, physical_addr, size);
  
 diff --git a/librecomp/src/recomp.cpp b/librecomp/src/recomp.cpp
-index 850689d..d3fc74a 100644
+index 850689d..cac5ef4 100644
 --- a/librecomp/src/recomp.cpp
 +++ b/librecomp/src/recomp.cpp
 @@ -1,6 +1,7 @@
@@ -1679,7 +1679,17 @@ index 850689d..d3fc74a 100644
      const recomp::GameEntry& game_entry = find_it->second;
  
      std::vector<uint8_t> rom_data = read_file(rom_path);
-@@ -442,13 +513,9 @@ extern "C" void cop0_status_write(recomp_context* ctx, gpr value) {
+@@ -405,6 +476,9 @@ recomp::RomValidationError recomp::select_rom(const std::filesystem::path& rom_p
+         }
+     }
+ 
++    // A ROM given on the command line is taken before anything else has made the config folder, on a first start.
++    std::error_code ec;
++    std::filesystem::create_directories(config_path, ec);
+     write_file(config_path / game_entry.stored_filename(), rom_data);
+     
+     return recomp::RomValidationError::Good;
+@@ -442,13 +516,9 @@ extern "C" void cop0_status_write(recomp_context* ctx, gpr value) {
          changed &= ~(uint32_t)StatusReg::FR;
      }
  
@@ -1696,7 +1706,7 @@ index 850689d..d3fc74a 100644
      // Update the status register in the context
      ctx->status_reg = new_sr;
  }
-@@ -491,6 +558,25 @@ void run_thread_function(uint8_t* rdram, uint64_t addr, uint64_t sp, uint64_t ar
+@@ -491,6 +561,25 @@ void run_thread_function(uint8_t* rdram, uint64_t addr, uint64_t sp, uint64_t ar
      func(rdram, &ctx);
  }
  
@@ -1722,7 +1732,7 @@ index 850689d..d3fc74a 100644
  void init(uint8_t* rdram, recomp_context* ctx, gpr entrypoint) {
      // Initialize the overlays
      recomp::overlays::init_overlays();
-@@ -552,6 +638,10 @@ std::atomic_bool exited = false;
+@@ -552,6 +641,10 @@ std::atomic_bool exited = false;
  moodycamel::LightweightSemaphore graphics_shutdown_ready;
  
  void ultramodern::quit() {
@@ -1733,7 +1743,7 @@ index 850689d..d3fc74a 100644
      exited.store(true);
      GameStatus desired = GameStatus::None;
      game_status.compare_exchange_strong(desired, GameStatus::Quit);
-@@ -698,6 +788,93 @@ void recomp::mods::set_mod_index(const std::string &mod_game_id, const std::stri
+@@ -698,6 +791,93 @@ void recomp::mods::set_mod_index(const std::string &mod_game_id, const std::stri
      return mod_context->set_mod_index(mod_game_id, mod_id, index);
  }
  
@@ -1827,7 +1837,7 @@ index 850689d..d3fc74a 100644
  bool wait_for_game_started(uint8_t* rdram, recomp_context* context) {
      game_status.wait(GameStatus::None);
  
-@@ -707,6 +884,16 @@ bool wait_for_game_started(uint8_t* rdram, recomp_context* context) {
+@@ -707,6 +887,16 @@ bool wait_for_game_started(uint8_t* rdram, recomp_context* context) {
              {
                  if (!recomp::load_stored_rom(current_game.value())) {
                      ultramodern::error_handling::message_box("Error opening stored ROM! Please restart this program.");
@@ -1844,7 +1854,7 @@ index 850689d..d3fc74a 100644
                  }
  
                  auto find_it = game_roms.find(current_game.value());
-@@ -748,11 +935,25 @@ bool wait_for_game_started(uint8_t* rdram, recomp_context* context) {
+@@ -748,11 +938,25 @@ bool wait_for_game_started(uint8_t* rdram, recomp_context* context) {
                      }
                  }
  
@@ -1870,7 +1880,7 @@ index 850689d..d3fc74a 100644
                  try {
                      game_entry.entrypoint(rdram, context);
                  } catch (ultramodern::thread_terminated& terminated) {
-@@ -910,6 +1111,27 @@ void recomp::start(const recomp::Configuration& cfg) {
+@@ -910,6 +1114,27 @@ void recomp::start(const recomp::Configuration& cfg) {
  
      ultramodern::gfx_callbacks_t gfx_callbacks = cfg.gfx_callbacks;
  
@@ -1898,7 +1908,7 @@ index 850689d..d3fc74a 100644
      ultramodern::gfx_callbacks_t::gfx_data_t gfx_data{};
  
      if (gfx_callbacks.create_gfx) {
-@@ -936,12 +1158,13 @@ void recomp::start(const recomp::Configuration& cfg) {
+@@ -936,12 +1161,13 @@ void recomp::start(const recomp::Configuration& cfg) {
      uint8_t* rdram;
      bool alloc_failed;
  #ifdef _WIN32
@@ -1916,7 +1926,7 @@ index 850689d..d3fc74a 100644
          if (alloc_failed) {
              VirtualFree(rdram, 0, MEM_RELEASE);
          }
-@@ -990,6 +1213,29 @@ void recomp::start(const recomp::Configuration& cfg) {
+@@ -990,6 +1216,29 @@ void recomp::start(const recomp::Configuration& cfg) {
      }
  
      graphics_shutdown_ready.signal();
