@@ -1,4 +1,4 @@
-N64ModernRuntime-pfs: https://github.com/n64hub/N64ModernRuntime-web f144da9cee6b297ecc940a1be7c1d90289396da4
+N64ModernRuntime-pfs: https://github.com/n64hub/N64ModernRuntime-web 01e9676d2e8c8e57b5695df4375b776320c22552
 on upstream 6021a7d9f6e970ebdd078951441502343f3b0453 (tools/export_patches.sh)
 
 diff --git a/librecomp/CMakeLists.txt b/librecomp/CMakeLists.txt
@@ -22954,6 +22954,30 @@ index 9a216f4..ce4fa7f 100644
  // The current game's save directory within the config path.
  const std::u8string save_folder = u8"saves";
  
+diff --git a/ultramodern/src/scheduling.cpp b/ultramodern/src/scheduling.cpp
+index a22f747..cd668d6 100644
+--- a/ultramodern/src/scheduling.cpp
++++ b/ultramodern/src/scheduling.cpp
+@@ -6,11 +6,19 @@ void ultramodern::schedule_running_thread(RDRAM_ARG PTR(OSThread) t_) {
+     TO_PTR(OSThread, t_)->state = OSThreadState::QUEUED;
+ }
+ 
++// Not at the top of the file, where games' own patches to it add theirs.
++#include "ultramodern/coroutines.hpp"
++#include "coroutine_threads.hpp"
++
+ void swap_to_thread(RDRAM_ARG OSThread *to) {
+     debug_printf("[Scheduling] Thread %d giving execution to thread %d\n", TO_PTR(OSThread, ultramodern::this_thread())->id, to->id);
+     // Insert this thread in the running queue.
+     ultramodern::thread_queue_insert(PASS_RDRAM ultramodern::running_queue, ultramodern::this_thread());
+     TO_PTR(OSThread, ultramodern::this_thread())->state = OSThreadState::QUEUED;
++    if (ultramodern::coroutines::enabled()) {
++        ultramodern::coroutine_threads::run(to);
++        return;
++    }
+     // Unpause the target thread and wait for this one to be unpaused.
+     ultramodern::resume_thread_and_wait(PASS_RDRAM to);
+ }
 diff --git a/ultramodern/src/threadqueue.cpp b/ultramodern/src/threadqueue.cpp
 index f9c0fa1..fc59dcf 100644
 --- a/ultramodern/src/threadqueue.cpp
@@ -23028,7 +23052,7 @@ index f9c0fa1..fc59dcf 100644
 +    take(from, running_queue_impl);
 +}
 diff --git a/ultramodern/src/threads.cpp b/ultramodern/src/threads.cpp
-index 6e3ed18..c8be1d9 100644
+index 6e3ed18..9486890 100644
 --- a/ultramodern/src/threads.cpp
 +++ b/ultramodern/src/threads.cpp
 @@ -14,6 +14,9 @@
@@ -23041,7 +23065,7 @@ index 6e3ed18..c8be1d9 100644
  static ultramodern::threads::callbacks_t threads_callbacks;
  
  void ultramodern::threads::set_callbacks(const callbacks_t& callbacks) {
-@@ -147,20 +150,41 @@ void ultramodern::set_native_thread_name(const std::string& name) {
+@@ -147,15 +150,32 @@ void ultramodern::set_native_thread_name(const std::string& name) {
      pthread_setname_np(name.c_str());
  }
  
@@ -23075,16 +23099,7 @@ index 6e3ed18..c8be1d9 100644
      }
  }
  
- void resume_thread(OSThread* t) {
-     debug_printf("[Thread] Resuming execution of thread %d\n", t->id);
-+    if (ultramodern::coroutines::enabled()) {
-+        ultramodern::coroutine_threads::run(t);
-+        return;
-+    }
-     t->context->running.signal();
- }
- 
-@@ -170,6 +194,10 @@ void run_next_thread(RDRAM_ARG1) {
+@@ -170,6 +190,10 @@ void run_next_thread(RDRAM_ARG1) {
      }
  
      OSThread* to_run = TO_PTR(OSThread, ultramodern::thread_queue_pop(PASS_RDRAM ultramodern::running_queue));
@@ -23095,7 +23110,7 @@ index 6e3ed18..c8be1d9 100644
      debug_printf("[Scheduling] Resuming execution of thread %d\n", to_run->id);
      to_run->context->running.signal();
  }
-@@ -237,12 +265,35 @@ extern "C" void osStartThread(RDRAM_ARG PTR(OSThread) t_) {
+@@ -237,12 +261,35 @@ extern "C" void osStartThread(RDRAM_ARG PTR(OSThread) t_) {
  
      // If this is a game thread, insert the new thread into the running queue and then check the running queue.
      if (thread_self) {
@@ -23131,7 +23146,7 @@ index 6e3ed18..c8be1d9 100644
          resume_thread(t);
          //throw ultramodern::thread_terminated{};
      }
-@@ -250,6 +301,10 @@ extern "C" void osStartThread(RDRAM_ARG PTR(OSThread) t_) {
+@@ -250,6 +297,10 @@ extern "C" void osStartThread(RDRAM_ARG PTR(OSThread) t_) {
  
  extern "C" void osCreateThread(RDRAM_ARG PTR(OSThread) t_, OSId id, PTR(thread_func_t) entrypoint, PTR(void) arg, PTR(void) sp, OSPri pri) {
      debug_printf("[os] Create Thread %d\n", id);
@@ -23142,7 +23157,7 @@ index 6e3ed18..c8be1d9 100644
      OSThread *t = TO_PTR(OSThread, t_);
      
      t->next = NULLPTR;
-@@ -276,11 +331,35 @@ extern "C" void osStopThread(RDRAM_ARG PTR(OSThread) t_) {
+@@ -276,11 +327,35 @@ extern "C" void osStopThread(RDRAM_ARG PTR(OSThread) t_) {
      }
      // Check if the thread is stopping itself (arg is null or thread_self).
      if (t_ == thread_self) {
@@ -23178,7 +23193,7 @@ index 6e3ed18..c8be1d9 100644
  }
  
  extern "C" void osDestroyThread(RDRAM_ARG PTR(OSThread) t_) {
-@@ -296,6 +375,10 @@ extern "C" void osDestroyThread(RDRAM_ARG PTR(OSThread) t_) {
+@@ -296,6 +371,10 @@ extern "C" void osDestroyThread(RDRAM_ARG PTR(OSThread) t_) {
      if (t->state != OSThreadState::STOPPED) {
          ultramodern::thread_queue_remove(PASS_RDRAM t->queue, t_);
      }
