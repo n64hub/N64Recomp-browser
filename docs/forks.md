@@ -2194,6 +2194,14 @@ rt64 9401402           Framerate Original's present slots (a60599a) across a lat
                        120 Hz, their 22,000 frames' draw times through the old rule and the new: 345 frames not up their
                        2 or 4 refreshes before, 168 after, most of them the late ones. Desktop builds only
                        (n64hub/mario-party-trinity-recomp#334)
+rt64 6574c72           RT64_GAME_FRAME_WORKLOADS: a game known to end each frame with a workload that draws nothing stays
+                       known so until three frames end otherwise with no eight in a row between, not one, and a frame such a
+                       game left unfinished (no such workload, fewer that draw than the frame before) isn't shown. Mario Party
+                       Trinity's scenes that begin in the framebuffer the last one ended in had their first frame cut at
+                       its first task of three and now and then shown so, and a scene's last frame, left at its first
+                       task, was shown without the black cover over it. Recorded plays: 17 frames cut and 4 unfinished
+                       ones shown in 40,800 before; none cut and none of 3 unfinished ones shown in 32,600 after
+                       (n64hub/mario-party-trinity-recomp#425)
 rt64 2f3b66e,          on rt64-web's branch past-8bd2cf1, for a recomp on rt64 at or past 8bd2cf1, which takes
 42bbd40                rt64-shared.patch (patches/moved.txt): upstream merged into the web at 8dea777, rt64 main at
                        d9817c6 (a5e23b0's message says what it brought: a 16-bit fill rect's coverage, #260;
