@@ -424,7 +424,10 @@ n64hub/N64ModernRuntime-web         N64Recomp/N64ModernRuntime  Emscripten: no l
                                                                   a file-backed Controller Pak in the ports a
                                                                   game's GameEntry names, of the size it asks;
                                                                   Load ROM takes the ROM inside a .zip, .7z,
-                                                                  .gz, .xz or .tar
+                                                                  .gz, .xz or .tar; a running game copied and
+                                                                  put back (librecomp/game_state.hpp), for a
+                                                                  desktop game that offers rewind or save
+                                                                  states
 n64hub/RecompFrontend-web           N64Recomp/RecompFrontend recompui on WebGPU, the canvas as the window,
                                                                   a file picker on a thread of its own, render
                                                                   to RAM as an option and its copy a display
@@ -440,8 +443,10 @@ n64hub/RecompFrontend-web           N64Recomp/RecompFrontend recompui on WebGPU,
                                                                   every texture at its nearest texel; with
                                                                   RECOMPINPUT_FAST_FORWARD, an option, a
                                                                   Fast-Forward button to hold, which the game
-                                                                  reads and runs faster by; settings, saves and
-                                                                  mods in the folder a launcher names in
+                                                                  reads and runs faster by; with
+                                                                  RECOMPINPUT_REWIND, an option, Rewind, Save
+                                                                  State and Load State buttons; settings, saves
+                                                                  and mods in the folder a launcher names in
                                                                   RECOMPLAUNCHER_DATA
 n64hub/hlslpp-web                   redorav/hlslpp           fixes to the WebAssembly SIMD backend RT64's
                                                                   CPU-side matrices use with -msimd128
@@ -456,7 +461,8 @@ change nothing there, fixes to bugs a desktop build has too (a crash, a hang, a 
 says are "on every build" or "desktop builds only", and `RT64_STRETCH_CPU_CHANGES` and `RT64_SUBPIXEL_TEXRECTS`, off on every build until a game
 turns them on, and the Graphics tab's Texture LOD (RecompFrontend 08b3685) and Texture Filtering (RecompFrontend
 4a5780b), on every build, whose defaults, Sharp and Original, are what upstream always does, and the folder a launcher
-names in `RECOMPLAUNCHER_DATA` (RecompFrontend f8fb0c8), used on every desktop build a launcher starts with it. Each
+names in `RECOMPLAUNCHER_DATA` (RecompFrontend f8fb0c8), used on every desktop build a launcher starts with it, and
+`recomp::game_state` (N64ModernRuntime 6b6e17c), which does nothing until a game asks for it. Each
 commit's message says what it does and why.
 
 `patches/` holds each fork as one patch, everything its `main` adds to the upstream commit it is on, so a recomp can

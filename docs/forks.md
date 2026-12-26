@@ -41,11 +41,12 @@ on too),
 build turns on), `RECOMPINPUT_SINGLE_PLAYER_UNTIL_ASSIGNED` (RecompFrontend bf01590) and
 `RECOMPINPUT_RECONNECT_PLAYERS` (RecompFrontend 9fc3d68, on with `RECOMPINPUT_PADS_IN_ORDER` too).
 
-Six are off with Emscripten too, on only where a game turns them on: `RT64_DRAW_LINES` (rt64 73a58f0, 18066b5) and
+Seven are off with Emscripten too, on only where a game turns them on: `RT64_DRAW_LINES` (rt64 73a58f0, 18066b5) and
 `RT64_FILTER_BY_ALPHA` (rt64 11878b7, 18066b5), which Mario Party 3 turns on, `RT64_RDP_DECAL_TOLERANCE` (rt64
 bbc5ba1) and `RT64_DROP_CPU_WRITTEN_FRAMEBUFFERS` (rt64 61a544e, ac925ce, fc37405), which Mario Party does,
-`RT64_SLERP_CAMERA_ROTATION` (rt64 bfdb651), which Turok 2 does, and `RECOMPINPUT_FAST_FORWARD` (RecompFrontend
-1381dee), which the three Mario Parties do.
+`RT64_SLERP_CAMERA_ROTATION` (rt64 bfdb651), which Turok 2 does, `RECOMPINPUT_FAST_FORWARD` (RecompFrontend
+1381dee), which the three Mario Parties do, and `RECOMPINPUT_REWIND` (RecompFrontend 9306e4f), which they do on the
+desktop.
 
 CI and the pages build none of these for Windows, so an option a game's desktop build turns on meets Windows' headers
 only in that game's Windows build, which is played before it lands. Those headers define `far` and `near` as nothing:
@@ -2271,6 +2272,18 @@ N64ModernRuntime       past-pfs: main merged in at d450413 (the same)
 N64ModernRuntime       select_rom makes the config folder before it stores the ROM, on every build: a ROM given on the
 7426f31                command line on a first start was taken before anything had made the folder, so its copy wasn't
                        written and the game said the ROM was missing
+N64ModernRuntime       recomp::game_state: a running game copied and put back, for a game that offers rewind or save
+6b6e17c                states (librecomp/game_state.hpp). A game asks for it before it starts
+                       (ultramodern::coroutines::request), and its threads are then coroutines on one host thread, whose
+                       stacks can be copied; without it they are the host threads they were. It gives the parts of rdram
+                       a copy holds and the runtime's own state (threads, timers, messages, loaded overlays, the save);
+                       the game keeps the copies and says when. Mods' state outside rdram isn't in it, and there are no
+                       coroutines on the web
+N64ModernRuntime       recomp::game_state::written_pages: the pages of rdram written since the last call, so a copy
+26dac68                compares only those (GetWriteWatch on Windows, userfaultfd and PAGEMAP_SCAN on Linux 6.7 and
+                       newer). False where the system can't tell, and the game compares all of it
+N64ModernRuntime       past-pfs: main merged in at 26dac68 (the same); the save's part is in ultramodern's save.cpp
+4cb4583
 RecompFrontend 36d758b RECOMPINPUT_SINGLE_PLAYER_UNTIL_ASSIGNED: a game that asks for two players or more
                        (set_player_count_range(2, 2) as its 2P mode is chosen) is no single-player game while nobody
                        is assigned, so the UI opens Assign Players for it as upstream's (b560b73) does: Mario Kart
@@ -2298,4 +2311,8 @@ RecompFrontend f8fb0c8 RECOMPLAUNCHER_DATA: a game a launcher starts with it (Re
                        getenv can't hold every name. Nothing is copied from the old folder; without it nothing changes, and
                        a page never reads it. Then b997e2f, its declaration moved off a line Space Station Silicon Valley's
                        own patches change
+RecompFrontend 9306e4f RECOMPINPUT_REWIND, an option a game turns on (off on the desktop and the web alike): Rewind, Save
+                       State and Load State inputs, listed after the N64's and Fast-Forward on the controls page, saved
+                       with them and last in the GameInput enum. They start unbound, as Fast-Forward does, and the game
+                       does what they ask
 ```
