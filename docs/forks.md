@@ -2288,5 +2288,6 @@ RecompFrontend f8fb0c8 RECOMPLAUNCHER_DATA: a game a launcher starts with it (Re
                        settings, saves, mods and stored ROM, and RT64's log and inspector layout, in the folder it names,
                        inside the game's own, ahead of portable.txt and the per-user folder. Read wide on Windows, whose
                        getenv can't hold every name. Nothing is copied from the old folder; without it nothing changes, and
-                       a page never reads it
+                       a page never reads it. Then b997e2f, its declaration moved off a line Space Station Silicon Valley's
+                       own patches change
 ```
