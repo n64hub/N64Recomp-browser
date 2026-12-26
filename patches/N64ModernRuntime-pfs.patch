@@ -1,4 +1,4 @@
-N64ModernRuntime-pfs: https://github.com/n64hub/N64ModernRuntime-web 41093e07865ffe653dc21924585ae5b7ad0f0e91
+N64ModernRuntime-pfs: https://github.com/n64hub/N64ModernRuntime-web 9194a7f7f980eaf929537ecb62a5dd94201c02f8
 on upstream 6021a7d9f6e970ebdd078951441502343f3b0453 (tools/export_patches.sh)
 
 diff --git a/librecomp/CMakeLists.txt b/librecomp/CMakeLists.txt
@@ -381,7 +381,7 @@ index 748558c..075a601 100644
  
 diff --git a/librecomp/include/librecomp/written_pages.hpp b/librecomp/include/librecomp/written_pages.hpp
 new file mode 100644
-index 0000000..e23bc2a
+index 0000000..fbc722a
 --- /dev/null
 +++ b/librecomp/include/librecomp/written_pages.hpp
 @@ -0,0 +1,17 @@
@@ -395,9 +395,9 @@ index 0000000..e23bc2a
 +
 +namespace recomp::written_pages {
 +
-+// Whether track_writes was called: Windows must be told as RDRAM is reserved.
-+bool tracked();
-+void set_memory(uint8_t* rdram, size_t size);
++// RDRAM as recomp.cpp has just reserved it (`reserved` bytes, the first `size` of them committed), and as the game is to
++// use it: where track_writes was called, Windows must be told as memory is reserved, so another takes its place.
++uint8_t* set_memory(uint8_t* rdram, size_t size, size_t reserved);
 +
 +} // namespace recomp::written_pages
 +
@@ -1112,7 +1112,7 @@ index 67cd86d..70a7c20 100644
              recomp::do_rom_read(rdram, rdram_address, physical_addr, size);
  
 diff --git a/librecomp/src/recomp.cpp b/librecomp/src/recomp.cpp
-index 84025bb..afa262a 100644
+index 84025bb..938886f 100644
 --- a/librecomp/src/recomp.cpp
 +++ b/librecomp/src/recomp.cpp
 @@ -1,6 +1,7 @@
@@ -1602,7 +1602,7 @@ index 84025bb..afa262a 100644
      ultramodern::gfx_callbacks_t::gfx_data_t gfx_data{};
  
      if (gfx_callbacks.create_gfx) {
-@@ -809,12 +1121,17 @@ void recomp::start(const recomp::Configuration& cfg) {
+@@ -809,12 +1121,13 @@ void recomp::start(const recomp::Configuration& cfg) {
      uint8_t* rdram;
      bool alloc_failed;
  #ifdef _WIN32
@@ -1610,11 +1610,7 @@ index 84025bb..afa262a 100644
 -    DWORD old_protect = 0;
 +    // Reserve the whole range and commit only the memory size: committed pages count against Windows' commit limit
 +    // even when they can't be accessed, and reserved ones fault on access just the same.
-+    const DWORD watch = recomp::written_pages::tracked() ? MEM_WRITE_WATCH : 0;
-+    rdram = reinterpret_cast<uint8_t*>(VirtualAlloc(nullptr, allocation_size, MEM_RESERVE | watch, PAGE_NOACCESS));
-+    if (rdram == nullptr && watch != 0) {
-+        rdram = reinterpret_cast<uint8_t*>(VirtualAlloc(nullptr, allocation_size, MEM_RESERVE, PAGE_NOACCESS));
-+    }
++    rdram = reinterpret_cast<uint8_t*>(VirtualAlloc(nullptr, allocation_size, MEM_RESERVE, PAGE_NOACCESS));
      alloc_failed = (rdram == nullptr);
      if (!alloc_failed) {
 -        // VirtualProtect returns 0 on failure.
@@ -1624,15 +1620,15 @@ index 84025bb..afa262a 100644
          if (alloc_failed) {
              VirtualFree(rdram, 0, MEM_RELEASE);
          }
-@@ -835,6 +1152,7 @@ void recomp::start(const recomp::Configuration& cfg) {
+@@ -835,6 +1148,7 @@ void recomp::start(const recomp::Configuration& cfg) {
          ultramodern::error_handling::message_box("Failed to allocate memory!");
          return;
      }
-+    recomp::written_pages::set_memory(rdram, mem_size);
++    rdram = recomp::written_pages::set_memory(rdram, mem_size, allocation_size);
  
      recomp::register_heap_exports();
      recomp::mods::register_config_exports();
-@@ -853,6 +1171,8 @@ void recomp::start(const recomp::Configuration& cfg) {
+@@ -853,6 +1167,8 @@ void recomp::start(const recomp::Configuration& cfg) {
          while (!wait_for_game_started(rdram, &context)) {}
      }, window_handle, rdram};
  
@@ -1641,7 +1637,7 @@ index 84025bb..afa262a 100644
      while (!exited) {
          ultramodern::sleep_milliseconds(1);
          if (gfx_callbacks.update_gfx != nullptr) {
-@@ -861,6 +1181,29 @@ void recomp::start(const recomp::Configuration& cfg) {
+@@ -861,6 +1177,29 @@ void recomp::start(const recomp::Configuration& cfg) {
      }
  
      graphics_shutdown_ready.signal();
@@ -2172,10 +2168,10 @@ index ae0f44f..7eff56f 100644
  extern "C" void osSpTaskYielded_recomp(uint8_t* rdram, recomp_context* ctx) {
 diff --git a/librecomp/src/written_pages.cpp b/librecomp/src/written_pages.cpp
 new file mode 100644
-index 0000000..632a06e
+index 0000000..a212701
 --- /dev/null
 +++ b/librecomp/src/written_pages.cpp
-@@ -0,0 +1,149 @@
+@@ -0,0 +1,158 @@
 +#include "librecomp/game_state.hpp"
 +
 +// recomp::game_state::written_pages: which of RDRAM's pages were written, as the system keeps count of it. Comparing all
@@ -2203,13 +2199,22 @@ index 0000000..632a06e
 +    tracked = true;
 +}
 +
-+bool recomp::written_pages::tracked() {
-+    return ::tracked;
-+}
-+
-+void recomp::written_pages::set_memory(uint8_t* rdram, size_t size) {
++uint8_t* recomp::written_pages::set_memory(uint8_t* rdram, size_t size, [[maybe_unused]] size_t reserved) {
++#if defined(_WIN32)
++    if (tracked) {
++        void* const watched = VirtualAlloc(nullptr, reserved, MEM_RESERVE | MEM_WRITE_WATCH, PAGE_NOACCESS);
++        if (watched != nullptr && VirtualAlloc(watched, size, MEM_COMMIT, PAGE_READWRITE) != nullptr) {
++            VirtualFree(rdram, 0, MEM_RELEASE);
++            rdram = static_cast<uint8_t*>(watched);
++        }
++        else if (watched != nullptr) {
++            VirtualFree(watched, 0, MEM_RELEASE);
++        }
++    }
++#endif
 +    memory = rdram;
 +    memory_size = size;
++    return rdram;
 +}
 +
 +#if defined(_WIN32)

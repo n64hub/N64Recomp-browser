@@ -2280,10 +2280,10 @@ N64ModernRuntime       recomp::game_state: a running game copied and put back, f
                        the game keeps the copies and says when. Mods' state outside rdram isn't in it, and there are no
                        coroutines on the web
 N64ModernRuntime       recomp::game_state::written_pages: the pages of rdram written since the last call, so a copy
-736285d                compares only those (GetWriteWatch on Windows, userfaultfd and PAGEMAP_SCAN on Linux 6.7 and
+7c34ce9                compares only those (GetWriteWatch on Windows, userfaultfd and PAGEMAP_SCAN on Linux 6.7 and
                        newer). False where the system can't tell, and the game compares all of it
-N64ModernRuntime       past-pfs: main merged in at 736285d (the same); the save's part is in ultramodern's save.cpp
-41093e0
+N64ModernRuntime       past-pfs: main merged in at 7c34ce9 (the same); the save's part is in ultramodern's save.cpp
+9194a7f
 RecompFrontend 36d758b RECOMPINPUT_SINGLE_PLAYER_UNTIL_ASSIGNED: a game that asks for two players or more
                        (set_player_count_range(2, 2) as its 2P mode is chosen) is no single-player game while nobody
                        is assigned, so the UI opens Assign Players for it as upstream's (b560b73) does: Mario Kart
