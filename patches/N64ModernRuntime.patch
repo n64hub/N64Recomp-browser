@@ -1,4 +1,4 @@
-N64ModernRuntime: https://github.com/n64hub/N64ModernRuntime-web 19dde775320742af08ccda0df44b4d5ff4b07a1b
+N64ModernRuntime: https://github.com/n64hub/N64ModernRuntime-web 43ef6f00d28d66e617b1c1b0f9a96b1ef7cdbada
 on upstream cdf5abbd5026fef5c364c676e4667c45e42b6863 (tools/export_patches.sh)
 
 diff --git a/librecomp/CMakeLists.txt b/librecomp/CMakeLists.txt
@@ -21574,10 +21574,10 @@ index 3198be0..212234e 100644
  
 diff --git a/ultramodern/src/coroutine_threads.cpp b/ultramodern/src/coroutine_threads.cpp
 new file mode 100644
-index 0000000..3770550
+index 0000000..7dca77d
 --- /dev/null
 +++ b/ultramodern/src/coroutine_threads.cpp
-@@ -0,0 +1,146 @@
+@@ -0,0 +1,154 @@
 +#include "coroutine_threads.hpp"
 +
 +#include <atomic>
@@ -21649,7 +21649,7 @@ index 0000000..3770550
 +
 +} // namespace
 +
-+void ultramodern::coroutine_threads::create(RDRAM_ARG PTR(OSThread) t_, PTR(thread_func_t) entrypoint, PTR(void) arg) {
++void ultramodern::coroutine_threads::create(RDRAM_ARG PTR(OSThread) t_, OSId id, PTR(thread_func_t) entrypoint, PTR(void) arg, PTR(void) sp, OSPri pri) {
 +    game_rdram = rdram;
 +    Thread* free = nullptr;
 +    for (Thread& thread : table.each) {
@@ -21667,7 +21667,15 @@ index 0000000..3770550
 +    }
 +    const int coroutine = coroutines::make(thread_main, free);
 +    *free = { true, t_, entrypoint, arg, coroutine, coroutine };
-+    TO_PTR(OSThread, t_)->context = reinterpret_cast<UltraThreadContext*>(free);
++
++    OSThread* t = TO_PTR(OSThread, t_);
++    t->next = NULLPTR;
++    t->queue = NULLPTR;
++    t->priority = pri;
++    t->id = id;
++    t->state = OSThreadState::STOPPED;
++    t->sp = sp - 0x10; // Set up the first stack frame
++    t->context = reinterpret_cast<UltraThreadContext*>(free);
 +}
 +
 +void ultramodern::coroutine_threads::start_first(RDRAM_ARG PTR(OSThread) t) {
@@ -21726,10 +21734,10 @@ index 0000000..3770550
 +}
 diff --git a/ultramodern/src/coroutine_threads.hpp b/ultramodern/src/coroutine_threads.hpp
 new file mode 100644
-index 0000000..7df1ffd
+index 0000000..f4fc28b
 --- /dev/null
 +++ b/ultramodern/src/coroutine_threads.hpp
-@@ -0,0 +1,32 @@
+@@ -0,0 +1,33 @@
 +#ifndef __ULTRAMODERN_COROUTINE_THREADS_HPP__
 +#define __ULTRAMODERN_COROUTINE_THREADS_HPP__
 +
@@ -21743,7 +21751,8 @@ index 0000000..7df1ffd
 +
 +namespace ultramodern::coroutine_threads {
 +
-+void create(RDRAM_ARG PTR(OSThread) t, PTR(thread_func_t) entrypoint, PTR(void) arg);
++// osCreateThread.
++void create(RDRAM_ARG PTR(OSThread) t, OSId id, PTR(thread_func_t) entrypoint, PTR(void) arg, PTR(void) sp, OSPri pri);
 +// The first thread the game starts, from its entrypoint: starts the host thread that runs them all from then on.
 +void start_first(RDRAM_ARG PTR(OSThread) t);
 +// Gives the turn to `to` and returns when the calling thread gets its next.
@@ -22221,18 +22230,18 @@ index 0000000..be6c588
 +
 +#endif
 diff --git a/ultramodern/src/events.cpp b/ultramodern/src/events.cpp
-index 17d7a47..e72fa09 100644
+index 17d7a47..e5878b9 100644
 --- a/ultramodern/src/events.cpp
 +++ b/ultramodern/src/events.cpp
-@@ -14,6 +14,8 @@
- #include "ultramodern/ultra64.h"
- #include "ultramodern/ultramodern.hpp"
- #include "ultramodern/extensions.h"
+@@ -10,6 +10,8 @@
+ #include <cstring>
+ 
+ #include "blockingconcurrentqueue.h"
 +#include "ultramodern/game_state.hpp"
 +#include "game_state_parts.hpp"
  
- #include "ultramodern/rsp.hpp"
- #include "ultramodern/renderer_context.hpp"
+ #include "ultramodern/ultra64.h"
+ #include "ultramodern/ultramodern.hpp"
 @@ -39,7 +41,11 @@ struct DummyWorkloadAction {
      int32_t fb_address;
  };
@@ -22304,7 +22313,7 @@ index 17d7a47..e72fa09 100644
              ViState* next_state = get_next_state();
              const OSViMode* next_mode = next_state->mode;
              if (next_mode == nullptr) {
-@@ -137,9 +186,22 @@ static struct {
+@@ -137,9 +186,13 @@ static struct {
      // The same message queue may be used for multiple events, so share a mutex for all of them
      std::mutex message_mutex;
      uint8_t* rdram;
@@ -22316,19 +22325,10 @@ index 17d7a47..e72fa09 100644
 +    OSTask last_sp_task{};
 +    moodycamel::LightweightSemaphore sp_tasks_done{};
 +    moodycamel::LightweightSemaphore lists_done{};
-+    // What the game still waits for, for a copy of its state (game_state.hpp): the RSP tasks and graphics tasks queued or
-+    // in hand, and under message_mutex how many of the graphics tasks' RSP and RDP dones haven't gone yet.
-+    std::atomic<int32_t> rsp_tasks_left = 0;
-+    std::atomic<int32_t> graphics_tasks_left = 0;
-+    int32_t graphics_sp_left = 0;
-+    int32_t graphics_dp_left = 0;
-+    // The two as they were when the messages were last delivered for a copy (settle_for_copy).
-+    int32_t copy_sp_left = 0;
-+    int32_t copy_dp_left = 0;
  } events_context{};
  
  ultramodern::renderer::ViRegs* ultramodern::renderer::get_vi_regs() {
-@@ -180,6 +242,195 @@ uint64_t total_vis = 0;
+@@ -180,6 +233,195 @@ uint64_t total_vis = 0;
  
  
  extern std::atomic_bool exited;
@@ -22524,7 +22524,7 @@ index 17d7a47..e72fa09 100644
  extern moodycamel::LightweightSemaphore graphics_shutdown_ready;
  
  void set_dummy_vi(bool odd);
-@@ -209,10 +460,31 @@ void vi_thread_func() {
+@@ -209,10 +451,31 @@ void vi_thread_func() {
              // printf("Skipping the next VI wait\n");
              next = std::chrono::high_resolution_clock::now();
          }
@@ -22556,7 +22556,7 @@ index 17d7a47..e72fa09 100644
          if (new_total_vis > total_vis + 1) {
              //printf("Skipped % " PRId64 " frames in VI interupt thread!\n", new_total_vis - total_vis - 1);
          }
-@@ -227,12 +499,20 @@ void vi_thread_func() {
+@@ -227,12 +490,20 @@ void vi_thread_func() {
              events_context.action_queue.enqueue(DummyWorkloadAction{events_context.vi.get_next_state()->framebuffer});
          }
  
@@ -22577,7 +22577,7 @@ index 17d7a47..e72fa09 100644
  
          // If the game has started, handle sending VI and AI events.
          if (ultramodern::is_game_started()) {
-@@ -257,18 +537,39 @@ void vi_thread_func() {
+@@ -257,17 +528,34 @@ void vi_thread_func() {
          if (events_callbacks.vi_callback != nullptr) {
              events_callbacks.vi_callback();
          }
@@ -22596,10 +22596,8 @@ index 17d7a47..e72fa09 100644
 +#endif
 +
      uint8_t* rdram = events_context.rdram;
++    const auto counted = ultramodern::game_state::sp_done(std::this_thread::get_id() == events_context.sp.task_thread.get_id());
      std::lock_guard lock{ events_context.message_mutex };
-+    if (std::this_thread::get_id() != events_context.sp.task_thread.get_id() && events_context.graphics_sp_left > 0) {
-+        events_context.graphics_sp_left--;
-+    }
      ultramodern::enqueue_external_message_src(events_context.sp.mq, events_context.sp.msg, false, ultramodern::EventMessageSource::Sp);
  }
  
@@ -22610,14 +22608,11 @@ index 17d7a47..e72fa09 100644
 +    }
 +
      uint8_t* rdram = events_context.rdram;
++    const auto counted = ultramodern::game_state::dp_done();
      std::lock_guard lock{ events_context.message_mutex };
-+    if (events_context.graphics_dp_left > 0) {
-+        events_context.graphics_dp_left--;
-+    }
      ultramodern::enqueue_external_message_src(events_context.dp.mq, events_context.dp.msg, false, ultramodern::EventMessageSource::Dp);
  }
- 
-@@ -287,6 +588,18 @@ void task_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_r
+@@ -287,6 +575,18 @@ void task_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_r
          if (task == nullptr) {
              return;
          }
@@ -22636,15 +22631,7 @@ index 17d7a47..e72fa09 100644
  
          if (!ultramodern::rsp::run_task(PASS_RDRAM task)) {
              fprintf(stderr, "Failed to execute task type: %" PRIu32 "\n", task->t.type);
-@@ -295,6 +608,7 @@ void task_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_r
- 
-         // Tell the game that the RSP has completed
-         sp_complete();
-+        events_context.rsp_tasks_left--;
-     }
- }
- 
-@@ -327,6 +641,15 @@ void ultramodern::trigger_config_action() {
+@@ -327,6 +627,15 @@ void ultramodern::trigger_config_action() {
      events_context.action_queue.enqueue(UpdateConfigAction{});
  }
  
@@ -22660,7 +22647,7 @@ index 17d7a47..e72fa09 100644
  std::atomic<ultramodern::renderer::SetupResult> renderer_setup_result = ultramodern::renderer::SetupResult::Success;
  std::atomic<ultramodern::renderer::GraphicsApi> renderer_chosen_api = ultramodern::renderer::GraphicsApi::Auto;
  
-@@ -361,6 +684,9 @@ void gfx_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_re
+@@ -361,6 +670,9 @@ void gfx_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_re
      while (!exited) {
          // Try to pull an action from the queue
          Action action;
@@ -22670,15 +22657,15 @@ index 17d7a47..e72fa09 100644
          if (events_context.action_queue.wait_dequeue_timed(action, 1ms)) {
              // Determine the action type and act on it
              if (const auto* task_action = std::get_if<SpTaskAction>(&action)) {
-@@ -382,6 +708,7 @@ void gfx_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_re
+@@ -382,6 +694,7 @@ void gfx_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_re
                  // TODO hook the parsed event up to the actual parsing point when a callback is added to RT64.
                  ultramodern::extensions::on_displaylist_parsed(displaylist);
                  ultramodern::extensions::on_displaylist_completed(displaylist);
-+                events_context.graphics_tasks_left--;
++                ultramodern::game_state::graphics_task_over();
                  // printf("Renderer ProcessDList time: %d us\n", static_cast<u32>(std::chrono::duration_cast<std::chrono::microseconds>(renderer_end - renderer_start).count()));
              }
              else if (const auto* screen_update_action = std::get_if<ScreenUpdateAction>(&action)) {
-@@ -400,6 +727,10 @@ void gfx_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_re
+@@ -400,6 +713,10 @@ void gfx_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_re
              else if (const auto* dummy_workload_action = std::get_if<DummyWorkloadAction>(&action)) {
                  renderer_context->send_dummy_workload(dummy_workload_action->fb_address);
              }
@@ -22689,7 +22676,7 @@ index 17d7a47..e72fa09 100644
          }
      }
  
-@@ -459,9 +790,136 @@ void set_dummy_vi(bool odd) {
+@@ -459,9 +776,135 @@ void set_dummy_vi(bool odd) {
      }
  }
  
@@ -22705,16 +22692,13 @@ index 17d7a47..e72fa09 100644
 +            }
 +        }
 +    }
++    game_state::forget_tasks();
 +
 +    std::lock_guard lock{ events_context.message_mutex };
 +    events_context.sp.mq = NULLPTR;
 +    events_context.dp.mq = NULLPTR;
 +    events_context.ai.mq = NULLPTR;
 +    events_context.si.mq = NULLPTR;
-+    events_context.rsp_tasks_left = 0;
-+    events_context.graphics_tasks_left = 0;
-+    events_context.graphics_sp_left = 0;
-+    events_context.graphics_dp_left = 0;
 +
 +    // The dummy mode and framebuffer, as the VI thread shows them before a game starts (set_dummy_vi).
 +    std::lock_guard vi_lock{ events_context.vi.update_mutex };
@@ -22726,20 +22710,22 @@ index 17d7a47..e72fa09 100644
 +    return true;
 +}
 +
++// The tasks left as the messages were last delivered for a copy (settle_for_copy).
++static ultramodern::game_state::TasksLeft copy_left{};
++
 +void ultramodern::game_state::settle_for_copy(RDRAM_ARG1) {
-+    while (events_context.rsp_tasks_left != 0 && !exited) {
++    while (tasks_left().rsp != 0 && !exited) {
 +        std::this_thread::yield();
 +    }
 +    // Every message sent by now is in RDRAM after this, and every one after it is counted in a copy as still to come. The
 +    // VI's isn't: the next VI sends another.
++    const auto held = hold_tasks(copy_left);
 +    std::lock_guard lock{ events_context.message_mutex };
 +    deliver_messages(PASS_RDRAM1);
-+    events_context.copy_sp_left = events_context.graphics_sp_left;
-+    events_context.copy_dp_left = events_context.graphics_dp_left;
 +}
 +
 +void ultramodern::game_state::settle_for_put_back() {
-+    while ((events_context.rsp_tasks_left != 0 || events_context.graphics_tasks_left != 0) && !exited) {
++    for (TasksLeft left = tasks_left(); (left.rsp != 0 || left.graphics != 0) && !exited; left = tasks_left()) {
 +        std::this_thread::sleep_for(std::chrono::microseconds(100));
 +    }
 +}
@@ -22766,7 +22752,7 @@ index 17d7a47..e72fa09 100644
 +        events_context.vi.cur_state, events_context.vi.field,
 +        { events_context.vi.states[0], events_context.vi.states[1] }, events_context.vi.regs,
 +        { sp.mq, dp.mq, ai.mq, si.mq }, { sp.msg, dp.msg, ai.msg, si.msg },
-+        events_context.copy_sp_left, events_context.copy_dp_left });
++        copy_left.graphics_sp, copy_left.graphics_dp });
 +}
 +
 +void ultramodern::game_state::put_back_events(const uint8_t*& from) {
@@ -22826,30 +22812,12 @@ index 17d7a47..e72fa09 100644
  }
  
  extern "C" void osViSetMode(RDRAM_ARG PTR(OSViMode) mode_) {
-@@ -567,10 +1025,17 @@ void ultramodern::submit_rsp_task(RDRAM_ARG PTR(OSTask) task_) {
- 
-     // Send gfx tasks to the graphics action queue
-     if (task->t.type == M_GFXTASK) {
-+        {
-+            std::lock_guard lock{ events_context.message_mutex };
-+            events_context.graphics_sp_left++;
-+            events_context.graphics_dp_left++;
-+        }
-+        events_context.graphics_tasks_left++;
-         events_context.action_queue.enqueue(SpTaskAction{ *task });
-     }
-     // Set all other tasks as the RSP task
-     else {
-+        events_context.rsp_tasks_left++;
-         events_context.sp_task_queue.enqueue(task);
-     }
- }
 diff --git a/ultramodern/src/game_state.cpp b/ultramodern/src/game_state.cpp
 new file mode 100644
-index 0000000..d8cbc7f
+index 0000000..3795426
 --- /dev/null
 +++ b/ultramodern/src/game_state.cpp
-@@ -0,0 +1,36 @@
+@@ -0,0 +1,88 @@
 +#include "ultramodern/game_state.hpp"
 +
 +#include "coroutine_threads.hpp"
@@ -22857,6 +22825,58 @@ index 0000000..d8cbc7f
 +#include "ultramodern/coroutines.hpp"
 +
 +namespace coroutines = ultramodern::coroutines;
++
++static ultramodern::game_state::TasksLeft left{};
++// Taken before the events' message mutex.
++static std::mutex left_mutex;
++
++static std::unique_lock<std::mutex> count_done(int32_t& count) {
++    std::unique_lock lock{ left_mutex };
++    // One nobody told of may be done too (a game's own osSpTaskStartGo).
++    if (count > 0) {
++        count--;
++    }
++    return lock;
++}
++
++ultramodern::game_state::TasksLeft ultramodern::game_state::tasks_left() {
++    std::lock_guard lock{ left_mutex };
++    return left;
++}
++
++std::unique_lock<std::mutex> ultramodern::game_state::hold_tasks(TasksLeft& left_) {
++    std::unique_lock lock{ left_mutex };
++    left_ = left;
++    return lock;
++}
++
++void ultramodern::game_state::task_started(bool graphics) {
++    std::lock_guard lock{ left_mutex };
++    if (graphics) {
++        left.graphics++;
++        left.graphics_sp++;
++        left.graphics_dp++;
++    } else {
++        left.rsp++;
++    }
++}
++
++std::unique_lock<std::mutex> ultramodern::game_state::sp_done(bool rsp_task) {
++    return count_done(rsp_task ? left.rsp : left.graphics_sp);
++}
++
++std::unique_lock<std::mutex> ultramodern::game_state::dp_done() {
++    return count_done(left.graphics_dp);
++}
++
++void ultramodern::game_state::graphics_task_over() {
++    count_done(left.graphics);
++}
++
++void ultramodern::game_state::forget_tasks() {
++    std::lock_guard lock{ left_mutex };
++    left = {};
++}
 +
 +bool ultramodern::game_state::possible() {
 +    return coroutines::enabled() && !timers_used();
@@ -22888,10 +22908,10 @@ index 0000000..d8cbc7f
 +}
 diff --git a/ultramodern/src/game_state_parts.hpp b/ultramodern/src/game_state_parts.hpp
 new file mode 100644
-index 0000000..4c69a2c
+index 0000000..374fbce
 --- /dev/null
 +++ b/ultramodern/src/game_state_parts.hpp
-@@ -0,0 +1,47 @@
+@@ -0,0 +1,66 @@
 +#ifndef __ULTRAMODERN_GAME_STATE_PARTS_HPP__
 +#define __ULTRAMODERN_GAME_STATE_PARTS_HPP__
 +
@@ -22900,6 +22920,7 @@ index 0000000..4c69a2c
 +#include <cstddef>
 +#include <cstdint>
 +#include <cstring>
++#include <mutex>
 +#include <type_traits>
 +#include <vector>
 +
@@ -22921,6 +22942,24 @@ index 0000000..4c69a2c
 +    from += sizeof(T);
 +}
 +
++// The tasks the game started and still waits for: the RSP's, the graphics tasks the renderer hasn't finished, and how many
++// graphics tasks' RSP and RDP dones haven't been sent yet. game_state.cpp counts them, those rsp::task_submitted is told
++// of.
++struct TasksLeft {
++    int32_t rsp;
++    int32_t graphics;
++    int32_t graphics_sp;
++    int32_t graphics_dp;
++};
++TasksLeft tasks_left();
++// None is counted while the lock is held, so a done is sent and counted in one if its sender holds it.
++[[nodiscard]] std::unique_lock<std::mutex> hold_tasks(TasksLeft& left);
++void task_started(bool graphics);
++[[nodiscard]] std::unique_lock<std::mutex> sp_done(bool rsp_task);
++[[nodiscard]] std::unique_lock<std::mutex> dp_done();
++void graphics_task_over();
++void forget_tasks();
++
 +// threadqueue.cpp
 +void copy_out_running_queue(std::vector<uint8_t>& to);
 +void put_back_running_queue(const uint8_t*& from);
@@ -22940,17 +22979,18 @@ index 0000000..4c69a2c
 +
 +#endif
 diff --git a/ultramodern/src/mesgqueue.cpp b/ultramodern/src/mesgqueue.cpp
-index 9944a02..044975d 100644
+index 9944a02..5fca409 100644
 --- a/ultramodern/src/mesgqueue.cpp
 +++ b/ultramodern/src/mesgqueue.cpp
-@@ -5,12 +5,21 @@
+@@ -2,6 +2,7 @@
+ #include <thread>
+ 
+ #include "blockingconcurrentqueue.h"
++#include "game_state_parts.hpp"
  
  #include "ultramodern/ultra64.h"
  #include "ultramodern/ultramodern.hpp"
-+#include "game_state_parts.hpp"
- 
- struct QueuedMessage {
-     PTR(OSMesgQueue) mq;
+@@ -11,6 +12,14 @@ struct QueuedMessage {
      OSMesg mesg;
      bool jam;
      bool requeue_if_blocked;
@@ -23226,13 +23266,15 @@ index 0000000..17614d0
 +    coroutines::begin_game();
 +}
 diff --git a/ultramodern/src/rsp.cpp b/ultramodern/src/rsp.cpp
-index 1594304..9aff03c 100644
+index 1594304..6c5266f 100644
 --- a/ultramodern/src/rsp.cpp
 +++ b/ultramodern/src/rsp.cpp
-@@ -3,8 +3,21 @@
+@@ -2,9 +2,23 @@
+ #include <cstring>
  
  #include "ultramodern/rsp.hpp"
- 
++#include "game_state_parts.hpp"
++
 +#if ULTRAMODERN_YIELDS_END_QUEUED_GRAPHICS
 +#include <mutex>
 +#endif
@@ -23243,7 +23285,7 @@ index 1594304..9aff03c 100644
 +#include <mutex>
 +#include <vector>
 +#endif
-+
+ 
  static ultramodern::rsp::callbacks_t rsp_callbacks {};
  
 +ultramodern::rsp::SubmittedData ultramodern::rsp::submitted_data {};
@@ -23251,7 +23293,7 @@ index 1594304..9aff03c 100644
  void ultramodern::rsp::set_callbacks(const callbacks_t& callbacks) {
      rsp_callbacks = callbacks;
  }
-@@ -15,8 +28,145 @@ void ultramodern::rsp::init() {
+@@ -15,8 +29,146 @@ void ultramodern::rsp::init() {
      }
  }
  
@@ -23342,6 +23384,7 @@ index 1594304..9aff03c 100644
 +#endif
 +
 +void ultramodern::rsp::task_submitted(RDRAM_ARG PTR(OSTask) task_) {
++    game_state::task_started(TO_PTR(OSTask, task_)->t.type == M_GFXTASK);
 +#if ULTRAMODERN_YIELDS_END_QUEUED_GRAPHICS
 +    // Counted before the graphics thread can take it (submit_rsp_task comes after)
 +    if (TO_PTR(OSTask, task_)->t.type == M_GFXTASK) {
@@ -23471,7 +23514,7 @@ index f9c0fa1..170163f 100644
  
      return false;
 diff --git a/ultramodern/src/threads.cpp b/ultramodern/src/threads.cpp
-index 6e3ed18..2ca0f03 100644
+index 6e3ed18..4cef0ac 100644
 --- a/ultramodern/src/threads.cpp
 +++ b/ultramodern/src/threads.cpp
 @@ -8,6 +8,8 @@
@@ -23572,19 +23615,18 @@ index 6e3ed18..2ca0f03 100644
          resume_thread(t);
          //throw ultramodern::thread_terminated{};
      }
-@@ -259,6 +308,11 @@ extern "C" void osCreateThread(RDRAM_ARG PTR(OSThread) t_, OSId id, PTR(thread_f
-     t->state = OSThreadState::STOPPED;
-     t->sp = sp - 0x10; // Set up the first stack frame
+@@ -250,6 +299,10 @@ extern "C" void osStartThread(RDRAM_ARG PTR(OSThread) t_) {
  
+ extern "C" void osCreateThread(RDRAM_ARG PTR(OSThread) t_, OSId id, PTR(thread_func_t) entrypoint, PTR(void) arg, PTR(void) sp, OSPri pri) {
+     debug_printf("[os] Create Thread %d\n", id);
 +    if (ultramodern::coroutines::enabled()) {
-+        ultramodern::coroutine_threads::create(PASS_RDRAM t_, entrypoint, arg);
++        ultramodern::coroutine_threads::create(PASS_RDRAM t_, id, entrypoint, arg, sp, pri);
 +        return;
 +    }
-+
-     // Spawn a new thread, which will immediately pause itself and wait until it's been started.
-     // Pass the context as an argument to the thread function to ensure that it can't get cleared before the thread captures its value.
-     UltraThreadContext* context = new UltraThreadContext{};
-@@ -276,11 +330,35 @@ extern "C" void osStopThread(RDRAM_ARG PTR(OSThread) t_) {
+     OSThread *t = TO_PTR(OSThread, t_);
+     
+     t->next = NULLPTR;
+@@ -276,11 +329,35 @@ extern "C" void osStopThread(RDRAM_ARG PTR(OSThread) t_) {
      }
      // Check if the thread is stopping itself (arg is null or thread_self).
      if (t_ == thread_self) {
@@ -23620,7 +23662,7 @@ index 6e3ed18..2ca0f03 100644
  }
  
  extern "C" void osDestroyThread(RDRAM_ARG PTR(OSThread) t_) {
-@@ -296,6 +374,10 @@ extern "C" void osDestroyThread(RDRAM_ARG PTR(OSThread) t_) {
+@@ -296,6 +373,10 @@ extern "C" void osDestroyThread(RDRAM_ARG PTR(OSThread) t_) {
      if (t->state != OSThreadState::STOPPED) {
          ultramodern::thread_queue_remove(PASS_RDRAM t->queue, t_);
      }
@@ -23632,32 +23674,20 @@ index 6e3ed18..2ca0f03 100644
      UltraThreadContext* cur_context = t->context;
      if (cur_context != nullptr) {
 diff --git a/ultramodern/src/timer.cpp b/ultramodern/src/timer.cpp
-index ee26c45..cea5eeb 100644
+index ee26c45..93a1132 100644
 --- a/ultramodern/src/timer.cpp
 +++ b/ultramodern/src/timer.cpp
-@@ -1,10 +1,12 @@
+@@ -1,7 +1,9 @@
  #include <thread>
  #include <variant>
  #include <set>
 +#include <unordered_map>
  #include "blockingconcurrentqueue.h"
++#include "game_state_parts.hpp"
  
  #include "ultramodern/ultra64.h"
  #include "ultramodern/ultramodern.hpp"
-+#include "game_state_parts.hpp"
- 
- #ifdef _WIN32
- #define WIN32_LEAN_AND_MEAN
-@@ -15,11 +17,47 @@
- static std::chrono::high_resolution_clock::time_point start_time = std::chrono::high_resolution_clock::now();
- // Offset of the duration since program start used to calculate the value for osGetTime. 
- static int64_t ostime_offset = 0;
-+// How far the game's own clock is behind time_now(): 0 but for a game taken back to where it was (game_state.hpp), whose
-+// clock goes on from the time it was then.
-+static std::atomic<int64_t> game_clock_behind = 0;
-+static std::atomic_bool timer_set = false;
- // Game speed multiplier (1 means no speedup)
- constexpr uint32_t speed_multiplier = 1;
+@@ -20,6 +22,38 @@ constexpr uint32_t speed_multiplier = 1;
  // N64 CPU counter ticks per millisecond
  constexpr uint32_t counter_per_ms = 46'875 * speed_multiplier;
  
@@ -23696,7 +23726,7 @@ index ee26c45..cea5eeb 100644
  struct OSTimer {
      PTR(OSTimer) unused1;
      PTR(OSTimer) unused2;
-@@ -41,7 +79,7 @@ using Action = std::variant<AddTimerAction, RemoveTimerAction>;
+@@ -41,7 +75,7 @@ using Action = std::variant<AddTimerAction, RemoveTimerAction>;
  
  struct {
      std::thread thread;
@@ -23705,7 +23735,7 @@ index ee26c45..cea5eeb 100644
  } timer_context;
  
  uint64_t duration_to_ticks(std::chrono::high_resolution_clock::duration duration) {
-@@ -66,10 +104,83 @@ uint64_t time_now() {
+@@ -66,10 +100,83 @@ uint64_t time_now() {
      return duration_to_ticks(std::chrono::high_resolution_clock::now() - start_time);
  }
  
@@ -23789,7 +23819,7 @@ index ee26c45..cea5eeb 100644
      // Lambda comparator function to keep the set ordered
      auto timer_sort = [PASS_RDRAM1](PTR(OSTimer) a_, PTR(OSTimer) b_) {
          OSTimer* a = TO_PTR(OSTimer, a_);
-@@ -86,6 +197,7 @@ void timer_thread(RDRAM_ARG1) {
+@@ -86,6 +193,7 @@ void timer_thread(RDRAM_ARG1) {
  
      // Ordered set of timers that are currently active
      std::set<PTR(OSTimer), decltype(timer_sort)> active_timers{timer_sort};
@@ -23797,7 +23827,7 @@ index ee26c45..cea5eeb 100644
      
      // Lambda to process a timer action to handle adding and removing timers
      auto process_timer_action = [&](const Action& action) {
-@@ -93,6 +205,15 @@ void timer_thread(RDRAM_ARG1) {
+@@ -93,6 +201,15 @@ void timer_thread(RDRAM_ARG1) {
          if (const auto* add_action = std::get_if<AddTimerAction>(&action)) {
              active_timers.insert(add_action->timer);
          } else if (const auto* remove_action = std::get_if<RemoveTimerAction>(&action)) {
@@ -23813,7 +23843,7 @@ index ee26c45..cea5eeb 100644
              active_timers.erase(remove_action->timer);
          }
      };
-@@ -149,8 +270,54 @@ uint32_t ultramodern::get_speed_multiplier() {
+@@ -149,16 +266,67 @@ uint32_t ultramodern::get_speed_multiplier() {
      return speed_multiplier;
  }
  
@@ -23869,16 +23899,21 @@ index ee26c45..cea5eeb 100644
  }
  
  std::chrono::high_resolution_clock::duration ultramodern::time_since_start() {
-@@ -158,7 +325,7 @@ std::chrono::high_resolution_clock::duration ultramodern::time_since_start() {
+     return std::chrono::high_resolution_clock::now() - start_time;
  }
  
++// How far the game's own clock is behind time_now(): 0 but for a game taken back to where it was (game_state.hpp), whose
++// clock goes on from the time it was then.
++static std::atomic<int64_t> game_clock_behind = 0;
++static std::atomic_bool timer_set = false;
++
  extern "C" u32 osGetCount() {
 -    uint64_t total_count = time_now();
 +    uint64_t total_count = time_now() - game_clock_behind.load(std::memory_order_relaxed);
  
      // Allow for overflows, which is how osGetCount behaves
      return (uint32_t)total_count;
-@@ -169,13 +336,13 @@ extern "C" void osSetCount(u32 count) {
+@@ -169,13 +337,13 @@ extern "C" void osSetCount(u32 count) {
  }
  
  extern "C" OSTime osGetTime() {
@@ -23894,7 +23929,7 @@ index ee26c45..cea5eeb 100644
  }
  
  extern "C" int osSetTimer(RDRAM_ARG PTR(OSTimer) t_, OSTime countdown, OSTime interval, PTR(OSMesgQueue) mq, OSMesg msg) {
-@@ -192,6 +359,7 @@ extern "C" int osSetTimer(RDRAM_ARG PTR(OSTimer) t_, OSTime countdown, OSTime in
+@@ -192,6 +360,7 @@ extern "C" int osSetTimer(RDRAM_ARG PTR(OSTimer) t_, OSTime countdown, OSTime in
      t->mq = mq;
      t->msg = msg;
  
@@ -23902,7 +23937,7 @@ index ee26c45..cea5eeb 100644
      timer_context.action_queue.enqueue(AddTimerAction{ t_ });
  
      return 0;
-@@ -204,6 +372,30 @@ extern "C" int osStopTimer(RDRAM_ARG PTR(OSTimer) t_) {
+@@ -204,6 +373,30 @@ extern "C" int osStopTimer(RDRAM_ARG PTR(OSTimer) t_) {
      return 0;
  }
  
