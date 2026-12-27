@@ -1,4 +1,4 @@
-rt64: https://github.com/n64hub/rt64-web 6574c72e9402683f46c7789f77a3b2f42870b843
+rt64: https://github.com/n64hub/rt64-web 60b474836435ce8d79348da80bb3bbe1c2eabf2f
 on upstream 5473732a822a4423b5696e7cb18fecc425a59875 (tools/export_patches.sh)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
@@ -666,10 +666,10 @@ index 1fdd873..88f1d84 100644
  
          Dither dither;
 diff --git a/src/common/rt64_enhancement_configuration.h b/src/common/rt64_enhancement_configuration.h
-index 9ac8087..1ae1b22 100644
+index 9ac8087..7a06f47 100644
 --- a/src/common/rt64_enhancement_configuration.h
 +++ b/src/common/rt64_enhancement_configuration.h
-@@ -20,6 +20,12 @@ namespace RT64 {
+@@ -20,6 +20,16 @@ namespace RT64 {
              };
  
              Mode mode;
@@ -679,10 +679,14 @@ index 9ac8087..1ae1b22 100644
 +            // own refresh first, so the new frame waits a refresh more. Off unless a game sets it (its input lag option).
 +            bool newestFrameFirst = false;
 +
++            // How many times as fast as its console the game runs just now (a fast-forward): its frames come that many
++            // times as often as the VIs each takes say, which the frames interpolated and the presents are timed by.
++            uint32_t gameSpeed = 1;
++
              bool removeBlackBorders;
          };
          
-@@ -40,12 +46,32 @@ namespace RT64 {
+@@ -40,12 +50,32 @@ namespace RT64 {
              bool scale;
          };
  
@@ -9587,7 +9591,7 @@ index e1889e5..3a6cb10 100644
  };
 \ No newline at end of file
 diff --git a/src/hle/rt64_present_queue.cpp b/src/hle/rt64_present_queue.cpp
-index 3227ab1..320967e 100644
+index 3227ab1..dc0eb5c 100644
 --- a/src/hle/rt64_present_queue.cpp
 +++ b/src/hle/rt64_present_queue.cpp
 @@ -7,8 +7,22 @@
@@ -9783,7 +9787,7 @@ index 3227ab1..320967e 100644
  
                  {
                      RenderWorkerExecution workerExecution(ext.presentGraphicsWorker);
-@@ -256,6 +350,135 @@ namespace RT64 {
+@@ -256,6 +350,138 @@ namespace RT64 {
              }
          }
  
@@ -9823,8 +9827,11 @@ index 3227ab1..320967e 100644
 +        // present, for two refreshes, planned on none. The plan started again at the edge it had left, was late there
 +        // again, and so on: Mario Party 3's hub at 60 Hz left 80 of 45 s' 2700 refreshes without a new frame in one play
 +        // and none in another, as the game's start fell in the refresh.
-+        const bool planned = newestFrameFirst && (framesToPresent > 1) && (targetRate > 0) &&
-+            (viOriginalRate > 0) && (targetRate > viOriginalRate);
++        // A display less than twice as fast as the game has one present for some game frames and two for others (a game
++        // fast-forwarded to 90 a second at 120 Hz: 1, 1, 2), and the ones of one present are planned too, or each would
++        // end the plan.
++        const bool planned = newestFrameFirst && (targetRate > 0) && (viOriginalRate > 0) && (targetRate > viOriginalRate) &&
++            ((framesToPresent > 1) || ((framesToPresent == 1) && (targetRate < (viOriginalRate * 2))));
 +        const int32_t plannedCount = framesToPresent;
 +        constexpr uint32_t AheadSeconds = 10;
 +        std::chrono::nanoseconds plannedPeriod{};
@@ -9919,7 +9926,7 @@ index 3227ab1..320967e 100644
          // Create the framebuffers if necessary.
          if (swapChainFramebuffers.empty()) {
              uint32_t textureCount = ext.swapChain->getTextureCount();
-@@ -271,6 +494,7 @@ namespace RT64 {
+@@ -271,6 +497,7 @@ namespace RT64 {
              if ((framesToPresent > 1) && (usingMSAA || (i > 0))) {
                  // Stall until the interpolated color target is available.
                  const uint32_t targetIndex = usingMSAA ? i : (i - 1);
@@ -9927,7 +9934,7 @@ index 3227ab1..320967e 100644
                  std::unique_lock<std::mutex> interpolatedLock(ext.sharedResources->interpolatedMutex);
                  ext.sharedResources->interpolatedCondition.wait(interpolatedLock, [&]() {
                      return (frameCounters.available > targetIndex) || ((frameCounters.available == targetIndex) && frameCounters.skipped);
-@@ -280,14 +504,88 @@ namespace RT64 {
+@@ -280,14 +507,88 @@ namespace RT64 {
                  if ((frameCounters.available == targetIndex) && frameCounters.skipped) {
                      framesToPresent = std::min(int(frameCounters.available), i + 1);
                      frameCountersNextPresented = frameCounters.count;
@@ -10017,7 +10024,7 @@ index 3227ab1..320967e 100644
                  }
                  else {
                      colorTarget = nullptr;
-@@ -296,10 +594,27 @@ namespace RT64 {
+@@ -296,10 +597,27 @@ namespace RT64 {
              else if (framesToPresent == 1) {
                  frameCountersNextPresented = frameCounters.count;
              }
@@ -10045,7 +10052,7 @@ index 3227ab1..320967e 100644
                  swapChainValid = ext.swapChain->acquireTexture(acquiredSemaphore.get(), &swapChainIndex);
              }
  
-@@ -313,6 +628,7 @@ namespace RT64 {
+@@ -313,6 +631,7 @@ namespace RT64 {
                  
                  VIRenderer::RenderParams renderParams;
                  if (colorTarget != nullptr) {
@@ -10053,7 +10060,7 @@ index 3227ab1..320967e 100644
                      renderParams.device = ext.device;
                      renderParams.commandList = commandList;
                      renderParams.swapChain = ext.swapChain;
-@@ -353,6 +669,18 @@ namespace RT64 {
+@@ -353,6 +672,18 @@ namespace RT64 {
                      drawHook(commandList, swapChainFramebuffer);
                  }
  
@@ -10072,7 +10079,7 @@ index 3227ab1..320967e 100644
                  {
                      const std::scoped_lock lock(inspectorMutex);
                      if (inspector != nullptr) {
-@@ -369,6 +697,7 @@ namespace RT64 {
+@@ -369,6 +700,7 @@ namespace RT64 {
                  }
              }
  
@@ -10080,7 +10087,7 @@ index 3227ab1..320967e 100644
              if (lockedWorkloadMutex) {
                  ext.sharedResources->workloadMutex.unlock();
                  lockedWorkloadMutex = false;
-@@ -378,6 +707,7 @@ namespace RT64 {
+@@ -378,6 +710,7 @@ namespace RT64 {
                  {
                      std::unique_lock<std::mutex> interpolatedLock(ext.sharedResources->interpolatedMutex);
                      frameCounters.presented = frameCountersNextPresented;
@@ -10088,7 +10095,7 @@ index 3227ab1..320967e 100644
                  }
  
                  ext.sharedResources->interpolatedCondition.notify_all();
-@@ -391,21 +721,244 @@ namespace RT64 {
+@@ -391,21 +724,244 @@ namespace RT64 {
              if (presentFrame && swapChainValid) {
                  // Wait until the approximate time the next present should be at the current intended rate.
                  if ((presentTimestamp != Timestamp()) && (targetRate > 0) && (targetRate > viOriginalRate)) {
@@ -10334,7 +10341,7 @@ index 3227ab1..320967e 100644
      void PresentQueue::skipInterpolation() {
          {
              std::unique_lock<std::mutex> interpolatedLock(ext.sharedResources->interpolatedMutex);
-@@ -416,6 +969,205 @@ namespace RT64 {
+@@ -416,6 +972,205 @@ namespace RT64 {
          ext.sharedResources->interpolatedCondition.notify_all();
      }
  
@@ -10540,7 +10547,7 @@ index 3227ab1..320967e 100644
      void PresentQueue::notifyPresentId(const Present &present) {
          {
              std::scoped_lock<std::mutex> cursorLock(presentIdMutex);
-@@ -446,12 +1198,15 @@ namespace RT64 {
+@@ -446,12 +1201,15 @@ namespace RT64 {
  
          int processCursor = -1;
          bool skipPresent = false;
@@ -10556,7 +10563,7 @@ index 3227ab1..320967e 100644
                  cursorCondition.wait(cursorLock, [&]() {
                      return (writeCursor != threadCursor) || !presentThreadRunning;
                  });
-@@ -459,7 +1214,23 @@ namespace RT64 {
+@@ -459,7 +1217,23 @@ namespace RT64 {
                  if (presentThreadRunning) {
                      processCursor = threadCursor;
                      threadCursor = (threadCursor + 1) % presents.size();
@@ -10581,7 +10588,7 @@ index 3227ab1..320967e 100644
                  }
              }
  
-@@ -501,15 +1272,86 @@ namespace RT64 {
+@@ -501,15 +1275,86 @@ namespace RT64 {
                      }
                  }
  
@@ -11705,7 +11712,7 @@ index 8858dac..025819d 100644
  
          void setUserConfig(const UserConfiguration &newUserConfig, bool discardFBs) {
 diff --git a/src/hle/rt64_state.cpp b/src/hle/rt64_state.cpp
-index 2970e71..8cea892 100644
+index 2970e71..5da818c 100644
 --- a/src/hle/rt64_state.cpp
 +++ b/src/hle/rt64_state.cpp
 @@ -7,6 +7,13 @@
@@ -12583,15 +12590,23 @@ index 2970e71..8cea892 100644
  
  #   if SCRIPT_ENABLED
          // Notify the current script the frame is about to end and should be processed.
-@@ -1621,6 +2164,7 @@ namespace RT64 {
+@@ -1619,8 +2162,15 @@ namespace RT64 {
+             workload.viOriginalRate = viHistory.logicalRateFromFactors();
+         }
  
++        // A game run faster than its console sends its frames that much sooner. Taken for its usual 30 a second, one run
++        // three times as fast had four frames interpolated and planned over 33 ms on a 120 Hz display for each game frame
++        // of 11 ms: in Mario Party 2's Bumper Balls 42 of its 90 frames a second were shown, with 71 presents a second
++        // and 45 gaps of more than 20 ms in 3 s. Timed by its real rate, all 90 are shown, with 114 presents and 2 gaps.
++        workload.viOriginalRate *= std::max(ext.enhancementConfig->presentation.gameSpeed, 1U);
++
          if (viHistory.top().vi.visible()) {
              workload.viFbSize = viHistory.top().vi.fbSize();
 +            workload.viPixelAspect = viHistory.top().vi.pixelAspect();
          }
  
          // Log and reset profilers.
-@@ -1805,7 +2349,7 @@ namespace RT64 {
+@@ -1805,7 +2355,7 @@ namespace RT64 {
  
                  for (size_t h = 0; (h < viHistory.history.size()) && !viPresented; h++) {
                      const VIHistory::Present &entry = viHistory.history[h];
@@ -12600,7 +12615,7 @@ index 2970e71..8cea892 100644
                      const hlslpp::uint2 fbSize = entry.vi.fbSize();
                      const uint8_t fbSiz = entry.vi.fbSiz();
                      if ((colorImg.address == fbAddress) &&
-@@ -1824,6 +2368,12 @@ namespace RT64 {
+@@ -1824,6 +2374,12 @@ namespace RT64 {
          Workload &nextWorkload = ext.workloadQueue->workloads[workloadCursor];
          nextWorkload.begin(workloadCounter++);
  
@@ -12613,7 +12628,7 @@ index 2970e71..8cea892 100644
          // Indicate on the framebuffer manager that all tile copies are free to be used again.
          framebufferManager.clearUsedTileCopies();
  
-@@ -1836,6 +2386,10 @@ namespace RT64 {
+@@ -1836,6 +2392,10 @@ namespace RT64 {
      }
      
      void State::updateScreen(const VI &newVI, bool fromEarlyPresent) {
@@ -12624,7 +12639,7 @@ index 2970e71..8cea892 100644
          // If the debugger has paused the plugin, keep submitting the last workload and screen VI for rendering and a present event.
          if (debuggerInspector.paused && !fromEarlyPresent) {
              if (ext.userConfig->developerMode) {
-@@ -1871,18 +2425,36 @@ namespace RT64 {
+@@ -1871,18 +2431,36 @@ namespace RT64 {
          const hlslpp::uint2 screenFbSize = newVI.fbSize();
          const uint8_t screenFbSiz = newVI.fbSiz();
          const bool viVisible = newVI.visible();
@@ -12663,7 +12678,7 @@ index 2970e71..8cea892 100644
              }
              else if (viVisible) {
                  lastScreenFactorCounter++;
-@@ -1897,11 +2469,12 @@ namespace RT64 {
+@@ -1897,11 +2475,12 @@ namespace RT64 {
          screenCpuProfiler.start();
          bool fbChangesMade = false;
          bool screenChangesMade = false;
@@ -12677,7 +12692,7 @@ index 2970e71..8cea892 100644
              if (screenFb != nullptr) {
                  // Check compatibility of the high resolution framebuffer with the VI first.
                  // Ensure both the siz and width are the same.
-@@ -1909,6 +2482,7 @@ namespace RT64 {
+@@ -1909,6 +2488,7 @@ namespace RT64 {
                      const uint8_t *fbRAM = &RDRAM[screenFb->addressStart];
                      uint64_t currentHash = XXH3_64bits(fbRAM, screenFb->RAMBytes);
                      if (currentHash != screenFb->RAMHash) {
@@ -12685,7 +12700,7 @@ index 2970e71..8cea892 100644
                          {
                              RenderWorkerExecution workerExecution(worker);
                              thread_local std::vector<uint32_t> fbDiscards;
-@@ -1924,12 +2498,16 @@ namespace RT64 {
+@@ -1924,12 +2504,16 @@ namespace RT64 {
                          // Only update the hash if it's not a discard.
                          if (present.fbOperations.front().type == FramebufferOperation::Type::WriteChanges) {
                              screenFb->RAMHash = currentHash;
@@ -12702,7 +12717,7 @@ index 2970e71..8cea892 100644
                  }
                  else {
                      screenFb = nullptr;
-@@ -1943,6 +2521,15 @@ namespace RT64 {
+@@ -1943,6 +2527,15 @@ namespace RT64 {
                  memcpy(present.storage.data(), &RDRAM[screenFbAddress], screenFbBytes);
                  uint64_t newScreenHash = XXH3_64bits(present.storage.data(), screenFbBytes);
                  screenChangesMade = (newScreenHash != lastScreenHash);
@@ -12718,7 +12733,7 @@ index 2970e71..8cea892 100644
                  lastScreenHash = newScreenHash;
              }
          }
-@@ -1950,9 +2537,18 @@ namespace RT64 {
+@@ -1950,9 +2543,18 @@ namespace RT64 {
          // We only push a new present event to the timeline when it's necessary.
          if (fromEarlyPresent || viDifferent || fbChangesMade || screenChangesMade) {
              // Push a new renderer event to the timeline for presenting this VI.
@@ -12738,7 +12753,7 @@ index 2970e71..8cea892 100644
  
              // This presentation originates from screen changes being made manually by the CPU
              // or the game somehow not doing some form of buffering (instant input romhacks).
-@@ -1971,6 +2567,9 @@ namespace RT64 {
+@@ -1971,6 +2573,9 @@ namespace RT64 {
          renderTargetManager.destroyAll();
          renderTargetManager.setMultisampling(multisampling);
          dummyDepthTarget.reset();
@@ -12748,7 +12763,7 @@ index 2970e71..8cea892 100644
          framebufferRenderer->updateMultisampling();
          updateRenderFlagSampleCount();
      }
-@@ -2225,6 +2824,7 @@ namespace RT64 {
+@@ -2225,6 +2830,7 @@ namespace RT64 {
                      ImGui::Text("Textures");
                      ImGui::Indent();
                      enhanceConfigChanged = ImGui::Checkbox("Scale LOD", &enhancementConfig.textureLOD.scale) || enhanceConfigChanged;
@@ -12756,7 +12771,7 @@ index 2970e71..8cea892 100644
                      ImGui::Unindent();
  
                      ImGui::EndTabItem();
-@@ -2660,12 +3260,106 @@ namespace RT64 {
+@@ -2660,12 +3266,106 @@ namespace RT64 {
          workload.debuggerCamera = debuggerInspector.camera;
          workload.debuggerRenderer = debuggerInspector.renderer;
          workload.paused = paused;
@@ -12863,7 +12878,7 @@ index 2970e71..8cea892 100644
          present.debuggerFramebuffer.address = debuggerInspector.renderer.framebufferAddress;
          present.debuggerFramebuffer.view = (debuggerInspector.renderer.framebufferIndex >= 0);
      }
-@@ -2724,6 +3418,25 @@ namespace RT64 {
+@@ -2724,6 +3424,25 @@ namespace RT64 {
          extended.renderToRAM = renderToRAM;
      }
  
