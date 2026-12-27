@@ -2203,6 +2203,14 @@ rt64 6574c72           RT64_GAME_FRAME_WORKLOADS: a game known to end each frame
                        task, was shown without the black cover over it. Recorded plays: 17 frames cut and 4 unfinished
                        ones shown in 40,800 before; none cut and none of 3 unfinished ones shown in 32,600 after
                        (n64hub/mario-party-trinity-recomp#425)
+rt64 60b4748           presentation.gameSpeed (1 unless a game sets it): how many times as fast as its console a game
+                       runs, as in a fast-forward, which multiplies the rate its frames are interpolated and presented
+                       by. Counted from the VIs a frame takes, a game three times as fast still read 30 a second, and
+                       four frames were interpolated over 33 ms on a 120 Hz display for each game frame of 11 ms.
+                       newestFrameFirst's plan also takes game frames of one present on a display less than twice as
+                       fast as the game. Mario Party 2's Bumper Balls three times as fast at 120 Hz on Direct3D 12: 42
+                       of its 90 frames a second shown before, 71 presents a second and 45 gaps of more than 20 ms in 3
+                       s; 89, 114 and 2 after
 rt64 2f3b66e,          on rt64-web's branch past-8bd2cf1, for a recomp on rt64 at or past 8bd2cf1, which takes
 42bbd40                rt64-shared.patch (patches/moved.txt): upstream merged into the web at 8dea777, rt64 main at
                        d9817c6 (a5e23b0's message says what it brought: a 16-bit fill rect's coverage, #260;
@@ -2315,4 +2323,7 @@ RecompFrontend 9306e4f RECOMPINPUT_REWIND, an option a game turns on (off on the
                        State and Load State inputs, listed after the N64's and Fast-Forward on the controls page, saved
                        with them and last in the GameInput enum. They start unbound, as Fast-Forward does, and the game
                        does what they ask
+RecompFrontend c711304 set_game_speed(speed), RT64's presentation.gameSpeed (rt64 60b4748), for a game that runs itself
+                       faster while Fast-Forward is held: from any thread, taken before the next display list. 1, the
+                       default, changes nothing. RECOMPUI_GAME_SPEED is defined where the call exists
 ```

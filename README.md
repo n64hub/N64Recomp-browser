@@ -443,7 +443,8 @@ n64hub/RecompFrontend-web           N64Recomp/RecompFrontend recompui on WebGPU,
                                                                   every texture at its nearest texel; with
                                                                   RECOMPINPUT_FAST_FORWARD, an option, a
                                                                   Fast-Forward button to hold, which the game
-                                                                  reads and runs faster by; with
+                                                                  reads and runs faster by, telling RT64 its
+                                                                  speed (set_game_speed); with
                                                                   RECOMPINPUT_REWIND, an option, Rewind, Save
                                                                   State and Load State buttons; settings, saves
                                                                   and mods in the folder a launcher names in

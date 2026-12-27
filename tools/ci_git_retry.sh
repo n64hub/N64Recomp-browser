@@ -3,6 +3,9 @@
 # from GitHub that hangs fails a try, not the job. git alone waits 5 minutes for a connection that never comes (curl's
 # own connect timeout: "SSL connection timeout") and fails. A whole fetch-and-patch step takes under 80 s.
 #
+# A submodule update tried again is forced: a try cut off between a submodule's clone and its checkout leaves its folder
+# empty, and where the fork's main is the commit pinned, the next update takes it as checked out and succeeds.
+#
 # A command that fails all 3 tries is written to $RUNNER_TEMP/git-fetch-failed, a line each: tools/ci_red_on_base.sh
 # reads a check that failed with one as GitHub's red, not the change's. Every other git command runs as it is.
 git() {
@@ -30,6 +33,7 @@ git() {
     status=$?
     [[ $status != 124 ]] || echo "git $sub: no answer in 150 s" >&2
     [[ $try != 3 ]] || break
+    [[ $sub != submodule || $try != 1 ]] || set -- "${@:1:j}" --force "${@:j+1}"
     echo "::warning::git $sub failed (try $try of 3, exit $status): again in $((try * 15)) s" >&2
     sleep $((try * 15))
   done
