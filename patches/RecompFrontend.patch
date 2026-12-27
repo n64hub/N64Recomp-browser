@@ -1,8 +1,8 @@
-RecompFrontend: https://github.com/n64hub/RecompFrontend-web b997e2fa63105e28494e1dbddf975dffef844d67
+RecompFrontend: https://github.com/n64hub/RecompFrontend-web 9306e4f8207d5ec5ae34afd9107d3b24b9670ad0
 on upstream b2c5c18d73054416c844486611fd2c2b9d8a4927 (tools/export_patches.sh)
 
 diff --git a/recompinput/CMakeLists.txt b/recompinput/CMakeLists.txt
-index 899372b..0fdb57e 100644
+index 899372b..67b7e20 100644
 --- a/recompinput/CMakeLists.txt
 +++ b/recompinput/CMakeLists.txt
 @@ -44,6 +44,10 @@ if (WIN32)
@@ -16,7 +16,7 @@ index 899372b..0fdb57e 100644
  endif()
  
  target_compile_options(recompinput PRIVATE
-@@ -55,3 +59,43 @@ if (WIN32)
+@@ -55,3 +59,51 @@ if (WIN32)
  endif()
  
  target_link_libraries(recompinput PUBLIC)
@@ -60,6 +60,14 @@ index 899372b..0fdb57e 100644
 +    target_compile_definitions(recompinput PUBLIC RECOMPINPUT_FAST_FORWARD=1)
 +    target_compile_definitions(recompui PUBLIC RECOMPINPUT_FAST_FORWARD=1)
 +endif()
++
++# Rewind, Save State and Load State inputs, for a game that can go back to where it was. As RECOMPINPUT_FAST_FORWARD's:
++# after the N64's, unbound until the game gives them defaults, read with profiles::is_input_held, and PUBLIC.
++option(RECOMPINPUT_REWIND "Rewind, Save State and Load State inputs the player binds and the game reads (profiles::is_input_held)" OFF)
++if (RECOMPINPUT_REWIND)
++    target_compile_definitions(recompinput PUBLIC RECOMPINPUT_REWIND=1)
++    target_compile_definitions(recompui PUBLIC RECOMPINPUT_REWIND=1)
++endif()
 diff --git a/recompinput/include/recompinput/input_state.h b/recompinput/include/recompinput/input_state.h
 index 1961e29..0dc0354 100644
 --- a/recompinput/include/recompinput/input_state.h
@@ -89,10 +97,10 @@ index 1961e29..0dc0354 100644
      void update_rumble();
      bool should_override_keystate(SDL_Scancode key, SDL_Keymod mod);
 diff --git a/recompinput/include/recompinput/input_types.h b/recompinput/include/recompinput/input_types.h
-index f5ed6c0..f19543f 100644
+index f5ed6c0..d005457 100644
 --- a/recompinput/include/recompinput/input_types.h
 +++ b/recompinput/include/recompinput/input_types.h
-@@ -6,6 +6,14 @@
+@@ -6,6 +6,24 @@
  #include "json/json.hpp"
  #include "SDL.h"
  
@@ -104,14 +112,25 @@ index f5ed6c0..f19543f 100644
 +#define DEFINE_FAST_FORWARD_INPUT()
 +#endif
 +
++// RECOMPINPUT_REWIND's inputs, after that one for the same reason, and read the same way.
++#ifdef RECOMPINPUT_REWIND
++#define DEFINE_REWIND_INPUTS() \
++    DEFINE_INPUT(REWIND, 0, "Rewind") \
++    DEFINE_INPUT(SAVE_STATE, 0, "Save State") \
++    DEFINE_INPUT(LOAD_STATE, 0, "Load State")
++#else
++#define DEFINE_REWIND_INPUTS()
++#endif
++
  namespace recompinput {
      #define DEFINE_N64_BUTTON_INPUTS() \
          DEFINE_INPUT(A, 0x8000, "A") \
-@@ -48,6 +56,7 @@ namespace recompinput {
+@@ -48,6 +66,8 @@ namespace recompinput {
      // - This represents what any controller/keyboard can bind to.
      enum class GameInput {
          DEFINE_ALL_INPUTS()
 +        DEFINE_FAST_FORWARD_INPUT()
++        DEFINE_REWIND_INPUTS()
  
          COUNT,
          N64_BUTTON_START = A,
@@ -610,22 +629,24 @@ index 03ed871..6e48f81 100644
  }
  
 diff --git a/recompinput/src/input_types.cpp b/recompinput/src/input_types.cpp
-index c6786e6..4e5e507 100644
+index c6786e6..5b247fa 100644
 --- a/recompinput/src/input_types.cpp
 +++ b/recompinput/src/input_types.cpp
-@@ -9,6 +9,7 @@ namespace recompinput {
+@@ -9,6 +9,8 @@ namespace recompinput {
  #define DEFINE_INPUT(name, value, readable) readable,
  static std::array<std::string, num_game_inputs> game_input_names = {
      DEFINE_ALL_INPUTS()
 +    DEFINE_FAST_FORWARD_INPUT()
++    DEFINE_REWIND_INPUTS()
  };
  #undef DEFINE_INPUT
  
-@@ -32,6 +33,7 @@ static std::array<std::string, num_game_inputs> game_input_descriptions = get_de
+@@ -32,6 +34,8 @@ static std::array<std::string, num_game_inputs> game_input_descriptions = get_de
  #define DEFINE_INPUT(name, value, readable) #name,
  static const std::array<std::string, num_game_inputs> game_input_enum_names = {
      DEFINE_ALL_INPUTS()
 +    DEFINE_FAST_FORWARD_INPUT()
++    DEFINE_REWIND_INPUTS()
  };
  #undef DEFINE_INPUT
  
