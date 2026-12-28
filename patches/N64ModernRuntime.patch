@@ -1,4 +1,4 @@
-N64ModernRuntime: https://github.com/n64hub/N64ModernRuntime-web 3acbc993fa0d3c1ad5da938a81597cedef2f6a37
+N64ModernRuntime: https://github.com/n64hub/N64ModernRuntime-web 0123a6e9c9200fdfb04f9345b84e099b41436a19
 on upstream cdf5abbd5026fef5c364c676e4667c45e42b6863 (tools/export_patches.sh)
 
 diff --git a/librecomp/CMakeLists.txt b/librecomp/CMakeLists.txt
@@ -22230,7 +22230,7 @@ index 0000000..be6c588
 +
 +#endif
 diff --git a/ultramodern/src/events.cpp b/ultramodern/src/events.cpp
-index 17d7a47..1093c89 100644
+index 17d7a47..d2fbaee 100644
 --- a/ultramodern/src/events.cpp
 +++ b/ultramodern/src/events.cpp
 @@ -17,6 +17,8 @@
@@ -22328,7 +22328,7 @@ index 17d7a47..1093c89 100644
  } events_context{};
  
  ultramodern::renderer::ViRegs* ultramodern::renderer::get_vi_regs() {
-@@ -180,6 +233,195 @@ uint64_t total_vis = 0;
+@@ -180,6 +233,207 @@ uint64_t total_vis = 0;
  
  
  extern std::atomic_bool exited;
@@ -22350,8 +22350,12 @@ index 17d7a47..1093c89 100644
 +// presents of each of those frames, and presented 63-64 a second on a 60 Hz display. So where a timed wait ends late,
 +// the VI thread waits for the browser's animation frames, whose futex wake comes at once, and a VI comes at the first
 +// frame less than half a VI before its time: on a 60 Hz display every VI is a frame apart. A timed wait to the VI's time
-+// stays as the fallback, for a page whose frames have stopped (hidden). Elsewhere (Chrome, a finer timer) the VI thread
-+// sleeps as before.
++// stays as the fallback, for a page whose frames have stopped (hidden). And no VI comes less than half a VI after the
++// last: where frames are missed or themselves come on the timer's tick, a VI could end late on the tick and the next on a
++// frame 0-2 ms behind it. A game whose scheduler looks for a sound task once a retrace starts none at the second of such
++// a pair, and nothing makes that sound up: Mario Party 3 lost a fifth of its sound with a quarter of its VIs so. A VI
++// already due when the VI thread gets to it still comes at once (vi_sleep_until()).
++// Elsewhere (Chrome, a finer timer) the VI thread sleeps as before.
 +// It sits up here, apart from vi_thread_func, because a recomp's own patch to the VI thread adds its state just above
 +// that function (CBFD-Recompiled's remaining_retraces), and a block there kept such a patch from applying.
 +namespace {
@@ -22430,7 +22434,10 @@ index 17d7a47..1093c89 100644
 +    }
 +
 +    // Holds the VI thread until about the given time, ending on the first animation frame to come less than half a VI
-+    // before it, or at the time if none comes by then. False where a timed wait ends on time, and the caller sleeps itself.
++    // before it, or at the time if none comes by then, but not less than half a VI after the last VI it ended. A VI
++    // already due as this is called still comes at once: delay_vis() moved it there (a game's fast-forward), or the
++    // thread was held. How long it has been due can't be told here: the VI thread's loop makes an overdue time now.
++    // False where a timed wait ends on time, and the caller sleeps itself.
 +    // While timed waits are judged on time it first waits up to 100 us for a frame, no longer than the caller's own sleep
 +    // would have taken, and judges that wait if it ended on its time (vi_wait_ended()): a frame's wake says nothing of
 +    // the timer.
@@ -22446,6 +22453,9 @@ index 17d7a47..1093c89 100644
 +            return false;
 +        }
 +
++        // Recomps' own patches change the VI rate in the lines below, so half a VI is from there to the end.
++        static double last_vi = 0.0;
++        const bool already_due = time_point <= std::chrono::high_resolution_clock::now();
 +        [[maybe_unused]] static const bool started = []() {
 +            emscripten_proxy_async(emscripten_proxy_get_system_queue(), emscripten_main_runtime_thread_id(), vi_start_frames, nullptr);
 +            fprintf(stderr, "ultramodern: timed waits end late on this page, so VIs come on the browser's animation frames\n");
@@ -22458,12 +22468,14 @@ index 17d7a47..1093c89 100644
 +        for (;;) {
 +            const double now = emscripten_get_now();
 +            const uint32_t current = vi_frame_serial;
-+            if ((now >= end) || ((current != serial) && (now >= from))) {
++            const double spaced = already_due ? now : (last_vi + (end - from));
++            if ((now >= spaced) && ((now >= end) || ((current != serial) && (now >= from)))) {
++                last_vi = now;
 +                return true;
 +            }
 +
 +            serial = current;
-+            emscripten_futex_wait(&vi_frame_serial, serial, end - now);
++            emscripten_futex_wait(&vi_frame_serial, serial, std::max(end, spaced) - now);
 +        }
 +    }
 +}
@@ -22524,7 +22536,7 @@ index 17d7a47..1093c89 100644
  extern moodycamel::LightweightSemaphore graphics_shutdown_ready;
  
  void set_dummy_vi(bool odd);
-@@ -209,10 +451,31 @@ void vi_thread_func() {
+@@ -209,10 +463,31 @@ void vi_thread_func() {
              // printf("Skipping the next VI wait\n");
              next = std::chrono::high_resolution_clock::now();
          }
@@ -22556,7 +22568,7 @@ index 17d7a47..1093c89 100644
          if (new_total_vis > total_vis + 1) {
              //printf("Skipped % " PRId64 " frames in VI interupt thread!\n", new_total_vis - total_vis - 1);
          }
-@@ -227,12 +490,20 @@ void vi_thread_func() {
+@@ -227,12 +502,20 @@ void vi_thread_func() {
              events_context.action_queue.enqueue(DummyWorkloadAction{events_context.vi.get_next_state()->framebuffer});
          }
  
@@ -22577,7 +22589,7 @@ index 17d7a47..1093c89 100644
  
          // If the game has started, handle sending VI and AI events.
          if (ultramodern::is_game_started()) {
-@@ -257,16 +528,33 @@ void vi_thread_func() {
+@@ -257,16 +540,33 @@ void vi_thread_func() {
          if (events_callbacks.vi_callback != nullptr) {
              events_callbacks.vi_callback();
          }
@@ -22611,7 +22623,7 @@ index 17d7a47..1093c89 100644
      uint8_t* rdram = events_context.rdram;
      std::lock_guard lock{ events_context.message_mutex };
      ultramodern::enqueue_external_message_src(events_context.dp.mq, events_context.dp.msg, false, ultramodern::EventMessageSource::Dp);
-@@ -287,6 +575,18 @@ void task_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_r
+@@ -287,6 +587,18 @@ void task_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_r
          if (task == nullptr) {
              return;
          }
@@ -22630,7 +22642,7 @@ index 17d7a47..1093c89 100644
  
          if (!ultramodern::rsp::run_task(PASS_RDRAM task)) {
              fprintf(stderr, "Failed to execute task type: %" PRIu32 "\n", task->t.type);
-@@ -327,6 +627,15 @@ void ultramodern::trigger_config_action() {
+@@ -327,6 +639,15 @@ void ultramodern::trigger_config_action() {
      events_context.action_queue.enqueue(UpdateConfigAction{});
  }
  
@@ -22646,7 +22658,7 @@ index 17d7a47..1093c89 100644
  std::atomic<ultramodern::renderer::SetupResult> renderer_setup_result = ultramodern::renderer::SetupResult::Success;
  std::atomic<ultramodern::renderer::GraphicsApi> renderer_chosen_api = ultramodern::renderer::GraphicsApi::Auto;
  
-@@ -361,6 +670,9 @@ void gfx_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_re
+@@ -361,6 +682,9 @@ void gfx_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_re
      while (!exited) {
          // Try to pull an action from the queue
          Action action;
@@ -22656,7 +22668,7 @@ index 17d7a47..1093c89 100644
          if (events_context.action_queue.wait_dequeue_timed(action, 1ms)) {
              // Determine the action type and act on it
              if (const auto* task_action = std::get_if<SpTaskAction>(&action)) {
-@@ -383,6 +695,7 @@ void gfx_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_re
+@@ -383,6 +707,7 @@ void gfx_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_re
                  ultramodern::extensions::on_displaylist_parsed(displaylist);
                  ultramodern::extensions::on_displaylist_completed(displaylist);
                  // printf("Renderer ProcessDList time: %d us\n", static_cast<u32>(std::chrono::duration_cast<std::chrono::microseconds>(renderer_end - renderer_start).count()));
@@ -22664,7 +22676,7 @@ index 17d7a47..1093c89 100644
              }
              else if (const auto* screen_update_action = std::get_if<ScreenUpdateAction>(&action)) {
                  events_context.vi.update_screen_regs = screen_update_action->regs;
-@@ -400,6 +713,10 @@ void gfx_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_re
+@@ -400,6 +725,10 @@ void gfx_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_re
              else if (const auto* dummy_workload_action = std::get_if<DummyWorkloadAction>(&action)) {
                  renderer_context->send_dummy_workload(dummy_workload_action->fb_address);
              }
@@ -22675,7 +22687,7 @@ index 17d7a47..1093c89 100644
          }
      }
  
-@@ -459,9 +776,138 @@ void set_dummy_vi(bool odd) {
+@@ -459,9 +788,138 @@ void set_dummy_vi(bool odd) {
      }
  }
  
