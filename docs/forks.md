@@ -2331,4 +2331,6 @@ eaf4276                timer: one could end late on the timer's tick and the nex
                        that looks for a sound task once a retrace started none at the second. Mario Party 3 in headless
                        Chrome on Windows lost 20% of its sound so, a quarter of its VIs in such pairs. A VI already due
                        still comes at once, as delay_vis() makes those of a game's fast-forward
+N64ModernRuntime       past-pfs: main merged in at eaf4276 (the same)
+859fd39
 ```
