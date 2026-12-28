@@ -135,7 +135,9 @@ How a page is played and measured. `tools/play_page.mjs`'s and `tools/page_drive
   late each onSubmittedWorkDone comes back; rt64 f262d56: at each present RT64 drops, where the present thread's time
   went); `?presents-in-flight=<1-8>` (otherwise 2, raised to 4 at most while it holds presents back); `?uncapped`
   (plume 904b26c, rt64 e408ed4); `?record-shaders`; and the console reports each CPU write render to RAM's late copy
-  kept. To see a page's sound as the game writes it, wrap `AudioWorkletNode` in a preload, take
+  kept. Sound that runs short in headless Chrome on Windows need not be short for a player: muted, its timed waits end
+  on the 15.6 ms tick (`tools/wait_probe.js` shows it), while a window that plays sound has them on time.
+  To see a page's sound as the game writes it, wrap `AudioWorkletNode` in a preload, take
   `processorOptions.ring` and sample its two counters every few ms.
 - What its GPU time goes on: `--preload tools/pass_probe.js` (its header) prints each kind of pass, their draws and GPU
   time (timestamp queries, where the browser offers them; counts only elsewhere) and the draws by fragment shader;

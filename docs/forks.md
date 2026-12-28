@@ -2326,4 +2326,9 @@ RecompFrontend 9306e4f RECOMPINPUT_REWIND, an option a game turns on (off on the
 RecompFrontend c711304 set_game_speed(speed), RT64's presentation.gameSpeed (rt64 60b4748), for a game that runs itself
                        faster while Fast-Forward is held: from any thread, taken before the next display list. 1, the
                        default, changes nothing. RECOMPUI_GAME_SPEED is defined where the call exists
+N64ModernRuntime       where a timed wait ends late, no VI comes less than half a VI after the last, on a frame or on the
+eaf4276                timer: one could end late on the timer's tick and the next on a frame 0-2 ms behind it, and a game
+                       that looks for a sound task once a retrace started none at the second. Mario Party 3 in headless
+                       Chrome on Windows lost 20% of its sound so, a quarter of its VIs in such pairs. A VI already due
+                       still comes at once, as delay_vis() makes those of a game's fast-forward
 ```
