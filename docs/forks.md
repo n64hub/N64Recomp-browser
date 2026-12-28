@@ -2327,10 +2327,11 @@ RecompFrontend c711304 set_game_speed(speed), RT64's presentation.gameSpeed (rt6
                        faster while Fast-Forward is held: from any thread, taken before the next display list. 1, the
                        default, changes nothing. RECOMPUI_GAME_SPEED is defined where the call exists
 N64ModernRuntime       where a timed wait ends late, no VI comes less than half a VI after the last, on a frame or on the
-eaf4276                timer: one could end late on the timer's tick and the next on a frame 0-2 ms behind it, and a game
+eaf4276, 0123a6e       timer: one could end late on the timer's tick and the next on a frame 0-2 ms behind it, and a game
                        that looks for a sound task once a retrace started none at the second. Mario Party 3 in headless
                        Chrome on Windows lost 20% of its sound so, a quarter of its VIs in such pairs. A VI already due
-                       still comes at once, as delay_vis() makes those of a game's fast-forward
-N64ModernRuntime       past-pfs: main merged in at eaf4276 (the same)
-859fd39
+                       still comes at once, as delay_vis() makes those of a game's fast-forward. 0123a6e: clear of the line
+                       recomps' own VI rates change
+N64ModernRuntime       past-pfs: main merged in at 0123a6e (the same)
+506c655
 ```
