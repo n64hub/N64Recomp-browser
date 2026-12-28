@@ -2326,4 +2326,8 @@ RecompFrontend 9306e4f RECOMPINPUT_REWIND, an option a game turns on (off on the
 RecompFrontend c711304 set_game_speed(speed), RT64's presentation.gameSpeed (rt64 60b4748), for a game that runs itself
                        faster while Fast-Forward is held: from any thread, taken before the next display list. 1, the
                        default, changes nothing. RECOMPUI_GAME_SPEED is defined where the call exists
+RecompFrontend 93c333f A menu stick stops repeating when it comes back to rest a little past the centre: the axis
+                       that started the repeat ends it, on either side of the centre. The key to stop was worked out
+                       from the rest value's sign, so a stick pushed up that rests a hair below went on scrolling until
+                       the next press. A button's release ends only a repeat a button started. By KonataFB
 ```
