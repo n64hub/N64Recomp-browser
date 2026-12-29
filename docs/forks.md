@@ -2330,6 +2330,11 @@ RecompFrontend 93c333f A menu stick stops repeating when it comes back to rest a
                        that started the repeat ends it, on either side of the centre. The key to stop was worked out
                        from the rest value's sign, so a stick pushed up that rests a hair below went on scrolling until
                        the next press. A button's release ends only a repeat a button started. By KonataFB
+RecompFrontend 9864d5e A controller opens the config menu with the button its player has set for Toggle Menu. With
+                       players assigned, closing it read player 1's profile and opening it the pad's own, so a new
+                       button set in another profile ("Controller (SP)") closed the menu and only the old one opened
+                       it. Both go by the profile of the player holding the pad; one nobody holds by its own, or player
+                       1's where it has none
 N64ModernRuntime       where a timed wait ends late, no VI comes less than half a VI after the last, on a frame or on the
 eaf4276, 0123a6e       timer: one could end late on the timer's tick and the next on a frame 0-2 ms behind it, and a game
                        that looks for a sound task once a retrace started none at the second. Mario Party 3 in headless
