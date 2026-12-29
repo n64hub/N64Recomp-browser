@@ -1,4 +1,4 @@
-RecompFrontend: https://github.com/n64hub/RecompFrontend-web 93c333fb73b1940686daf7a8a2c48f74aab85c17
+RecompFrontend: https://github.com/n64hub/RecompFrontend-web 1dff7da668a191e22303789b46f96505f033fa9a
 on upstream b2c5c18d73054416c844486611fd2c2b9d8a4927 (tools/export_patches.sh)
 
 diff --git a/recompinput/CMakeLists.txt b/recompinput/CMakeLists.txt
@@ -1143,10 +1143,49 @@ index eb8833e..cdac768 100644
  
          std::vector<GameOption *> &get_options() { return options; }
 diff --git a/recompui/src/base/ui_state.cpp b/recompui/src/base/ui_state.cpp
-index 277a421..57b4533 100644
+index 277a421..22cff86 100644
 --- a/recompui/src/base/ui_state.cpp
 +++ b/recompui/src/base/ui_state.cpp
-@@ -679,6 +679,7 @@ void draw_hook(plume::RenderCommandList* command_list, plume::RenderFramebuffer*
+@@ -580,12 +580,36 @@ bool check_menu_button_pressed(int profile_index, recompinput::GameInput input,
+     return false;
+ }
+ 
++// The profile whose menu buttons a controller goes by, the same to open the config menu as to use and close it: the
++// one its player has picked and edits on the controls page, not always the controller's own.
++static int get_menu_profile_index(SDL_JoystickID joystick_id) {
++    if (recompinput::players::is_single_player_mode()) {
++        return recompinput::profiles::get_sp_controller_profile_index();
++    }
++
++    SDL_GameController* controller = recompinput::get_controller_from_joystick_id(joystick_id);
++    if (controller != nullptr) {
++        for (size_t i = 0; i < recompinput::players::get_number_of_assigned_players(); i++) {
++            if (recompinput::players::get_player((int)i).controller == controller) {
++                return recompinput::profiles::get_input_profile_for_player((int)i, recompinput::InputDevice::Controller);
++            }
++        }
++    }
++
++    // A controller no player has goes by its own profile, or by player 1's if it has none.
++    int profile_index = recompinput::profiles::get_controller_profile_index_from_sdl_controller(controller);
++    if (profile_index < 0) {
++        profile_index = recompinput::profiles::get_input_profile_for_player(0, recompinput::InputDevice::Controller);
++    }
++    return profile_index;
++}
++
+ int cont_button_to_key(SDL_ControllerButtonEvent& button) {
+-    int player1_profile = recompinput::profiles::get_input_profile_for_player(0, recompinput::InputDevice::Controller);
++    int profile_index = get_menu_profile_index(button.which);
+ 
+     for (const auto& mapping_pair : recompui::menu_action_mapping::rml_key_to_action) {
+         const auto& mapping = mapping_pair.second;
+-        if (check_menu_button_pressed(player1_profile, mapping.input, button.button)) {
++        if (check_menu_button_pressed(profile_index, mapping.input, button.button)) {
+             return mapping.sdl;
+         }
+     }
+@@ -679,6 +703,7 @@ void draw_hook(plume::RenderCommandList* command_list, plume::RenderFramebuffer*
      constexpr clock::duration repeat_rate = std::chrono::milliseconds{50};
      static clock::time_point next_repeat_time = {};
      static int latest_controller_key_pressed = SDLK_UNKNOWN;
@@ -1154,7 +1193,7 @@ index 277a421..57b4533 100644
  
      bool all_input_is_disabled = recompinput::all_input_disabled();
  
-@@ -689,7 +690,7 @@ void draw_hook(plume::RenderCommandList* command_list, plume::RenderFramebuffer*
+@@ -689,7 +714,7 @@ void draw_hook(plume::RenderCommandList* command_list, plume::RenderFramebuffer*
          // Handle up button events even when input is disabled to avoid missing them during binding.
          if (cur_event.type == SDL_EventType::SDL_CONTROLLERBUTTONUP) {
              int sdl_key = cont_button_to_key(cur_event.cbutton);
@@ -1163,7 +1202,7 @@ index 277a421..57b4533 100644
                  latest_controller_key_pressed = SDLK_UNKNOWN;
              }
          }
-@@ -733,6 +734,7 @@ void draw_hook(plume::RenderCommandList* command_list, plume::RenderFramebuffer*
+@@ -733,6 +758,7 @@ void draw_hook(plume::RenderCommandList* command_list, plume::RenderFramebuffer*
                  if (context_capturing_input && sdl_key) {
                      ui_state->context->ProcessKeyDown(convert_sdl_to_rml(sdl_key), 0);
                      latest_controller_key_pressed = sdl_key;
@@ -1171,7 +1210,7 @@ index 277a421..57b4533 100644
                      next_repeat_time = clock::now() + start_repeat_delay;
                  }
                  non_mouse_interacted = true;
-@@ -778,6 +780,7 @@ void draw_hook(plume::RenderCommandList* command_list, plume::RenderFramebuffer*
+@@ -778,6 +804,7 @@ void draw_hook(plume::RenderCommandList* command_list, plume::RenderFramebuffer*
                          if (context_capturing_input && sdl_key) {
                              ui_state->context->ProcessKeyDown(convert_sdl_to_rml(sdl_key), 0);
                              latest_controller_key_pressed = sdl_key;
@@ -1179,7 +1218,7 @@ index 277a421..57b4533 100644
                              next_repeat_time = clock::now() + start_repeat_delay;
                          }
                      }
-@@ -786,10 +789,10 @@ void draw_hook(plume::RenderCommandList* command_list, plume::RenderFramebuffer*
+@@ -786,10 +813,10 @@ void draw_hook(plume::RenderCommandList* command_list, plume::RenderFramebuffer*
                  }
                  else if (*await_stick_return && fabsf(axis_value) < 0.15f) {
                      *await_stick_return = false;
@@ -1193,7 +1232,26 @@ index 277a421..57b4533 100644
                      }
                  }
                  break;
-@@ -899,8 +902,19 @@ void deinit_hook() {
+@@ -819,17 +846,7 @@ void draw_hook(plume::RenderCommandList* command_list, plume::RenderFramebuffer*
+                 }
+                 break;
+             case SDL_EventType::SDL_CONTROLLERBUTTONDOWN: {
+-                SDL_ControllerButtonEvent* button_event = &cur_event.cbutton;
+-                SDL_JoystickID joystick_id = button_event->which;
+-                int profile_index;
+-                if (recompinput::players::is_single_player_mode()) {
+-                    profile_index = recompinput::profiles::get_sp_controller_profile_index();
+-                }
+-                else {
+-                    auto controller = recompinput::get_controller_from_joystick_id(joystick_id);
+-                    profile_index = recompinput::profiles::get_controller_profile_index_from_sdl_controller(controller);
+-                }
+-
++                int profile_index = get_menu_profile_index(cur_event.cbutton.which);
+                 if (check_menu_button_pressed(profile_index, recompinput::GameInput::TOGGLE_MENU, cur_event.cbutton.button)) {
+                     open_config = true;
+                 }
+@@ -899,8 +916,19 @@ void deinit_hook() {
      ui_state.reset();
  }
  
@@ -1213,7 +1271,7 @@ index 277a421..57b4533 100644
  }
  
  void recompui::message_box(const char* msg) {
-@@ -1015,7 +1029,10 @@ void recompui::release_image(const std::string &src) {
+@@ -1015,7 +1043,10 @@ void recompui::release_image(const std::string &src) {
  }
  
  void recompui::drop_files(const std::list<std::filesystem::path> &file_list) {
