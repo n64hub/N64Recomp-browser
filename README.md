@@ -427,7 +427,7 @@ n64hub/N64ModernRuntime-web         N64Recomp/N64ModernRuntime  Emscripten: no l
                                                                   .gz, .xz or .tar; a running game copied and
                                                                   put back (librecomp/game_state.hpp), for a
                                                                   desktop game that offers rewind or save
-                                                                  states
+                                                                  states, its renderer told of each put back
 n64hub/RecompFrontend-web           N64Recomp/RecompFrontend recompui on WebGPU, the canvas as the window,
                                                                   a file picker on a thread of its own, render
                                                                   to RAM as an option and its copy a display
