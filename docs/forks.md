@@ -2211,7 +2211,7 @@ rt64 60b4748           presentation.gameSpeed (1 unless a game sets it): how man
                        fast as the game. Mario Party 2's Bumper Balls three times as fast at 120 Hz on Direct3D 12: 42
                        of its 90 frames a second shown before, 71 presents a second and 45 gaps of more than 20 ms in 3
                        s; 89, 114 and 2 after
-rt64 8d1511d           Application::memoryPutBack(droppedFramebuffers), for a game whose memory was put back to an earlier
+rt64 2247dbe           Application::memoryPutBack(droppedFramebuffers), for a game whose memory was put back to an earlier
                        copy (a rewind's step, a loaded state): the game frame being gathered ends there, so two steps
                        are no longer joined into one frame, and the framebuffers the caller names are dropped, so they
                        are read from RDRAM again. presentNextScreen() has the next VI shown even where its registers are
@@ -2237,7 +2237,7 @@ rt64 7b09cfe           past-8bd2cf1: main merged in at 0ae900a
 rt64 f17d902           past-8bd2cf1: main merged in at 506edbb
 rt64 0be9dda           past-8bd2cf1: main merged in at 8e8cbd0 (d3d11.dll held for the run, and a00c5de)
 rt64 aebb20b           past-8bd2cf1: main merged in at 1f02efa
-rt64 32775a0           past-8bd2cf1: main merged in at 8d1511d (a copy of the game's memory put back)
+rt64 c35851f           past-8bd2cf1: main merged in at 2247dbe (a copy of the game's memory put back)
 N64ModernRuntime       wait_for_resumed throws thread_terminated itself, not through osDestroyThread: built with
 ce47018                /EHsc (CMake's default for MSVC and clang-cl), a call to an extern "C" function is taken never
                        to throw, so clang-cl dropped _thread_func's catch around its first wait, and a thread destroyed
@@ -2343,8 +2343,8 @@ RecompFrontend 9864d5e A controller opens the config menu with the button its pl
                        button set in another profile ("Controller (SP)") closed the menu and only the old one opened
                        it. Both go by the profile of the player holding the pad; one nobody holds by its own, or player
                        1's where it has none
-RecompFrontend 4dc79d9 A rewind's steps and a loaded state are shown: rdram_put_back (N64ModernRuntime 62f791b) tells RT64
-                       that the game's memory was put back (rt64 8d1511d), drops the framebuffers whose RDRAM the copy
+RecompFrontend f4ae4d5 A rewind's steps and a loaded state are shown: rdram_put_back (N64ModernRuntime 7eef8a9) tells RT64
+                       that the game's memory was put back (rt64 2247dbe), drops the framebuffers whose RDRAM the copy
                        changed, and has the next screen shown whatever its VI registers. With Rewind held the Mario
                        Parties showed 0 to 8 new pictures a second; 52 to 60 after
 N64ModernRuntime       where a timed wait ends late, no VI comes less than half a VI after the last, on a frame or on the
@@ -2356,8 +2356,8 @@ eaf4276, 0123a6e       timer: one could end late on the timer's tick and the nex
 N64ModernRuntime       past-pfs: main merged in at 0123a6e (the same)
 506c655
 N64ModernRuntime       RendererContext::rdram_put_back(), which does nothing by default: recomp::game_state has the renderer
-62f791b                called on its own thread once a copy is put back and RDRAM with it, before anything the game then
+7eef8a9                called on its own thread once a copy is put back and RDRAM with it, before anything the game then
                        draws or shows, with the two framebuffers the VI shows now and next
-N64ModernRuntime       past-pfs: main merged in at 62f791b (the same)
-37c6098
+N64ModernRuntime       past-pfs: main merged in at 7eef8a9 (the same)
+e6b714f
 ```

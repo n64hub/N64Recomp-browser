@@ -1,4 +1,4 @@
-rt64: https://github.com/n64hub/rt64-web 8d1511d72ab4855e75a6b5a0414c47cf9ddcac5a
+rt64: https://github.com/n64hub/rt64-web 2247dbe721ee87f738a3c27d524c18af2cae1954
 on upstream 5473732a822a4423b5696e7cb18fecc425a59875 (tools/export_patches.sh)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
@@ -1810,7 +1810,7 @@ index 558f1ee..40a2e09 100644
      };
  };
 diff --git a/src/hle/rt64_application.cpp b/src/hle/rt64_application.cpp
-index 785de27..40fc2a2 100644
+index 785de27..2e64f67 100644
 --- a/src/hle/rt64_application.cpp
 +++ b/src/hle/rt64_application.cpp
 @@ -16,12 +16,18 @@
@@ -2018,7 +2018,7 @@ index 785de27..40fc2a2 100644
          return SetupResult::Success;
      }
  
-@@ -509,12 +598,71 @@ namespace RT64 {
+@@ -509,7 +598,35 @@ namespace RT64 {
          }
      }
  
@@ -2054,43 +2054,7 @@ index 785de27..40fc2a2 100644
          appWindow->sdlCheckFilterInstallation();
          screenApiProfiler.logAndRestart();
          state->updateScreen(core.decodeVI(), false);
-     }
- 
-+    // For a recomp that puts a copy of the game's memory back, a save state or a step of a rewind, once it is there. The
-+    // game draws from another moment after it, so its frame before has ended, and what the memory holds now is no write of
-+    // the CPU's. droppedFramebuffers are the addresses of those whose memory may be something else where the game went back
-+    // to. A recomp calls these rather than write the state's fields: where those are depends on RT64's build options,
-+    // which only what links it as a CMake target is built with.
-+    void Application::memoryPutBack(const std::vector<uint32_t> &droppedFramebuffers) {
-+#   if RT64_GAME_FRAME_WORKLOADS
-+        workloadQueue->endGameFrame();
-+#   endif
-+        if (!droppedFramebuffers.empty()) {
-+            state->framebufferManager.performDiscards(droppedFramebuffers);
-+            state->renderTargetManager.discard(droppedFramebuffers, state->workloadCounter);
-+            // The render thread has its own, which are dropped here too, once it and the present thread have finished what
-+            // they have. Left to the next display list's start (drawFbDiscards), they were dropped again for each frame
-+            // drawn between two of the game's, with no lock against the present thread showing that list's first frame
-+            // from one of them.
-+            workloadQueue->waitForWorkloadId(state->workloadId);
-+            presentQueue->waitForPresentId(state->presentId);
-+            workloadQueue->waitForIdle();
-+            presentQueue->waitForIdle();
-+            sharedQueueResources->framebufferManager.performDiscards(droppedFramebuffers);
-+        }
-+
-+        state->rdramCheckPending = false;
-+    }
-+
-+    // The next screen update presents, whether or not the VI's registers differ from the last one's.
-+    void Application::presentNextScreen() {
-+        state->lastScreenVI.origin = 0;
-+    }
-+
-     void Application::destroyShaderCache() {
-         workloadQueue->waitForWorkloadId(state->workloadId);
-         presentQueue->waitForPresentId(state->presentId);
-@@ -662,6 +810,26 @@ namespace RT64 {
+@@ -662,6 +779,26 @@ namespace RT64 {
          };
      }
  
@@ -2117,7 +2081,7 @@ index 785de27..40fc2a2 100644
      void Application::end() {
  #   if SCRIPT_ENABLED
          if (currentScript != nullptr) {
-@@ -669,14 +837,43 @@ namespace RT64 {
+@@ -669,14 +806,43 @@ namespace RT64 {
          }
  #   endif
  
@@ -2164,7 +2128,7 @@ index 785de27..40fc2a2 100644
          }
  
          drawDataUploader.reset();
-@@ -686,6 +883,14 @@ namespace RT64 {
+@@ -686,6 +852,14 @@ namespace RT64 {
          workloadVelocityUploader.reset();
          workloadTilesUploader.reset();
          sharedQueueResources.reset();
@@ -2179,7 +2143,7 @@ index 785de27..40fc2a2 100644
          rasterShaderCache.reset();
  #   if RT_ENABLED
          rtShaderCache.reset();
-@@ -702,7 +907,75 @@ namespace RT64 {
+@@ -702,7 +876,106 @@ namespace RT64 {
          device.reset();
          renderInterface.reset();
  
@@ -2223,6 +2187,37 @@ index 785de27..40fc2a2 100644
 +        std::_Exit(EXIT_FAILURE);
 +    }
 +
++    // For a recomp that puts a copy of the game's memory back, a save state or a step of a rewind, once it is there. The
++    // game draws from another moment after it, so its frame before has ended, and what the memory holds now is no write of
++    // the CPU's. droppedFramebuffers are the addresses of those whose memory may be something else where the game went back
++    // to. A recomp calls these rather than write the state's fields: where those are depends on RT64's build options,
++    // which only what links it as a CMake target is built with.
++    void Application::memoryPutBack(const std::vector<uint32_t> &droppedFramebuffers) {
++#   if RT64_GAME_FRAME_WORKLOADS
++        workloadQueue->endGameFrame();
++#   endif
++        if (!droppedFramebuffers.empty()) {
++            state->framebufferManager.performDiscards(droppedFramebuffers);
++            state->renderTargetManager.discard(droppedFramebuffers, state->workloadCounter);
++            // The render thread has its own, which are dropped here too, once it and the present thread have finished what
++            // they have. Left to the next display list's start (drawFbDiscards), they were dropped again for each frame
++            // drawn between two of the game's, with no lock against the present thread showing that list's first frame
++            // from one of them.
++            workloadQueue->waitForWorkloadId(state->workloadId);
++            presentQueue->waitForPresentId(state->presentId);
++            workloadQueue->waitForIdle();
++            presentQueue->waitForIdle();
++            sharedQueueResources->framebufferManager.performDiscards(droppedFramebuffers);
++        }
++
++        state->rdramCheckPending = false;
++    }
++
++    // The next screen update presents, whether or not the VI's registers differ from the last one's.
++    void Application::presentNextScreen() {
++        state->lastScreenVI.origin = 0;
++    }
++
 +    void Application::replaceLostDevice() {
 +#   ifndef __EMSCRIPTEN__
 +        if (lostDeviceReplacedTime.has_value()) {
@@ -2257,7 +2252,7 @@ index 785de27..40fc2a2 100644
  
      bool Application::loadConfiguration() {
 diff --git a/src/hle/rt64_application.h b/src/hle/rt64_application.h
-index 6c83fe0..009e6f7 100644
+index 6c83fe0..0b61b54 100644
 --- a/src/hle/rt64_application.h
 +++ b/src/hle/rt64_application.h
 @@ -4,6 +4,8 @@
@@ -2296,8 +2291,6 @@ index 6c83fe0..009e6f7 100644
          SetupResult setup(uint32_t threadId);
          void processDisplayLists(uint8_t *memory, uint32_t dlStartAddress, uint32_t dlEndAddress, bool isHLE);
          void updateScreen();
-+        void memoryPutBack(const std::vector<uint32_t> &droppedFramebuffers);
-+        void presentNextScreen();
 +#   if defined(__EMSCRIPTEN__)
 +        void prepareForGame();
 +#   endif
@@ -2306,6 +2299,8 @@ index 6c83fe0..009e6f7 100644
          void end();
 +        void replaceLostDevice();
 +        [[noreturn]] void endForLostDevice(const char *reason);
++        void memoryPutBack(const std::vector<uint32_t> &droppedFramebuffers);
++        void presentNextScreen();
          bool loadConfiguration();
          bool saveConfiguration();
          bool checkDirectoryCreated(const std::filesystem::path &path);

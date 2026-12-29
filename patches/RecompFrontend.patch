@@ -1,4 +1,4 @@
-RecompFrontend: https://github.com/n64hub/RecompFrontend-web 4dc79d95d0e1d592eeb99f50b15d43a8132b1b1f
+RecompFrontend: https://github.com/n64hub/RecompFrontend-web f4ae4d534ff35710c6eb0a070d344e3193065841
 on upstream b2c5c18d73054416c844486611fd2c2b9d8a4927 (tools/export_patches.sh)
 
 diff --git a/recompinput/CMakeLists.txt b/recompinput/CMakeLists.txt
@@ -1670,28 +1670,20 @@ index e99229a..d732a2b 100644
  #include "RmlUi/Core/StreamMemory.h"
  #include "RmlUi/../../Source/Core/DocumentHeader.h"
 diff --git a/recompui/src/renderer/rt64_render_context.cpp b/recompui/src/renderer/rt64_render_context.cpp
-index a7954c7..bdcbfd7 100644
+index a7954c7..db8f19f 100644
 --- a/recompui/src/renderer/rt64_render_context.cpp
 +++ b/recompui/src/renderer/rt64_render_context.cpp
-@@ -2,6 +2,11 @@
- #include <cstring>
- #include <variant>
- #include <algorithm>
-+#include <unordered_map>
-+#include <unordered_set>
-+#include <vector>
-+
-+#include "xxHash/xxh3.h"
- 
- #include "hle/rt64_application.h"
- #include "rt64_render_hooks.h"
-@@ -13,13 +18,26 @@
+@@ -13,13 +13,30 @@
  #include "renderer.h"
  #include "recompui/recompui.h"
  #include "recompui/config.h"
 +#include "util/file.h"
  #include "concurrentqueue.h"
 +#include <atomic>
++#include <unordered_map>
++#include <unordered_set>
++#include <vector>
++#include "xxHash/xxh3.h"
  
  using namespace recompui;
  
@@ -1712,7 +1704,7 @@ index a7954c7..bdcbfd7 100644
  
  static uint8_t DMEM[0x1000];
  static uint8_t IMEM[0x1000];
-@@ -60,6 +78,20 @@ unsigned int DPC_TMEM_REG = 0;
+@@ -60,6 +77,20 @@ unsigned int DPC_TMEM_REG = 0;
  
  void dummy_check_interrupts() {}
  
@@ -1733,7 +1725,7 @@ index a7954c7..bdcbfd7 100644
  RT64::UserConfiguration::Antialiasing compute_max_supported_aa(plume::RenderSampleCounts bits) {
      if (bits & plume::RenderSampleCount::Bits::COUNT_2) {
          if (bits & plume::RenderSampleCount::Bits::COUNT_4) {
-@@ -227,12 +259,18 @@ renderer::RT64Context::RT64Context(uint8_t* rdram, ultramodern::renderer::Window
+@@ -227,12 +258,18 @@ renderer::RT64Context::RT64Context(uint8_t* rdram, ultramodern::renderer::Window
      appCore.window = window_handle.window;
  #elif defined(__linux__) || defined(__ANDROID__)
      appCore.window = window_handle;
@@ -1752,7 +1744,7 @@ index a7954c7..bdcbfd7 100644
  
      appCore.HEADER = dummy_rom_header;
      appCore.RDRAM = rdram;
-@@ -270,8 +308,18 @@ renderer::RT64Context::RT64Context(uint8_t* rdram, ultramodern::renderer::Window
+@@ -270,8 +307,18 @@ renderer::RT64Context::RT64Context(uint8_t* rdram, ultramodern::renderer::Window
      RT64::ApplicationConfiguration appConfig;
      appConfig.useConfigurationFile = false;
  
@@ -1771,7 +1763,7 @@ index a7954c7..bdcbfd7 100644
  
      // Set initial user config settings based on the current settings.
      auto& cur_config = ultramodern::renderer::get_graphics_config();
-@@ -279,10 +327,16 @@ renderer::RT64Context::RT64Context(uint8_t* rdram, ultramodern::renderer::Window
+@@ -279,10 +326,16 @@ renderer::RT64Context::RT64Context(uint8_t* rdram, ultramodern::renderer::Window
      app->userConfig.developerMode = debug;
      // Force gbi depth branches to prevent LODs from kicking in.
      app->enhancementConfig.f3dex.forceBranch = true;
@@ -1790,7 +1782,7 @@ index a7954c7..bdcbfd7 100644
      // Pick an API if the user has set an override.
      switch (cur_config.api_option) {
          case ultramodern::renderer::GraphicsApi::D3D12:
-@@ -313,6 +367,10 @@ renderer::RT64Context::RT64Context(uint8_t* rdram, ultramodern::renderer::Window
+@@ -313,6 +366,10 @@ renderer::RT64Context::RT64Context(uint8_t* rdram, ultramodern::renderer::Window
          return;
      }
  
@@ -1801,7 +1793,7 @@ index a7954c7..bdcbfd7 100644
      // Set the application's fullscreen state.
      app->setFullScreen(cur_config.wm_option == ultramodern::renderer::WindowMode::Fullscreen);
  
-@@ -337,11 +395,84 @@ renderer::RT64Context::RT64Context(uint8_t* rdram, ultramodern::renderer::Window
+@@ -337,11 +394,111 @@ renderer::RT64Context::RT64Context(uint8_t* rdram, ultramodern::renderer::Window
  
  renderer::RT64Context::~RT64Context() = default;
  
@@ -1854,6 +1846,33 @@ index a7954c7..bdcbfd7 100644
 +    }
 +}
 +
++// Whether to leave a screen update out, for what the game shows was drawn before it was put back: a frame of another
++// moment, or none. The screen keeps what it has until the game shows one drawn since, but for a game that draws none.
++static bool leave_update_out(RT64::Application &app, const RT64::VI &vi) {
++    if (!frame_awaited) {
++        return false;
++    }
++
++    RT64::State &state = *app.state;
++    const RT64::Framebuffer *shown = state.framebufferManager.find(state.framebufferManager.shownAddress(vi));
++    if ((shown != nullptr) && (shown->lastWriteTimestamp > writes_at_put_back)) {
++        // Held, a rewind has the game draw one frame after each step back, and where its copies are an even number of
++        // frames apart, each is drawn into the same one of its two framebuffers. RT64 presents the screen again where its
++        // registers differ from the last update's, so it presented hardly any of them: the screen stood still until the
++        // rewind was let go.
++        app.presentNextScreen();
++        frame_awaited = false;
++        updates_left_out = 0;
++        return false;
++    }
++
++    if (updates_left_out >= frames_alone_updates) {
++        return false;
++    }
++    updates_left_out++;
++    return true;
++}
++
  void renderer::RT64Context::send_dl(const OSTask* task) {
      check_texture_pack_actions();
 +    if (app->enhancementConfig.presentation.newestFrameFirst != newest_frame_first) {
@@ -1886,7 +1905,7 @@ index a7954c7..bdcbfd7 100644
  }
  
  void renderer::RT64Context::send_dummy_workload(uint32_t fb_address) {
-@@ -351,14 +482,112 @@ void renderer::RT64Context::send_dummy_workload(uint32_t fb_address) {
+@@ -351,15 +508,86 @@ void renderer::RT64Context::send_dummy_workload(uint32_t fb_address) {
      // G_AC_NONE | G_ZS_PIXEL | G_RM_NOOP | G_RM_NOOP2
      app->state->rdp->setOtherMode(0x382C30, 0);
      app->state->rdp->fillRect(0, 0, 320 << 2, 240 << 2);
@@ -1900,33 +1919,6 @@ index a7954c7..bdcbfd7 100644
      app->state->listProcessEnd();
  }
  
-+// Whether to leave a screen update out, for what the game shows was drawn before it was put back: a frame of another
-+// moment, or none. The screen keeps what it has until the game shows one drawn since, but for a game that draws none.
-+static bool leave_update_out(RT64::Application &app, const RT64::VI &vi) {
-+    if (!frame_awaited) {
-+        return false;
-+    }
-+
-+    RT64::State &state = *app.state;
-+    const RT64::Framebuffer *shown = state.framebufferManager.find(state.framebufferManager.shownAddress(vi));
-+    if ((shown != nullptr) && (shown->lastWriteTimestamp > writes_at_put_back)) {
-+        // Held, a rewind has the game draw one frame after each step back, and where its copies are an even number of
-+        // frames apart, each is drawn into the same one of its two framebuffers. RT64 presents the screen again where its
-+        // registers differ from the last update's, so it presented hardly any of them: the screen stood still until the
-+        // rewind was let go.
-+        app.presentNextScreen();
-+        frame_awaited = false;
-+        updates_left_out = 0;
-+        return false;
-+    }
-+
-+    if (updates_left_out >= frames_alone_updates) {
-+        return false;
-+    }
-+    updates_left_out++;
-+    return true;
-+}
-+
  void renderer::RT64Context::update_screen() {
      check_refresh_rate_changes();
 -    app->updateScreen();
@@ -1939,8 +1931,8 @@ index a7954c7..bdcbfd7 100644
 +    if (!leave_update_out(*app, app->core.decodeVI())) {
 +        app->updateScreen();
 +    }
-+}
-+
+ }
+ 
 +void renderer::RT64Context::rdram_put_back(const uint32_t (&shown)[2]) {
 +    // What RDRAM held of the framebuffers is put back too, and RT64 takes a change there for the CPU's writes and shows
 +    // it over the first frame drawn after. So a framebuffer the screen is shown from keeps its picture until the game
@@ -1995,12 +1987,13 @@ index a7954c7..bdcbfd7 100644
 +#ifdef __EMSCRIPTEN__
 +void renderer::RT64Context::prepare_for_game() {
 +    app->prepareForGame();
- }
++}
 +#endif
- 
++
  void renderer::RT64Context::shutdown() {
      if (app != nullptr) {
-@@ -498,6 +727,41 @@ std::unique_ptr<ultramodern::renderer::RendererContext> renderer::create_render_
+         app->end();
+@@ -498,6 +726,41 @@ std::unique_ptr<ultramodern::renderer::RendererContext> renderer::create_render_
      return std::make_unique<renderer::RT64Context>(rdram, window_handle, presentation_mode, developer_mode);
  }
  
