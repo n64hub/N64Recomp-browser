@@ -2,6 +2,6 @@
 # rt64-web's src/contrib/plume is plume-web and its src/contrib/hlslpp hlslpp-web, and N64ModernRuntime-web's N64Recomp
 # is N64Recomp-web, at the commits those pin. A recomp pins its submodules to these same commits (tools/fetch_forks.sh
 # checks them out here).
-rt64              https://github.com/n64hub/rt64-web               60b474836435ce8d79348da80bb3bbe1c2eabf2f
-N64ModernRuntime  https://github.com/n64hub/N64ModernRuntime-web   0123a6e9c9200fdfb04f9345b84e099b41436a19
-RecompFrontend    https://github.com/n64hub/RecompFrontend-web     9864d5e74703169605dec1192070ed6404e88fca
+rt64              https://github.com/n64hub/rt64-web               2247dbe721ee87f738a3c27d524c18af2cae1954
+N64ModernRuntime  https://github.com/n64hub/N64ModernRuntime-web   7eef8a96d31d06ac7f949b2c245a5e9bd1421cd8
+RecompFrontend    https://github.com/n64hub/RecompFrontend-web     f4ae4d534ff35710c6eb0a070d344e3193065841

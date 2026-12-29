@@ -1,4 +1,4 @@
-rt64-shared: https://github.com/n64hub/rt64-web 74194b3070beb319e1f3ba04a6ecb5847780192d
+rt64-shared: https://github.com/n64hub/rt64-web c35851ff84f77f3f478772ce9bf7dd00345f6c8e
 on upstream 7efd61060adeef40875e2a0fc956f0238403d587 (tools/export_patches.sh)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
@@ -1807,7 +1807,7 @@ index 558f1ee..40a2e09 100644
      };
  };
 diff --git a/src/hle/rt64_application.cpp b/src/hle/rt64_application.cpp
-index 162b00a..7ffbee8 100644
+index 162b00a..7f2c2c6 100644
 --- a/src/hle/rt64_application.cpp
 +++ b/src/hle/rt64_application.cpp
 @@ -16,12 +16,18 @@
@@ -2162,7 +2162,7 @@ index 162b00a..7ffbee8 100644
          rasterShaderCache.reset();
  #   if RT_ENABLED
          rtShaderCache.reset();
-@@ -736,7 +918,75 @@ namespace RT64 {
+@@ -736,7 +918,106 @@ namespace RT64 {
          device.reset();
          renderInterface.reset();
  
@@ -2206,6 +2206,37 @@ index 162b00a..7ffbee8 100644
 +        std::_Exit(EXIT_FAILURE);
 +    }
 +
++    // For a recomp that puts a copy of the game's memory back, a save state or a step of a rewind, once it is there. The
++    // game draws from another moment after it, so its frame before has ended, and what the memory holds now is no write of
++    // the CPU's. droppedFramebuffers are the addresses of those whose memory may be something else where the game went back
++    // to. A recomp calls these rather than write the state's fields: where those are depends on RT64's build options,
++    // which only what links it as a CMake target is built with.
++    void Application::memoryPutBack(const std::vector<uint32_t> &droppedFramebuffers) {
++#   if RT64_GAME_FRAME_WORKLOADS
++        workloadQueue->endGameFrame();
++#   endif
++        if (!droppedFramebuffers.empty()) {
++            state->framebufferManager.performDiscards(droppedFramebuffers);
++            state->renderTargetManager.discard(droppedFramebuffers, state->workloadCounter);
++            // The render thread has its own, which are dropped here too, once it and the present thread have finished what
++            // they have. Left to the next display list's start (drawFbDiscards), they were dropped again for each frame
++            // drawn between two of the game's, with no lock against the present thread showing that list's first frame
++            // from one of them.
++            workloadQueue->waitForWorkloadId(state->workloadId);
++            presentQueue->waitForPresentId(state->presentId);
++            workloadQueue->waitForIdle();
++            presentQueue->waitForIdle();
++            sharedQueueResources->framebufferManager.performDiscards(droppedFramebuffers);
++        }
++
++        state->rdramCheckPending = false;
++    }
++
++    // The next screen update presents, whether or not the VI's registers differ from the last one's.
++    void Application::presentNextScreen() {
++        state->lastScreenVI.origin = 0;
++    }
++
 +    void Application::replaceLostDevice() {
 +#   ifndef __EMSCRIPTEN__
 +        if (lostDeviceReplacedTime.has_value()) {
@@ -2240,7 +2271,7 @@ index 162b00a..7ffbee8 100644
  
      bool Application::loadConfiguration() {
 diff --git a/src/hle/rt64_application.h b/src/hle/rt64_application.h
-index 6c83fe0..441aa1b 100644
+index 6c83fe0..0b61b54 100644
 --- a/src/hle/rt64_application.h
 +++ b/src/hle/rt64_application.h
 @@ -4,6 +4,8 @@
@@ -2275,7 +2306,7 @@ index 6c83fe0..441aa1b 100644
          ProfilingTimer dlApiProfiler = ProfilingTimer(120);
          ProfilingTimer screenApiProfiler = ProfilingTimer(120);
  
-@@ -156,9 +167,14 @@ namespace RT64 {
+@@ -156,9 +167,16 @@ namespace RT64 {
          SetupResult setup(uint32_t threadId);
          void processDisplayLists(uint8_t *memory, uint32_t dlStartAddress, uint32_t dlEndAddress, bool isHLE);
          void updateScreen();
@@ -2287,6 +2318,8 @@ index 6c83fe0..441aa1b 100644
          void end();
 +        void replaceLostDevice();
 +        [[noreturn]] void endForLostDevice(const char *reason);
++        void memoryPutBack(const std::vector<uint32_t> &droppedFramebuffers);
++        void presentNextScreen();
          bool loadConfiguration();
          bool saveConfiguration();
          bool checkDirectoryCreated(const std::filesystem::path &path);
@@ -11731,7 +11764,7 @@ index 8858dac..025819d 100644
  
          void setUserConfig(const UserConfiguration &newUserConfig, bool discardFBs) {
 diff --git a/src/hle/rt64_state.cpp b/src/hle/rt64_state.cpp
-index db71dca..625fd31 100644
+index db71dca..7f0c2bd 100644
 --- a/src/hle/rt64_state.cpp
 +++ b/src/hle/rt64_state.cpp
 @@ -7,6 +7,13 @@
@@ -12803,10 +12836,11 @@ index db71dca..625fd31 100644
                      ImGui::Unindent();
  
                      ImGui::EndTabItem();
-@@ -2697,12 +3308,106 @@ namespace RT64 {
+@@ -2697,12 +3308,107 @@ namespace RT64 {
          workload.debuggerCamera = debuggerInspector.camera;
          workload.debuggerRenderer = debuggerInspector.renderer;
          workload.paused = paused;
++        workload.endsGameFrame = false;
 +
 +#   if defined(__EMSCRIPTEN__)
 +        // The game's list in its full sync ends as its workload is queued (SharedQueueResources::listInFullSync).
@@ -12910,7 +12944,7 @@ index db71dca..625fd31 100644
          present.debuggerFramebuffer.address = debuggerInspector.renderer.framebufferAddress;
          present.debuggerFramebuffer.view = (debuggerInspector.renderer.framebufferIndex >= 0);
      }
-@@ -2761,6 +3466,25 @@ namespace RT64 {
+@@ -2761,6 +3467,25 @@ namespace RT64 {
          extended.renderToRAM = renderToRAM;
      }
  
@@ -13301,10 +13335,10 @@ index 8cfa452..f00e093 100644
          commandWarnings.clear();
          spriteCommands.clear();
 diff --git a/src/hle/rt64_workload.h b/src/hle/rt64_workload.h
-index fc3a8a8..4734974 100644
+index fc3a8a8..d042403 100644
 --- a/src/hle/rt64_workload.h
 +++ b/src/hle/rt64_workload.h
-@@ -227,6 +227,13 @@ namespace RT64 {
+@@ -227,6 +227,17 @@ namespace RT64 {
          FramebufferStorage fbStorage;
          uint32_t viOriginalRate;
          hlslpp::uint2 viFbSize = {};
@@ -13315,10 +13349,14 @@ index fc3a8a8..4734974 100644
 +        bool offscreenOnly = false;
 +        bool drawsShown = false;
 +        uint32_t shownFbAddress = 0;
++
++        // The game frame it is part of ends with it, however few workloads it has (WorkloadQueue::endGameFrame()).
++        // Written and read under the queue's cursorMutex once it is queued.
++        bool endsGameFrame = false;
          DebuggerRenderer debuggerRenderer;
          DebuggerCamera debuggerCamera;
          std::multimap<uint32_t, uint32_t> transformIdMap;
-@@ -239,10 +246,15 @@ namespace RT64 {
+@@ -239,10 +250,15 @@ namespace RT64 {
          struct {
              uint32_t testZIndexCount = 0;
              float ditherNoiseStrength = 1.0f;
@@ -13335,7 +13373,7 @@ index fc3a8a8..4734974 100644
          void resetDrawDataRanges();
          void resetRSPOutputBuffers();
 diff --git a/src/hle/rt64_workload_queue.cpp b/src/hle/rt64_workload_queue.cpp
-index d4a8dee..b7dc639 100644
+index d4a8dee..ab82050 100644
 --- a/src/hle/rt64_workload_queue.cpp
 +++ b/src/hle/rt64_workload_queue.cpp
 @@ -8,6 +8,13 @@
@@ -13387,7 +13425,7 @@ index d4a8dee..b7dc639 100644
          int nextWriteCursor = (writeCursor + 1) % workloads.size();
  
          // Stall the thread until the barrier is lifted if we're trying to write on a workload being used by the GPU.
-@@ -66,6 +98,216 @@ namespace RT64 {
+@@ -66,6 +98,243 @@ namespace RT64 {
          cursorCondition.notify_all();
      }
  
@@ -13400,6 +13438,27 @@ index d4a8dee..b7dc639 100644
 +            queuedPresentCursor = (queuedPresentCursor + 1) % queuedPresents.size();
 +            if (frameLog) {
 +                fprintf(stderr, "PQ t=%lld wl=%llu fb=%08X\n", logTime(), (unsigned long long)(presentWorkloadId), fbAddress);
++            }
++        }
++
++        cursorCondition.notify_all();
++    }
++
++    // The game frame of the workloads queued so far has ended, and the next workload starts another, whatever it draws to:
++    // for a recomp that puts a copy of the game's memory back, after which the game draws from another moment. With a
++    // rewind held a game draws one frame after each step back, and each can land in the same one of its framebuffers. Two
++    // steps' workloads then once taken for one frame, as where a step has fewer than the frame before had, made a count
++    // of workloads each frame after was held for, so every other step was drawn into the next one's frame and never shown:
++    // Mario Party's rewind showed 15 pictures a second of 30 steps. Called on the thread that queues the workloads.
++    void WorkloadQueue::endGameFrame() {
++        {
++            const std::scoped_lock lock(cursorMutex);
++            if (writeCursor != threadCursor) {
++                workloads[previousWriteCursor()].endsGameFrame = true;
++            }
++            else {
++                // It has been drawn already, and what comes next is no rest of it.
++                lastFrameCut = false;
 +            }
 +        }
 +
@@ -13451,6 +13510,7 @@ index d4a8dee..b7dc639 100644
 +    //   own it took the interpolated frames' counters from the frame before with one present, and the next frame was
 +    //   matched against it: its levels showed no in-between frames, 60 presents a second uncapped where a slower host
 +    //   showed 210-350,
++    // - after a workload the recomp said is a frame's last (endGameFrame()), however few it has,
 +    // - where the queue is full, so the game never waits for a frame that can't end (WORKLOAD_QUEUE_SIZE),
 +    // - and a workload the debugger repeats while paused is a frame of its own, as every workload was before.
 +    // Workloads that draw nothing are part of the frame they are queued in. Called with cursorMutex held; end says why
@@ -13530,6 +13590,11 @@ index d4a8dee..b7dc639 100644
 +                }
 +            }
 +
++            if (workload.endsGameFrame) {
++                end = GameFrameEnd::Ended;
++                return count;
++            }
++
 +            waitedFor = waitedFor || (workload.workloadId <= waitedWorkloadId);
 +            writerWaited = writerWaited || (workload.workloadId <= writerWaitedWorkloadId);
 +        }
@@ -13577,7 +13642,7 @@ index d4a8dee..b7dc639 100644
 +    // it draws to a framebuffer the VI shows, and which, or is an offscreen pass, and each framebuffer it draws to as
 +    // address/width. Called with cursorMutex held.
 +    void WorkloadQueue::logGameFrame(int startCursor, uint32_t count, GameFrameEnd end) const {
-+        static const char *EndNames[] = { "present", "next", "wait", "held", "full", "paused", "drawn" };
++        static const char *EndNames[] = { "present", "next", "wait", "held", "full", "paused", "drawn", "ended" };
 +        const long long ms = logTime();
 +        uint32_t drawnCount = 0;
 +        for (uint32_t i = 0; i < count; i++) {
@@ -13604,7 +13669,7 @@ index d4a8dee..b7dc639 100644
      void WorkloadQueue::repeatLastWorkload() {
          {
              const std::scoped_lock lock(cursorMutex);
-@@ -89,6 +331,23 @@ namespace RT64 {
+@@ -89,6 +358,23 @@ namespace RT64 {
      }
  
      void WorkloadQueue::waitForWorkloadId(uint64_t waitId) {
@@ -13628,7 +13693,7 @@ index d4a8dee..b7dc639 100644
          std::unique_lock<std::mutex> workloadLock(workloadIdMutex);
          workloadIdCondition.wait(workloadLock, [&]() {
              return (waitId <= workloadId) || !threadsRunning;
-@@ -98,6 +357,14 @@ namespace RT64 {
+@@ -98,6 +384,14 @@ namespace RT64 {
      void WorkloadQueue::setup(const External &ext) {
          this->ext = ext;
  
@@ -13643,7 +13708,7 @@ index d4a8dee..b7dc639 100644
          rspProcessor = std::make_unique<RSPProcessor>(ext.device);
          vertexProcessor = std::make_unique<VertexProcessor>(ext.device);
          framebufferRenderer = std::make_unique<FramebufferRenderer>(ext.workloadGraphicsWorker, true, ext.createdGraphicsAPI, ext.shaderLibrary);
-@@ -111,16 +378,23 @@ namespace RT64 {
+@@ -111,16 +405,23 @@ namespace RT64 {
  
          threadsRunning = true;
          renderThread = new std::thread(&WorkloadQueue::renderThreadLoop, this);
@@ -13668,7 +13733,7 @@ index d4a8dee..b7dc639 100644
          const std::scoped_lock lock(ext.sharedResources->configurationMutex);
          const bool sizeChanged = ext.sharedResources->swapChainSizeChanged;
          ext.sharedResources->swapChainSizeChanged = false;
-@@ -130,14 +404,17 @@ namespace RT64 {
+@@ -130,14 +431,17 @@ namespace RT64 {
          const uint32_t MinimumReferenceHeight = 60;
          const uint32_t referenceHeight = (viFbSize[1] > 0) ? std::max(viFbSize[1], MinimumReferenceHeight) : 240;
  
@@ -13688,7 +13753,7 @@ index d4a8dee..b7dc639 100644
                  workloadConfig.aspectRatioTarget = std::max(derivedRatioTarget, workloadConfig.aspectRatioSource);
              }
              else {
-@@ -146,7 +423,7 @@ namespace RT64 {
+@@ -146,7 +450,7 @@ namespace RT64 {
  
              break;
          case UserConfiguration::AspectRatio::Manual:
@@ -13697,7 +13762,7 @@ index d4a8dee..b7dc639 100644
              break;
          case UserConfiguration::AspectRatio::Original:
          default:
-@@ -159,7 +436,7 @@ namespace RT64 {
+@@ -159,7 +463,7 @@ namespace RT64 {
          switch (extRatioMode) {
          case UserConfiguration::AspectRatio::Expand:
              if ((ext.sharedResources->swapChainWidth > 0) && (ext.sharedResources->swapChainHeight > 0)) {
@@ -13706,7 +13771,7 @@ index d4a8dee..b7dc639 100644
                  workloadConfig.extAspectRatioTarget = std::max(derivedRatioTarget, workloadConfig.aspectRatioSource);
              }
              else {
-@@ -168,7 +445,7 @@ namespace RT64 {
+@@ -168,7 +472,7 @@ namespace RT64 {
  
              break;
          case UserConfiguration::AspectRatio::Manual:
@@ -13715,7 +13780,7 @@ index d4a8dee..b7dc639 100644
              break;
          case UserConfiguration::AspectRatio::Original:
          default:
-@@ -227,9 +504,20 @@ namespace RT64 {
+@@ -227,9 +531,20 @@ namespace RT64 {
              break;
          }
  
@@ -13736,7 +13801,7 @@ index d4a8dee..b7dc639 100644
  #   if RT_ENABLED
          workloadConfig.raytracingEnabled = rtEnabled;
  
-@@ -251,10 +539,28 @@ namespace RT64 {
+@@ -251,10 +566,28 @@ namespace RT64 {
              {
                  // Wait until the other queue has stopped using the interpolated color targets.
                  std::unique_lock<std::mutex> interpolatedLock(ext.sharedResources->interpolatedMutex);
@@ -13765,7 +13830,7 @@ index d4a8dee..b7dc639 100644
              }
  
              std::scoped_lock<std::mutex> managerLock(ext.sharedResources->managerMutex);
-@@ -285,7 +591,7 @@ namespace RT64 {
+@@ -285,7 +618,7 @@ namespace RT64 {
      
      void WorkloadQueue::threadRenderFrame(GameFrame &curFrame, const GameFrame &prevFrame, const WorkloadConfiguration &workloadConfig,
          const DebuggerRenderer &debuggerRenderer, const DebuggerCamera &debuggerCamera, float curFrameWeight, float prevFrameWeight,
@@ -13774,7 +13839,7 @@ index d4a8dee..b7dc639 100644
          uint32_t overrideTargetModifier, bool uploadVelocity, bool uploadExtras, bool interpolateTiles, bool interpolateLookAts)
      {
  #   if ENABLE_HIGH_RESOLUTION_RENDERER
-@@ -296,6 +602,13 @@ namespace RT64 {
+@@ -296,6 +629,13 @@ namespace RT64 {
  
          rendererCPUProfiler.start();
  
@@ -13788,7 +13853,7 @@ index d4a8dee..b7dc639 100644
          const bool aspectRatioAdjustment = (abs(workloadConfig.aspectRatioScale - 1.0f) > 1e-6f);
          const bool processProjections = aspectRatioAdjustment || prevFrame.matched|| curFrame.isDebuggerCameraEnabled(*this);
          bool uploadProjections = false;
-@@ -378,6 +691,9 @@ namespace RT64 {
+@@ -378,6 +718,9 @@ namespace RT64 {
                  rspParams.outputBuffers = &workload.outputBuffers;
                  rspParams.prevFrameWeight = prevFrameWeight;
                  rspParams.curFrameWeight = curFrameWeight;
@@ -13798,7 +13863,7 @@ index d4a8dee..b7dc639 100644
                  rspProcessor->process(rspParams);
              }
  
-@@ -392,6 +708,9 @@ namespace RT64 {
+@@ -392,6 +735,9 @@ namespace RT64 {
                  vertexParams.outputBuffers = &workload.outputBuffers;
                  vertexParams.curFrameWeight = curFrameWeight;
                  vertexParams.prevFrameWeight = prevFrameWeight;
@@ -13808,7 +13873,7 @@ index d4a8dee..b7dc639 100644
                  vertexProcessor->process(vertexParams);
              }
  
-@@ -419,6 +738,47 @@ namespace RT64 {
+@@ -419,6 +765,47 @@ namespace RT64 {
                      nativeColorWidth = colorImg.width;
                      nativeColorHeight = fbPair.drawColorRect.bottom(true);
  
@@ -13856,7 +13921,7 @@ index d4a8dee..b7dc639 100644
                      // When the target is much bigger than the reference height, we reduce the resolution scaling (but clamped to 1.0).
                      const uint32_t heightThreshold = (workload.viFbSize[1] > 0) ? ((workload.viFbSize[1] * 3) / 2) : 360;
                      uint32_t downsampleMultiplier = workloadConfig.downsampleMultiplier;
-@@ -537,8 +897,10 @@ namespace RT64 {
+@@ -537,8 +924,10 @@ namespace RT64 {
                          colorFb->readHeight = 0;
                      }
  
@@ -13868,7 +13933,7 @@ index d4a8dee..b7dc639 100644
                          if (dummyDepthTarget == nullptr) {
                              dummyDepthTarget = std::make_unique<RenderTarget>(0, Framebuffer::Type::Depth, targetManager.multisampling, targetManager.usesHDR);
                              dummyDepthTarget->setupDepth(ext.workloadGraphicsWorker, rtWidth, rtHeight);
-@@ -551,6 +913,7 @@ namespace RT64 {
+@@ -551,6 +940,7 @@ namespace RT64 {
                          if (colorTarget != nullptr) {
                              colorDepthPairs.emplace_back(colorTarget, dummyDepthTarget.get());
                          }
@@ -13876,7 +13941,7 @@ index d4a8dee..b7dc639 100644
                      }
                      else if (depthTarget != nullptr) {
                          if (colorTarget != nullptr) {
-@@ -575,6 +938,10 @@ namespace RT64 {
+@@ -575,6 +965,10 @@ namespace RT64 {
                  }
              }
  
@@ -13887,7 +13952,7 @@ index d4a8dee..b7dc639 100644
              for (RenderTarget *renderTarget : resizedTargets) {
                  renderFramebufferManager->destroyAllWithRenderTarget(renderTarget);
              }
-@@ -593,6 +960,9 @@ namespace RT64 {
+@@ -593,6 +987,9 @@ namespace RT64 {
              for (uint32_t f = 0; f < fbPairCount; f++) {
                  const FramebufferPair &fbPair = workload.fbPairs[f];
                  fbManager.performDiscards(fbPair.startFbDiscards);
@@ -13897,7 +13962,7 @@ index d4a8dee..b7dc639 100644
              }
              
              // Add all framebuffer pairs to the framebuffer renderer and setup the operations.
-@@ -609,7 +979,12 @@ namespace RT64 {
+@@ -609,7 +1006,12 @@ namespace RT64 {
              for (uint32_t f = 0; f < fbPairCount; f++) {
                  const FramebufferPair &fbPair = workload.fbPairs[f];
                  if (getTargetsFromPair(f)) {
@@ -13911,7 +13976,7 @@ index d4a8dee..b7dc639 100644
                      FramebufferRenderer::DrawParams drawParams;
                      drawParams.worker = ext.workloadGraphicsWorker;
                      drawParams.fbStorage = &fbStorage;
-@@ -629,10 +1004,15 @@ namespace RT64 {
+@@ -629,10 +1031,15 @@ namespace RT64 {
                      drawParams.rtEnabled = workloadConfig.raytracingEnabled;
                      drawParams.submissionFrame = workload.submissionFrame;
                      drawParams.deltaTimeMs = deltaTimeMs;
@@ -13928,7 +13993,7 @@ index d4a8dee..b7dc639 100644
                      framebufferRenderer->addFramebuffer(drawParams);
                  }
                  
-@@ -695,7 +1075,7 @@ namespace RT64 {
+@@ -695,7 +1102,7 @@ namespace RT64 {
              ext.workloadGraphicsWorker->commandList->begin();
              ext.workloadGraphicsWorker->commandList->resetQueryPool(queryPool.get(), 0, 2);
              ext.workloadGraphicsWorker->commandList->writeTimestamp(queryPool.get(), 0);
@@ -13937,7 +14002,7 @@ index d4a8dee..b7dc639 100644
              framebufferRenderer->recordSetup(ext.workloadGraphicsWorker, bufferUploaders, processRSP ? rspProcessor.get() : nullptr, processWorldVertices ? vertexProcessor.get() : nullptr, &workload.outputBuffers, workloadConfig.raytracingEnabled);
              
              // Record all framebuffer pairs.
-@@ -800,7 +1180,7 @@ namespace RT64 {
+@@ -800,7 +1207,7 @@ namespace RT64 {
                      }
  
                      // Do the resolve if using MSAA while target override is active and we're on the correct framebuffer pair index.
@@ -13946,7 +14011,7 @@ index d4a8dee..b7dc639 100644
                          overrideTarget->resize(ext.workloadGraphicsWorker, colorTarget->width, colorTarget->height);
                          overrideTarget->resolveFromTarget(ext.workloadGraphicsWorker, colorTarget, ext.shaderLibrary);
                      }
-@@ -836,15 +1216,30 @@ namespace RT64 {
+@@ -836,15 +1243,30 @@ namespace RT64 {
              framebufferRenderer->waitForUploaders();
              ext.workloadGraphicsWorker->execute();
              ext.workloadGraphicsWorker->wait();
@@ -13977,7 +14042,7 @@ index d4a8dee..b7dc639 100644
          }
  
          if ((overrideTarget != nullptr) && !usingMSAA) {
-@@ -872,6 +1267,28 @@ namespace RT64 {
+@@ -872,6 +1294,28 @@ namespace RT64 {
          workloadIdCondition.notify_all();
      }
  
@@ -14006,7 +14071,7 @@ index d4a8dee..b7dc639 100644
      void WorkloadQueue::renderThreadLoop() {
          Thread::setCurrentThreadName("RT64 Workload");
  
-@@ -882,56 +1299,250 @@ namespace RT64 {
+@@ -882,56 +1326,250 @@ namespace RT64 {
          uint32_t displayRateForTicks = 0;
          int processCursor = -1;
          bool frameReduction = false;
@@ -14225,10 +14290,10 @@ index d4a8dee..b7dc639 100644
 +                for (uint32_t w = 0; w < frameWorkloadCount; w++) {
 +                    workloadIndices.emplace_back(uint32_t((processCursor + w) % workloads.size()));
 +                }
-+
-+                curFrame.set(*this, workloadIndices.data(), frameWorkloadCount);
  
 -                // Detect the color image to interpolate for this workload.
++                curFrame.set(*this, workloadIndices.data(), frameWorkloadCount);
++
 +                // Detect the color image to interpolate for this frame: the last one its workloads draw that can be.
                  RenderTargetKey interpolationTargetKey;
 +                uint32_t interpolationTargetWorkload = 0;
@@ -14270,7 +14335,7 @@ index d4a8dee..b7dc639 100644
                          bool interpolationCandidate = fbPair.earlyPresentCandidate();
                          if (fbPair.drawColorRect.isEmpty()) {
                              continue;
-@@ -953,17 +1564,32 @@ namespace RT64 {
+@@ -953,17 +1591,32 @@ namespace RT64 {
                              continue;
                          }
  
@@ -14303,7 +14368,7 @@ index d4a8dee..b7dc639 100644
                  float prevFrameWeight = 0.0f;
                  float curFrameWeight = 1.0f;
                  float deltaTimeMs = 1.0f / 30.0f;
-@@ -973,6 +1599,11 @@ namespace RT64 {
+@@ -973,6 +1626,11 @@ namespace RT64 {
                  bool tileInterpolationUsed = false;
                  bool lookAtInterpolationUsed = false;
                  if (requiresFrameMatching) {
@@ -14315,7 +14380,7 @@ index d4a8dee..b7dc639 100644
                      matchingProfiler.reset();
                      matchingProfiler.start();
                      curFrame.match(ext.workloadGraphicsWorker, *this, prevFrame, ext.workloadVelocityUploader, velocityUploaderUsed, tileInterpolationUsed, lookAtInterpolationUsed);
-@@ -981,6 +1612,16 @@ namespace RT64 {
+@@ -981,6 +1639,16 @@ namespace RT64 {
  
                      const bool displayRateAboveOriginal = (workload.viOriginalRate > 0) && (workloadConfig.targetRate > workload.viOriginalRate);
                      generateInterpolatedFrames = !workload.paused && displayRateAboveOriginal && !interpolationTargetKey.isEmpty();
@@ -14332,7 +14397,7 @@ index d4a8dee..b7dc639 100644
  
                      const bool resetTicks = !generateInterpolatedFrames || (originalRateForTicks != workload.viOriginalRate) || (displayRateForTicks != workloadConfig.targetRate) || !displayRateAboveOriginal;
                      if (resetTicks) {
-@@ -995,29 +1636,32 @@ namespace RT64 {
+@@ -995,29 +1663,32 @@ namespace RT64 {
                  uint32_t displayFrames = 1;
                  if (generateInterpolatedFrames) {
                      logicalTicks += workloadConfig.targetRate;
@@ -14371,7 +14436,7 @@ index d4a8dee..b7dc639 100644
                      ext.sharedResources->interpolatedFramesIndex = ext.sharedResources->interpolatedFramesIndex ^ 1;
                      lastPresentId = workload.presentId;
                  }
-@@ -1031,17 +1675,41 @@ namespace RT64 {
+@@ -1031,17 +1702,41 @@ namespace RT64 {
                  }
  
                  InterpolatedFrameCounters &curFrameCounters = ext.sharedResources->interpolatedFrames[ext.sharedResources->interpolatedFramesIndex];
@@ -14413,7 +14478,7 @@ index d4a8dee..b7dc639 100644
                      uint32_t previousSize = uint32_t(interpolatedTargets.size());
                      interpolatedTargets.resize(requiredFrames);
                      for (uint32_t i = previousSize; i < requiredFrames; i++) {
-@@ -1049,7 +1717,7 @@ namespace RT64 {
+@@ -1049,7 +1744,7 @@ namespace RT64 {
                      }
                  }
                  
@@ -14422,7 +14487,7 @@ index d4a8dee..b7dc639 100644
                  const int64_t setupTimeMicro = workloadTimer.elapsedMicroseconds();
                  const int64_t adjustedTimeWindowMicro = originalTimeMicro - setupTimeMicro;
                  const int64_t maxTimePerFrameMicro = adjustedTimeWindowMicro / displayFrames;
-@@ -1057,6 +1725,27 @@ namespace RT64 {
+@@ -1057,6 +1752,27 @@ namespace RT64 {
                  bool skipWorkloadNow = false;
                  uint32_t targetIndex = 0;
                  uint32_t framesRendered = 0;
@@ -14450,7 +14515,7 @@ index d4a8dee..b7dc639 100644
                  int64_t renderTimeTotalMicro = 0;
                  for (uint32_t frame = 0; (frame < displayFrames) && !skipWorkloadNow; frame++) {
                      // Evaluate if this frame should be skipped. Measure the current time and compare it to what frame is estimated should be have been rendered by now.
-@@ -1065,7 +1754,7 @@ namespace RT64 {
+@@ -1065,7 +1781,7 @@ namespace RT64 {
                          const int64_t expectedTimeMicro = frame * maxTimePerFrameMicro;
                          const int64_t measuredFrameMicro = renderTimeTotalMicro / framesRendered;
                          if ((currentTimeMicro > expectedTimeMicro) || ((currentTimeMicro + measuredFrameMicro) > adjustedTimeWindowMicro)) {
@@ -14459,7 +14524,7 @@ index d4a8dee..b7dc639 100644
                              skippedFrames = true;
                              continue;
                          }
-@@ -1075,20 +1764,53 @@ namespace RT64 {
+@@ -1075,20 +1791,53 @@ namespace RT64 {
                      uint32_t overrideModifier = 0;
                      if (generateInterpolatedFrames) {
                          prevFrameWeight = std::clamp((workloadConfig.targetRate + displayTicks - logicalTicks) / float(workloadConfig.targetRate), 0.0f, 1.0f);
@@ -14519,7 +14584,7 @@ index d4a8dee..b7dc639 100644
                                  });
                              }
  
-@@ -1096,7 +1818,7 @@ namespace RT64 {
+@@ -1096,7 +1845,7 @@ namespace RT64 {
                          }
                      }
                      else if (workload.paused) {
@@ -14528,7 +14593,7 @@ index d4a8dee..b7dc639 100644
                          prevFrameWeight = 1.0f - curFrameWeight;
                      }
                      else {
-@@ -1106,28 +1828,32 @@ namespace RT64 {
+@@ -1106,28 +1855,32 @@ namespace RT64 {
  
                      const bool uploadExtras = (frame == 0) && workloadConfig.raytracingEnabled;
                      if (uploadExtras) {
@@ -14570,7 +14635,7 @@ index d4a8dee..b7dc639 100644
  
                          {
                              std::scoped_lock<std::mutex> managerLock(ext.sharedResources->interpolatedMutex);
-@@ -1137,12 +1863,30 @@ namespace RT64 {
+@@ -1137,12 +1890,30 @@ namespace RT64 {
  
                          // Add the amount of display ticks that correspond to the remaining frames.
                          if (skipWorkloadNow) {
@@ -14602,7 +14667,7 @@ index d4a8dee..b7dc639 100644
                      framesRendered++;
                  }
  
-@@ -1158,8 +1902,45 @@ namespace RT64 {
+@@ -1158,8 +1929,45 @@ namespace RT64 {
  
                  threadConfigurationValidate();
  
@@ -14649,7 +14714,7 @@ index d4a8dee..b7dc639 100644
  
                  processCursor = -1;
 diff --git a/src/hle/rt64_workload_queue.h b/src/hle/rt64_workload_queue.h
-index debaf7c..961fd8b 100644
+index debaf7c..fc05e5f 100644
 --- a/src/hle/rt64_workload_queue.h
 +++ b/src/hle/rt64_workload_queue.h
 @@ -5,6 +5,7 @@
@@ -14660,7 +14725,7 @@ index debaf7c..961fd8b 100644
  
  #include "common/rt64_enhancement_configuration.h"
  #include "common/rt64_profiling_timer.h"
-@@ -23,11 +24,72 @@
+@@ -23,11 +24,73 @@
  #   include "render/rt64_raytracing_shader_cache.h"
  #endif
  
@@ -14713,7 +14778,8 @@ index debaf7c..961fd8b 100644
 +        HeldLimit,
 +        QueueFull,
 +        Paused,
-+        Drawn
++        Drawn,
++        Ended
 +    };
 +#endif
 +
@@ -14734,7 +14800,7 @@ index debaf7c..961fd8b 100644
      struct WorkloadQueue {
          struct External {
              RenderDevice *device = nullptr;
-@@ -58,6 +120,7 @@ namespace RT64 {
+@@ -58,6 +121,7 @@ namespace RT64 {
              uint32_t targetRate = 0;
              bool postBlendNoise = false;
              bool postBlendNoiseNegative = false;
@@ -14742,7 +14808,7 @@ index debaf7c..961fd8b 100644
          };
  
          External ext;
-@@ -68,7 +131,64 @@ namespace RT64 {
+@@ -68,7 +132,64 @@ namespace RT64 {
          std::mutex cursorMutex;
          std::condition_variable cursorCondition;
          uint64_t workloadId;
@@ -14807,7 +14873,7 @@ index debaf7c..961fd8b 100644
          std::mutex workloadIdMutex;
          std::condition_variable workloadIdCondition;
          std::thread *renderThread = nullptr;
-@@ -91,6 +211,15 @@ namespace RT64 {
+@@ -91,6 +212,15 @@ namespace RT64 {
          std::unique_ptr<RSPProcessor> rspProcessor;
          std::unique_ptr<VertexProcessor> vertexProcessor;
          std::unique_ptr<RenderTarget> dummyDepthTarget;
@@ -14823,13 +14889,14 @@ index debaf7c..961fd8b 100644
          std::unique_ptr<RenderQueryPool> queryPool;
          FramebufferChangePool scratchFbChangePool;
          ProfilingTimer rendererCPUProfiler = ProfilingTimer(120);
-@@ -105,22 +234,31 @@ namespace RT64 {
+@@ -105,22 +235,32 @@ namespace RT64 {
          ~WorkloadQueue();
          void reset();
          void advanceToNextWorkload();
 +#   if RT64_GAME_FRAME_WORKLOADS
 +        void presentQueued(uint64_t presentWorkloadId, uint32_t fbAddress);
 +        bool presentWaiting() const;
++        void endGameFrame();
 +        uint32_t endedGameFrame(int startCursor, GameFrameEnd &end) const;
 +        void logGameFrame(int startCursor, uint32_t count, GameFrameEnd end) const;
 +        static long long logTime();
