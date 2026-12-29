@@ -2330,7 +2330,7 @@ RecompFrontend 93c333f A menu stick stops repeating when it comes back to rest a
                        that started the repeat ends it, on either side of the centre. The key to stop was worked out
                        from the rest value's sign, so a stick pushed up that rests a hair below went on scrolling until
                        the next press. A button's release ends only a repeat a button started. By KonataFB
-RecompFrontend 1dff7da A controller opens the config menu with the button its player has set for Toggle Menu. With
+RecompFrontend 9864d5e A controller opens the config menu with the button its player has set for Toggle Menu. With
                        players assigned, closing it read player 1's profile and opening it the pad's own, so a new
                        button set in another profile ("Controller (SP)") closed the menu and only the old one opened
                        it. Both go by the profile of the player holding the pad; one nobody holds by its own, or player
