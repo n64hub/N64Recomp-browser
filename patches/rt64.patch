@@ -1,4 +1,4 @@
-rt64: https://github.com/n64hub/rt64-web 2247dbe721ee87f738a3c27d524c18af2cae1954
+rt64: https://github.com/n64hub/rt64-web 317682435dd1c295247e18f4d61c89151be6f535
 on upstream 5473732a822a4423b5696e7cb18fecc425a59875 (tools/export_patches.sh)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
@@ -9624,7 +9624,7 @@ index e1889e5..3a6cb10 100644
  };
 \ No newline at end of file
 diff --git a/src/hle/rt64_present_queue.cpp b/src/hle/rt64_present_queue.cpp
-index 3227ab1..dc0eb5c 100644
+index 3227ab1..bec361f 100644
 --- a/src/hle/rt64_present_queue.cpp
 +++ b/src/hle/rt64_present_queue.cpp
 @@ -7,8 +7,22 @@
@@ -9694,7 +9694,7 @@ index 3227ab1..dc0eb5c 100644
          presentThreadRunning = true;
          presentThread = new std::thread(&PresentQueue::threadLoop, this);
      }
-@@ -99,25 +136,48 @@ namespace RT64 {
+@@ -99,25 +136,51 @@ namespace RT64 {
          hlslpp::float2 resolutionScale;
          EnhancementConfiguration::Presentation::Mode presentationMode;
          bool removeBlackBorders;
@@ -9715,16 +9715,19 @@ index 3227ab1..dc0eb5c 100644
              viOriginalRate = ext.sharedResources->viOriginalRate;
              targetRate = ext.sharedResources->targetRate;
 +            swapChainRate = ext.sharedResources->swapChainRate;
-+        }
-+
+         }
+ 
 +        // Presents are paced to a lower rate while the GPU can't keep up (pace()).
 +        const uint32_t pacedRate = ext.sharedResources->pacedRate;
 +        if ((pacedRate > 0) && (pacedRate < targetRate)) {
 +            targetRate = pacedRate;
-         }
- 
++        }
++
 +        // The rows of the shown framebuffer before the VI's origin, which the VI renderer draws as the origin's row.
 +        uint32_t rowsBeforeOrigin = 0;
++
++        // The target presented again while the game draws no frame, if this present does that (below).
++        RenderTarget *repeatedTarget = nullptr;
 +
          RenderTarget *colorTarget = nullptr;
          int32_t framesToPresent = 1;
@@ -9743,7 +9746,7 @@ index 3227ab1..dc0eb5c 100644
  
          // TODO: There's a possible race condition interactions that can happen while the workload
          // queue is rendering extra frames and the present event is processed while it's generating
-@@ -142,6 +202,11 @@ namespace RT64 {
+@@ -142,6 +205,11 @@ namespace RT64 {
              Framebuffer *viFb = nullptr;
              if (!viewRDRAM) {
                  viFb = fbManager.find(present.screenVI.fbAddress());
@@ -9755,7 +9758,7 @@ index 3227ab1..dc0eb5c 100644
              }
  
              Framebuffer *presentFb = viFb;
-@@ -170,11 +235,19 @@ namespace RT64 {
+@@ -170,11 +238,19 @@ namespace RT64 {
                      if (!present.debuggerFramebuffer.view && (presentationMode == EnhancementConfiguration::Presentation::Mode::SkipBuffering)) {
                          for (size_t h = 0; h < viHistory.history.size(); h++) {
                              const VIHistory::Present &entry = viHistory.history[h];
@@ -9776,7 +9779,7 @@ index 3227ab1..dc0eb5c 100644
                      }
  
                      // Present early (or games that behave like it) will make it so that the presented image is a color image
-@@ -187,7 +260,24 @@ namespace RT64 {
+@@ -187,7 +263,49 @@ namespace RT64 {
                  }
  
                  if (presentFb->interpolationEnabled) {
@@ -9799,20 +9802,49 @@ index 3227ab1..dc0eb5c 100644
 +                    }
 +
 +                    framesToPresent = shownAgain ? 0 : frameCounters.count;
++
++#               if RT64_GAME_FRAME_WORKLOADS
++                    // Once the game has drawn no frame for RepeatAfter, the last one shown is presented again, once, for
++                    // each present: the draw hook runs only in one, so with none a menu drawn over a game that waits (for
++                    // another player of a netplay match, say) never came on, and took no input. The same picture goes
++                    // out, not the set's first frame (InterpolatedFrameCounters::shown): the set's last target. Both sets
++                    // are held until this present ends (InterpolatedFrameCounters::inUse), and the workload thread draws on
++                    // no target before it has the set it needs, so only a set it hasn't started over is presented again.
++                    constexpr std::chrono::milliseconds RepeatAfter(100);
++                    if (!shownAgain) {
++                        frameShownAt = Timer::current();
++                    }
++                    else if ((frameShownAt != Timestamp()) && ((Timer::current() - frameShownAt) >= RepeatAfter)) {
++                        std::scoped_lock<std::mutex> interpolatedLock(ext.sharedResources->interpolatedMutex);
++                        const auto &interpolatedTargets = ext.sharedResources->interpolatedColorTargets;
++                        const bool newestSet = (&frameCounters == &ext.sharedResources->interpolatedFrames[ext.sharedResources->interpolatedFramesIndex]);
++                        if (newestSet && frameCounters.shown && (frameCounters.available > 0) && !interpolatedTargets.empty()) {
++                            ext.sharedResources->interpolatedFrames[0].inUse = true;
++                            ext.sharedResources->interpolatedFrames[1].inUse = true;
++                            repeatedTarget = interpolatedTargets[(frameCounters.available - 1) % interpolatedTargets.size()].get();
++                            shownAgain = false;
++                            framesToPresent = 1;
++                        }
++                    }
++#               endif
                  }
                  else {
                      lockedWorkloadMutex = true;
-@@ -215,6 +305,9 @@ namespace RT64 {
+@@ -215,6 +333,13 @@ namespace RT64 {
                  if (!present.paused && (viHistory.top().vi != present.screenVI)) {
                      viHistory.pushVI(present.screenVI, viFb->width);
                  }
++
++                if (repeatedTarget != nullptr) {
++                    colorTarget = repeatedTarget;
++                }
 +
 +                // A framebuffer the game drew is laid out as the one at the VI, a framebuffer the debugger shows is shown whole.
 +                rowsBeforeOrigin = present.debuggerFramebuffer.view ? 0 : present.screenVI.rowsBeforeOrigin(viFb->addressStart);
              }
              else {
                  uint32_t fbAddress = present.screenVI.fbAddress();
-@@ -236,6 +329,7 @@ namespace RT64 {
+@@ -236,6 +361,7 @@ namespace RT64 {
                  colorTarget->downsampleMultiplier = 1;
  
                  scratchFb.nativeTarget.resetBufferHistory();
@@ -9820,7 +9852,7 @@ index 3227ab1..dc0eb5c 100644
  
                  {
                      RenderWorkerExecution workerExecution(ext.presentGraphicsWorker);
-@@ -256,6 +350,138 @@ namespace RT64 {
+@@ -256,6 +382,138 @@ namespace RT64 {
              }
          }
  
@@ -9863,7 +9895,7 @@ index 3227ab1..dc0eb5c 100644
 +        // A display less than twice as fast as the game has one present for some game frames and two for others (a game
 +        // fast-forwarded to 90 a second at 120 Hz: 1, 1, 2), and the ones of one present are planned too, or each would
 +        // end the plan.
-+        const bool planned = newestFrameFirst && (targetRate > 0) && (viOriginalRate > 0) && (targetRate > viOriginalRate) &&
++        const bool planned = (repeatedTarget == nullptr) && newestFrameFirst && (targetRate > 0) && (viOriginalRate > 0) && (targetRate > viOriginalRate) &&
 +            ((framesToPresent > 1) || ((framesToPresent == 1) && (targetRate < (viOriginalRate * 2))));
 +        const int32_t plannedCount = framesToPresent;
 +        constexpr uint32_t AheadSeconds = 10;
@@ -9959,7 +9991,7 @@ index 3227ab1..dc0eb5c 100644
          // Create the framebuffers if necessary.
          if (swapChainFramebuffers.empty()) {
              uint32_t textureCount = ext.swapChain->getTextureCount();
-@@ -271,6 +497,7 @@ namespace RT64 {
+@@ -271,6 +529,7 @@ namespace RT64 {
              if ((framesToPresent > 1) && (usingMSAA || (i > 0))) {
                  // Stall until the interpolated color target is available.
                  const uint32_t targetIndex = usingMSAA ? i : (i - 1);
@@ -9967,7 +9999,7 @@ index 3227ab1..dc0eb5c 100644
                  std::unique_lock<std::mutex> interpolatedLock(ext.sharedResources->interpolatedMutex);
                  ext.sharedResources->interpolatedCondition.wait(interpolatedLock, [&]() {
                      return (frameCounters.available > targetIndex) || ((frameCounters.available == targetIndex) && frameCounters.skipped);
-@@ -280,14 +507,88 @@ namespace RT64 {
+@@ -280,14 +539,88 @@ namespace RT64 {
                  if ((frameCounters.available == targetIndex) && frameCounters.skipped) {
                      framesToPresent = std::min(int(frameCounters.available), i + 1);
                      frameCountersNextPresented = frameCounters.count;
@@ -10057,7 +10089,7 @@ index 3227ab1..dc0eb5c 100644
                  }
                  else {
                      colorTarget = nullptr;
-@@ -296,10 +597,27 @@ namespace RT64 {
+@@ -296,10 +629,27 @@ namespace RT64 {
              else if (framesToPresent == 1) {
                  frameCountersNextPresented = frameCounters.count;
              }
@@ -10085,7 +10117,7 @@ index 3227ab1..dc0eb5c 100644
                  swapChainValid = ext.swapChain->acquireTexture(acquiredSemaphore.get(), &swapChainIndex);
              }
  
-@@ -313,6 +631,7 @@ namespace RT64 {
+@@ -313,6 +663,7 @@ namespace RT64 {
                  
                  VIRenderer::RenderParams renderParams;
                  if (colorTarget != nullptr) {
@@ -10093,7 +10125,7 @@ index 3227ab1..dc0eb5c 100644
                      renderParams.device = ext.device;
                      renderParams.commandList = commandList;
                      renderParams.swapChain = ext.swapChain;
-@@ -353,6 +672,18 @@ namespace RT64 {
+@@ -353,6 +704,18 @@ namespace RT64 {
                      drawHook(commandList, swapChainFramebuffer);
                  }
  
@@ -10112,7 +10144,7 @@ index 3227ab1..dc0eb5c 100644
                  {
                      const std::scoped_lock lock(inspectorMutex);
                      if (inspector != nullptr) {
-@@ -369,6 +700,7 @@ namespace RT64 {
+@@ -369,6 +732,7 @@ namespace RT64 {
                  }
              }
  
@@ -10120,7 +10152,7 @@ index 3227ab1..dc0eb5c 100644
              if (lockedWorkloadMutex) {
                  ext.sharedResources->workloadMutex.unlock();
                  lockedWorkloadMutex = false;
-@@ -378,6 +710,7 @@ namespace RT64 {
+@@ -378,6 +742,7 @@ namespace RT64 {
                  {
                      std::unique_lock<std::mutex> interpolatedLock(ext.sharedResources->interpolatedMutex);
                      frameCounters.presented = frameCountersNextPresented;
@@ -10128,7 +10160,7 @@ index 3227ab1..dc0eb5c 100644
                  }
  
                  ext.sharedResources->interpolatedCondition.notify_all();
-@@ -391,21 +724,244 @@ namespace RT64 {
+@@ -391,21 +756,245 @@ namespace RT64 {
              if (presentFrame && swapChainValid) {
                  // Wait until the approximate time the next present should be at the current intended rate.
                  if ((presentTimestamp != Timestamp()) && (targetRate > 0) && (targetRate > viOriginalRate)) {
@@ -10180,7 +10212,7 @@ index 3227ab1..dc0eb5c 100644
 +                if (viOriginalRate > 0) {
 +                    originalSlotRate = viOriginalRate;
 +                    originalSlotUnknown = 0;
-                 }
++                }
 +                else if (originalSlotUnknown < UnknownRateFrames) {
 +                    originalSlotUnknown++;
 +                }
@@ -10191,7 +10223,7 @@ index 3227ab1..dc0eb5c 100644
 +                if ((targetRate == 0) && (originalSlotRate > 0) && ((swapChainRate * 2) >= (originalSlotRate * 3))) {
 +                    PhaseTimer phaseTimer(this, PhaseSleep);
 +                    waitForOriginalSlot(originalSlotRate, swapChainRate);
-+                }
+                 }
 +                else {
 +                    presentSlot = Timestamp();
 +                }
@@ -10234,7 +10266,8 @@ index 3227ab1..dc0eb5c 100644
 +#   if RT64_GAME_FRAME_WORKLOADS
 +        {
 +            std::scoped_lock<std::mutex> interpolatedLock(ext.sharedResources->interpolatedMutex);
-+            frameCounters.inUse = false;
++            ext.sharedResources->interpolatedFrames[0].inUse = false;
++            ext.sharedResources->interpolatedFrames[1].inUse = false;
 +        }
 +
 +        ext.sharedResources->interpolatedCondition.notify_all();
@@ -10374,7 +10407,7 @@ index 3227ab1..dc0eb5c 100644
      void PresentQueue::skipInterpolation() {
          {
              std::unique_lock<std::mutex> interpolatedLock(ext.sharedResources->interpolatedMutex);
-@@ -416,6 +972,205 @@ namespace RT64 {
+@@ -416,6 +1005,205 @@ namespace RT64 {
          ext.sharedResources->interpolatedCondition.notify_all();
      }
  
@@ -10580,7 +10613,7 @@ index 3227ab1..dc0eb5c 100644
      void PresentQueue::notifyPresentId(const Present &present) {
          {
              std::scoped_lock<std::mutex> cursorLock(presentIdMutex);
-@@ -446,12 +1201,15 @@ namespace RT64 {
+@@ -446,12 +1234,15 @@ namespace RT64 {
  
          int processCursor = -1;
          bool skipPresent = false;
@@ -10596,7 +10629,7 @@ index 3227ab1..dc0eb5c 100644
                  cursorCondition.wait(cursorLock, [&]() {
                      return (writeCursor != threadCursor) || !presentThreadRunning;
                  });
-@@ -459,7 +1217,23 @@ namespace RT64 {
+@@ -459,7 +1250,23 @@ namespace RT64 {
                  if (presentThreadRunning) {
                      processCursor = threadCursor;
                      threadCursor = (threadCursor + 1) % presents.size();
@@ -10621,7 +10654,7 @@ index 3227ab1..dc0eb5c 100644
                  }
              }
  
-@@ -501,15 +1275,86 @@ namespace RT64 {
+@@ -501,15 +1308,86 @@ namespace RT64 {
                      }
                  }
  
@@ -10711,7 +10744,7 @@ index 3227ab1..dc0eb5c 100644
                      skipInterpolation();
                      notifyPresentId(present);
 diff --git a/src/hle/rt64_present_queue.h b/src/hle/rt64_present_queue.h
-index e08b02c..e09a3e9 100644
+index e08b02c..50e5227 100644
 --- a/src/hle/rt64_present_queue.h
 +++ b/src/hle/rt64_present_queue.h
 @@ -4,6 +4,10 @@
@@ -10738,8 +10771,12 @@ index e08b02c..e09a3e9 100644
      struct WorkloadQueue;
  
      struct PresentQueue {
-@@ -57,6 +63,69 @@ namespace RT64 {
+@@ -55,8 +61,73 @@ namespace RT64 {
+         std::unique_ptr<Inspector> inspector;
+         ProfilingTimer presentProfiler = ProfilingTimer(120);
          Timestamp presentTimestamp;
++        // When a present last took a new game frame, not one already shown (threadPresent()).
++        Timestamp frameShownAt;
          VIHistory viHistory;
          bool presentWaitEnabled = false;
 +        uint32_t pacingMultiple = 0;
@@ -10808,7 +10845,7 @@ index e08b02c..e09a3e9 100644
  
          PresentQueue();
          ~PresentQueue();
-@@ -69,6 +138,11 @@ namespace RT64 {
+@@ -69,6 +140,11 @@ namespace RT64 {
          void setup(const External &ext);
          void threadPresent(const Present &present, bool &swapChainValid);
          void skipInterpolation();
