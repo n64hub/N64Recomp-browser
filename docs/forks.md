@@ -2228,6 +2228,13 @@ rt64 4792d39           a rect at another scale whose tile has a pair key (LoadTi
                        side (7d2a331): the digits on the boxes the Lakitus carry into Mario Party 3's Mario's Puzzle
                        Party, 5 to 20 pixels tall and growing, move up to 2.3 times that a game frame, and shook in
                        their boxes. A rect without a key pairs as before
+rt64 58c024f           newestFrameFirst: a planned game frame's first present is drawn, workloadMutex let go and the
+                       present's id told, and only then waits for its refresh (1af47e0 slept with the lock held). The
+                       workload thread draws the interpolated frames with that lock and counted the wait as time they
+                       took, so a GPU with little to spare skipped ones it had the time for
+                       (n64hub/mario-party-trinity-recomp#900). Mario Party 2's Tile Driver on an RTX 2070, Direct3D
+                       12: 92-93 presents a second at 120 Hz before, 98-102 after; at 60 Hz with each draw made longer,
+                       until the GPU barely kept up, 34-39 before and 44-46 after
 rt64 2f3b66e,          on rt64-web's branch past-8bd2cf1, for a recomp on rt64 at or past 8bd2cf1, which takes
 42bbd40                rt64-shared.patch (patches/moved.txt): upstream merged into the web at 8dea777, rt64 main at
                        d9817c6 (a5e23b0's message says what it brought: a 16-bit fill rect's coverage, #260;
@@ -2250,6 +2257,7 @@ rt64 aebb20b           past-8bd2cf1: main merged in at 1f02efa
 rt64 c35851f           past-8bd2cf1: main merged in at 2247dbe (a copy of the game's memory put back)
 rt64 83570dd           past-8bd2cf1: main merged in at 3176824 (menus over a game that waits)
 rt64 e6cf8b1           past-8bd2cf1: main merged in at 4792d39 (a keyed sprite farther at another scale)
+rt64 7a1170b           past-8bd2cf1: main merged in at 58c024f (a planned first present waits without the lock)
 N64ModernRuntime       wait_for_resumed throws thread_terminated itself, not through osDestroyThread: built with
 ce47018                /EHsc (CMake's default for MSVC and clang-cl), a call to an extern "C" function is taken never
                        to throw, so clang-cl dropped _thread_func's catch around its first wait, and a thread destroyed

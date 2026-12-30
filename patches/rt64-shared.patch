@@ -1,4 +1,4 @@
-rt64-shared: https://github.com/n64hub/rt64-web e6cf8b183f14dd4d1502e9db6ba8bce0cd53e490
+rt64-shared: https://github.com/n64hub/rt64-web 7a1170b64b13a3505f19926649219e9279ee94e9
 on upstream 7efd61060adeef40875e2a0fc956f0238403d587 (tools/export_patches.sh)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
@@ -9674,7 +9674,7 @@ index e1889e5..3a6cb10 100644
  };
 \ No newline at end of file
 diff --git a/src/hle/rt64_present_queue.cpp b/src/hle/rt64_present_queue.cpp
-index 2afdfe2..0d99021 100644
+index 2afdfe2..80baf1f 100644
 --- a/src/hle/rt64_present_queue.cpp
 +++ b/src/hle/rt64_present_queue.cpp
 @@ -7,8 +7,22 @@
@@ -10139,23 +10139,14 @@ index 2afdfe2..0d99021 100644
                  }
                  else {
                      colorTarget = nullptr;
-@@ -297,10 +630,27 @@ namespace RT64 {
+@@ -297,10 +630,18 @@ namespace RT64 {
              else if (framesToPresent == 1) {
                  frameCountersNextPresented = frameCounters.count;
              }
 +#       if !defined(__EMSCRIPTEN__)
-+            // A planned frame's first present waits for its refresh before it is drawn, as the rest of its presents do.
++            // The refresh a planned frame's first present waits for, once it is drawn (below).
 +            if (i == 0) {
 +                plannedRefresh = planned ? frameRefresh : Timestamp();
-+                if (planned) {
-+                    PhaseTimer sleepTimer(this, PhaseSleep);
-+                    Timer::preciseSleepUntil(plannedRefresh);
-+
-+                    // The next frame is drawn already, a whole game frame early: this one's last present is left out.
-+                    if (newerFrame() == NewerDrawn) {
-+                        framesAhead = viOriginalRate * AheadSeconds;
-+                    }
-+                }
 +            }
 +#       endif
  
@@ -10167,7 +10158,7 @@ index 2afdfe2..0d99021 100644
                  swapChainValid = ext.swapChain->acquireTexture(acquiredSemaphore.get(), &swapChainIndex);
              }
  
-@@ -314,6 +664,7 @@ namespace RT64 {
+@@ -314,6 +655,7 @@ namespace RT64 {
                  
                  VIRenderer::RenderParams renderParams;
                  if (colorTarget != nullptr) {
@@ -10175,7 +10166,7 @@ index 2afdfe2..0d99021 100644
                      renderParams.device = ext.device;
                      renderParams.commandList = commandList;
                      renderParams.swapChain = ext.swapChain;
-@@ -354,6 +705,18 @@ namespace RT64 {
+@@ -354,6 +696,18 @@ namespace RT64 {
                      drawHook(commandList, swapChainFramebuffer);
                  }
  
@@ -10194,7 +10185,7 @@ index 2afdfe2..0d99021 100644
                  {
                      const std::scoped_lock lock(inspectorMutex);
                      if (inspector != nullptr) {
-@@ -370,6 +733,7 @@ namespace RT64 {
+@@ -370,6 +724,7 @@ namespace RT64 {
                  }
              }
  
@@ -10202,7 +10193,7 @@ index 2afdfe2..0d99021 100644
              if (lockedWorkloadMutex) {
                  ext.sharedResources->workloadMutex.unlock();
                  lockedWorkloadMutex = false;
-@@ -379,6 +743,7 @@ namespace RT64 {
+@@ -379,6 +734,7 @@ namespace RT64 {
                  {
                      std::unique_lock<std::mutex> interpolatedLock(ext.sharedResources->interpolatedMutex);
                      frameCounters.presented = frameCountersNextPresented;
@@ -10210,7 +10201,26 @@ index 2afdfe2..0d99021 100644
                  }
  
                  ext.sharedResources->interpolatedCondition.notify_all();
-@@ -392,21 +757,245 @@ namespace RT64 {
+@@ -389,24 +745,264 @@ namespace RT64 {
+                 notifyPresentId(present);
+             }
+ 
++#       if !defined(__EMSCRIPTEN__)
++            // A planned frame's first present is drawn at once and waits for its refresh here, with workloadMutex let go and
++            // the workload queue told: waited for before it was drawn, up to a refresh and more went by with the mutex held.
++            // The workload thread, which draws this frame's interpolated ones and the next frame holding it, counted that
++            // wait as time its frames took to draw, and skipped interpolated ones a slower GPU had the time for.
++            if ((i == 0) && planned) {
++                PhaseTimer sleepTimer(this, PhaseSleep);
++                Timer::preciseSleepUntil(plannedRefresh);
++
++                // The next frame is drawn already, a whole game frame early: this one's last present is left out.
++                if (newerFrame() == NewerDrawn) {
++                    framesAhead = viOriginalRate * AheadSeconds;
++                }
++            }
++#       endif
++
              if (presentFrame && swapChainValid) {
                  // Wait until the approximate time the next present should be at the current intended rate.
                  if ((presentTimestamp != Timestamp()) && (targetRate > 0) && (targetRate > viOriginalRate)) {
@@ -10243,7 +10253,7 @@ index 2afdfe2..0d99021 100644
 +                        busyLateMicro += std::max(Timer::deltaMicroseconds(presentSlot, Timer::current()), int64_t(0));
 +                    }
 +#               else
-+                    // A planned present waited for its refresh before it was drawn.
++                    // A planned present has waited for its refresh already.
 +                    if (plannedRefresh == Timestamp()) {
 +                        Timer::preciseSleepUntil(presentTimestamp + std::chrono::nanoseconds(1'000'000'000 / targetRate));
 +                    }
@@ -10273,10 +10283,10 @@ index 2afdfe2..0d99021 100644
 +                if ((targetRate == 0) && (originalSlotRate > 0) && ((swapChainRate * 2) >= (originalSlotRate * 3))) {
 +                    PhaseTimer phaseTimer(this, PhaseSleep);
 +                    waitForOriginalSlot(originalSlotRate, swapChainRate);
-                 }
++                }
 +                else {
 +                    presentSlot = Timestamp();
-+                }
+                 }
 +#           endif
  
                  if (ext.swapChainPresentWaitEnabled) {
@@ -10322,8 +10332,8 @@ index 2afdfe2..0d99021 100644
 +
 +        ext.sharedResources->interpolatedCondition.notify_all();
 +#   endif
-     }
- 
++    }
++
 +#if !defined(__EMSCRIPTEN__)
 +    // The display's refreshes as the compositor times them (DWM, as the swap chain is windowed): when one is, and their
 +    // period. False where it can't tell, or where its period isn't the swap chain's rate (another display's).
@@ -10384,8 +10394,8 @@ index 2afdfe2..0d99021 100644
 +#   endif
 +
 +        return compositorRefresh(swapChainRate, vblank, period);
-+    }
-+
+     }
+ 
 +    // At the game's own rate (Framerate Original) nothing else spaces the presents: each went out as soon as its frame
 +    // was drawn, and the display showed it from its next refresh, so a frame drawn a few ms sooner or later than the one
 +    // before could reach a refresh sooner or later too. Excitebike 64, 30 frames a second at 120 Hz and 4K, showed 27-155
@@ -10457,7 +10467,7 @@ index 2afdfe2..0d99021 100644
      void PresentQueue::skipInterpolation() {
          {
              std::unique_lock<std::mutex> interpolatedLock(ext.sharedResources->interpolatedMutex);
-@@ -417,6 +1006,205 @@ namespace RT64 {
+@@ -417,6 +1013,205 @@ namespace RT64 {
          ext.sharedResources->interpolatedCondition.notify_all();
      }
  
@@ -10663,7 +10673,7 @@ index 2afdfe2..0d99021 100644
      void PresentQueue::notifyPresentId(const Present &present) {
          {
              std::scoped_lock<std::mutex> cursorLock(presentIdMutex);
-@@ -444,12 +1232,15 @@ namespace RT64 {
+@@ -444,12 +1239,15 @@ namespace RT64 {
  
          int processCursor = -1;
          bool skipPresent = false;
@@ -10679,7 +10689,7 @@ index 2afdfe2..0d99021 100644
                  cursorCondition.wait(cursorLock, [&]() {
                      return (writeCursor != threadCursor) || !presentThreadRunning;
                  });
-@@ -457,7 +1248,23 @@ namespace RT64 {
+@@ -457,7 +1255,23 @@ namespace RT64 {
                  if (presentThreadRunning) {
                      processCursor = threadCursor;
                      threadCursor = (threadCursor + 1) % presents.size();
@@ -10704,7 +10714,7 @@ index 2afdfe2..0d99021 100644
                  }
              }
  
-@@ -499,15 +1306,86 @@ namespace RT64 {
+@@ -499,15 +1313,86 @@ namespace RT64 {
                      }
                  }
  
