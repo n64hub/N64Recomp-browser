@@ -6,7 +6,7 @@ and [RT64](https://github.com/rt64/rt64): the game, its menus and RT64 built wit
 through WebGPU. It is game-agnostic. A recomp keeps its own submodules at the commits it pins and adds this repo
 beside them, and its web build patches their checkouts (Using it in a recomp). It was written for San Francisco Rush
 2049: Recompiled, this project's own recomp as Perfect Dark's, Super Mario 64's, F-Zero X's, Mario Party 1's, 2's
-and 3's, Super Smash Bros.', Paper Mario's, Mario Golf's, Rayman 2's, Donald Duck: Goin' Quackers', Dinosaur Planet's, Turok:
+and 3's and Mario Party Trinity's, Super Smash Bros.', Paper Mario's, Mario Golf's, Rayman 2's, Donald Duck: Goin' Quackers', Dinosaur Planet's, Turok:
 Dinosaur Hunter's, Turok 2's, Turok 3's and Excitebike 64's are, and sixteen more recomps build a page with it (Games).
 
 > Written almost entirely by AI (Claude), like the recomp it came from.
@@ -17,7 +17,7 @@ Each game's repo builds its page with this repo; a page holds no ROM, the player
 recomps aside, the games are here to build out and test the web support on more than one
 game: what one of them or one browser turns up is fixed in this repo or the forks unless it really is that game's own,
 so every game and both browsers get it. Rush 2049, Perfect Dark, Super Mario 64, F-Zero X, Mario Party 1, 2 and 3,
-Super Smash Bros., Paper Mario, Mario Golf, Rayman 2, Donald Duck: Goin' Quackers, Dinosaur Planet, Turok: Dinosaur Hunter, Turok 2,
+Mario Party Trinity, Super Smash Bros., Paper Mario, Mario Golf, Rayman 2, Donald Duck: Goin' Quackers, Dinosaur Planet, Turok: Dinosaur Hunter, Turok 2,
 Turok 3 and Excitebike 64 are this project's own recomps, each with releases of its desktop build for Windows and Linux on its repo's Releases page.
 
 | Game | Recomp | Repo | Page |
@@ -53,6 +53,7 @@ Turok 3 and Excitebike 64 are this project's own recomps, each with releases of 
 | Mario Party | this project's own recomp | [mario-party-recomp](https://github.com/n64hub/mario-party-recomp) | [play](https://n64hub.com/mario-party/) |
 | Mario Party 2 | this project's own recomp | [mario-party-2-recomp](https://github.com/n64hub/mario-party-2-recomp) | [play](https://n64hub.com/mario-party-2/) |
 | Mario Party 3 | this project's own recomp | [mario-party-3-recomp](https://github.com/n64hub/mario-party-3-recomp) | [play](https://n64hub.com/mario-party-3/) |
+| Mario Party Trinity | this project's own recomp | [mario-party-trinity-recomp](https://github.com/n64hub/mario-party-trinity-recomp) | [play](https://n64hub.com/mario-party-trinity/) |
 | Super Smash Bros. | this project's own recomp | [super-smash-bros-recomp](https://github.com/n64hub/super-smash-bros-recomp) | [play](https://n64hub.com/super-smash-bros/) |
 | Paper Mario | this project's own recomp | [paper-mario-recomp](https://github.com/n64hub/paper-mario-recomp) | [play](https://n64hub.com/paper-mario/) |
 | Mario Golf | this project's own recomp | [mario-golf-recomp](https://github.com/n64hub/mario-golf-recomp) | [play](https://n64hub.com/mario-golf/) |

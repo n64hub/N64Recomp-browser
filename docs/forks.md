@@ -2235,6 +2235,14 @@ rt64 58c024f           newestFrameFirst: a planned game frame's first present is
                        (n64hub/mario-party-trinity-recomp#900). Mario Party 2's Tile Driver on an RTX 2070, Direct3D
                        12: 92-93 presents a second at 120 Hz before, 98-102 after; at 60 Hz with each draw made longer,
                        until the GPU barely kept up, 34-39 before and 44-46 after
+rt64 3a8dc23           on a page, a frame past the interpolated targets (8a2c6a7) no longer waits for its target's frame
+                       to be presented while a thread is in WorkloadQueue::waitForIdle(), but skips the rest, as it does
+                       for a newer workload. Application::memoryPutBack() calls that on the thread that queues the
+                       workloads and the presents, so where no present of the frame was queued yet neither went on.
+                       Mario Party Trinity's page, which puts the memory back under a blanked screen as it goes from one
+                       game to another, stopped for good so, uncapped, in about every second start of a board
+rt64 99fdd5a           3a8dc23, placed where a port's own patch to the lines beside it still applies
+                       (JetForceGemini-Recomp-web's patches/web/rt64.patch); it does the same
 rt64 2f3b66e,          on rt64-web's branch past-8bd2cf1, for a recomp on rt64 at or past 8bd2cf1, which takes
 42bbd40                rt64-shared.patch (patches/moved.txt): upstream merged into the web at 8dea777, rt64 main at
                        d9817c6 (a5e23b0's message says what it brought: a 16-bit fill rect's coverage, #260;
@@ -2258,6 +2266,8 @@ rt64 c35851f           past-8bd2cf1: main merged in at 2247dbe (a copy of the ga
 rt64 83570dd           past-8bd2cf1: main merged in at 3176824 (menus over a game that waits)
 rt64 e6cf8b1           past-8bd2cf1: main merged in at 4792d39 (a keyed sprite farther at another scale)
 rt64 7a1170b           past-8bd2cf1: main merged in at 58c024f (a planned first present waits without the lock)
+rt64 5e68a68           past-8bd2cf1: main merged in at 3a8dc23 (waitForIdle and the interpolated targets)
+rt64 085b205           past-8bd2cf1: main merged in at 99fdd5a
 N64ModernRuntime       wait_for_resumed throws thread_terminated itself, not through osDestroyThread: built with
 ce47018                /EHsc (CMake's default for MSVC and clang-cl), a call to an extern "C" function is taken never
                        to throw, so clang-cl dropped _thread_func's catch around its first wait, and a thread destroyed
