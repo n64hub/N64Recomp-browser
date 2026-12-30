@@ -2222,6 +2222,12 @@ rt64 3176824           a game that has shown no new game frame for 100 ms presen
                        from the workload thread, on every build: a present of a frame already shown shows nothing, and
                        the frontend draws and takes input only in one, so a menu over a game that waits (a netplay match
                        held for a player who has gone) never came on
+rt64 4792d39           a rect at another scale whose tile has a pair key (LoadTile::pairKey, a port's word that it
+                       is one sprite from frame to frame), and that is the only one of each frame with those tiles,
+                       pairs up to four times its longer side away, as one at the same scale does. It was held to one
+                       side (7d2a331): the digits on the boxes the Lakitus carry into Mario Party 3's Mario's Puzzle
+                       Party, 5 to 20 pixels tall and growing, move up to 2.3 times that a game frame, and shook in
+                       their boxes. A rect without a key pairs as before
 rt64 2f3b66e,          on rt64-web's branch past-8bd2cf1, for a recomp on rt64 at or past 8bd2cf1, which takes
 42bbd40                rt64-shared.patch (patches/moved.txt): upstream merged into the web at 8dea777, rt64 main at
                        d9817c6 (a5e23b0's message says what it brought: a 16-bit fill rect's coverage, #260;
@@ -2243,6 +2249,7 @@ rt64 0be9dda           past-8bd2cf1: main merged in at 8e8cbd0 (d3d11.dll held f
 rt64 aebb20b           past-8bd2cf1: main merged in at 1f02efa
 rt64 c35851f           past-8bd2cf1: main merged in at 2247dbe (a copy of the game's memory put back)
 rt64 83570dd           past-8bd2cf1: main merged in at 3176824 (menus over a game that waits)
+rt64 e6cf8b1           past-8bd2cf1: main merged in at 4792d39 (a keyed sprite farther at another scale)
 N64ModernRuntime       wait_for_resumed throws thread_terminated itself, not through osDestroyThread: built with
 ce47018                /EHsc (CMake's default for MSVC and clang-cl), a call to an extern "C" function is taken never
                        to throw, so clang-cl dropped _thread_func's catch around its first wait, and a thread destroyed
