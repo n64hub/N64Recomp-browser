@@ -315,9 +315,12 @@ const storedFiles = (sizes) => `(() => {
 })()`;
 
 // RDRAM in the wasm heap, found by the boot globals every game has at 0x80000300: osTvType, osRomBase and osMemSize.
+// The first place that has them, looked for again at each read until 3 s after the first find: a page that plays several
+// games (Mario Party Trinity) swaps the one that runs into the one RDRAM and keeps the others' copies after it, so a
+// read while a game boots there, its globals not written yet, finds a parked copy, which nothing writes to.
 export const rdramHelpers = `(() => {
   if (window.n64r) return;
-  let base = null;
+  let base = null, foundAt = null;
   const find = () => {
     const h = HEAPU32;
     for (let i = 2; i < h.length - 8; i++) {
@@ -325,8 +328,17 @@ export const rdramHelpers = `(() => {
     }
     throw new Error('RDRAM not found');
   };
-  window.n64r = (a) => { base ??= find(); return HEAPU32[(base + (a - 0x80000000)) >>> 2]; };
-  window.n64w = (a, v) => { base ??= find(); HEAPU32[(base + (a - 0x80000000)) >>> 2] = v >>> 0; };
+  const at = (a) => {
+    let i = base;
+    if (i === null) {
+      i = find();
+      foundAt ??= performance.now();
+      if (performance.now() - foundAt > 3000) base = i;
+    }
+    return (i + (a - 0x80000000)) >>> 2;
+  };
+  window.n64r = (a) => HEAPU32[at(a)];
+  window.n64w = (a, v) => { HEAPU32[at(a)] = v >>> 0; };
   // Waits for the clock read gives to move ticks on from from (from where it is when from is null), polling on a timer,
   // for at most ms; gives back where it is and whether it got there. A clock that goes back (a level that restarts it)
   // counts on from where it went back to.
