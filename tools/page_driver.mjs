@@ -73,6 +73,8 @@
 // polled for up to romStoredMs, and says how long that took; with none by then it says so and goes on as before. An
 // archive given as the ROM (a file that doesn't start as a ROM does: N64ModernRuntime-web's RECOMP_ROM_ARCHIVES, on
 // with Emscripten, stores the ROM inside it) is stored at another size, so for one any .z64 of 1 MiB or more counts.
+// A folder given as the ROM is a game that plays several: the .z64 files right in it, by name, go to the page in one
+// pick, as a player selecting them all does, and the step ends once a file for each is stored.
 // Chrome holds an open picker's input only weakly, and a page whose picker held it no better (one built before
 // RecompFrontend-web's and frontend/file_picker.cpp's fix) lost it to a GC within seconds now and then: the file went
 // nowhere, no copy came, and the run failed a minute later at 'RDRAM not found'. In Chrome the step says so and fails.
@@ -284,9 +286,17 @@ const romStoredMs = 30000;
 // How long a rom step waits for the prebuilt shader list Chrome builds behind the launcher before it presses Load ROM
 // anyway (the header says why).
 const listBuiltMs = 120000;
-// The path of a file of size bytes in the page's file system, outside /tmp, /dev and /proc, or null; false with no FS.
-const storedFile = (size) => `(() => {
-  const size = ${size};
+// The files <rom> names: itself, or a folder's ROMs (the header).
+const romFiles = (rom) => {
+  if (!fs.statSync(rom).isDirectory()) return [rom];
+  const files = fs.readdirSync(rom).filter((name) => /\.z64$/i.test(name)).sort().map((name) => path.join(rom, name));
+  if (!files.length) throw new Error(`no .z64 file in ${rom}`);
+  return files;
+};
+// The paths of a file for each of sizes (bytes, or null for any ROM's) in the page's file system, outside /tmp, /dev and
+// /proc, or null while one has none; false with no FS.
+const storedFiles = (sizes) => `(() => {
+  const left = ${JSON.stringify(sizes)}, stored = [];
   if (typeof FS === 'undefined') return false;
   const find = (dir) => {
     for (const name of FS.readdir(dir)) {
@@ -294,13 +304,14 @@ const storedFile = (size) => `(() => {
       if (name === '.' || name === '..' || p === '/tmp' || p === '/dev' || p === '/proc') continue;
       let st;
       try { st = FS.stat(p); } catch { continue; }
-      const found = FS.isDir(st.mode) ? find(p)
-        : (size === null ? name.endsWith('.z64') && st.size >= 1 << 20 : st.size === size) ? p : null;
-      if (found) return found;
+      if (FS.isDir(st.mode)) { find(p); continue; }
+      let i = left.indexOf(st.size);
+      if (i < 0 && name.endsWith('.z64') && st.size >= 1 << 20) i = left.indexOf(null);
+      if (i >= 0) { left.splice(i, 1); stored.push(p); }
     }
-    return null;
   };
-  return find('/');
+  find('/');
+  return left.length ? null : stored;
 })()`;
 
 // RDRAM in the wasm heap, found by the boot globals every game has at 0x80000300: osTvType, osRomBase and osMemSize.
@@ -613,8 +624,8 @@ export const open = async (browser, { profile, port, size = [1256, 645], executa
       }
       else if (op === 'rom' || op === 'file') {
         const what = op === 'rom' ? 'ROM' : 'file', button = op === 'rom' ? 'Load ROM' : "the file's button";
-        const picked = op === 'rom' ? rom : file;
-        if (!picked) throw new Error('a file step needs the file: --file <path>');
+        if (op === 'file' && !file) throw new Error('a file step needs the file: --file <path>');
+        const picked = op === 'rom' ? romFiles(rom) : [file];
         const from = Date.now();
         let timer;
         const built = await Promise.race([listBuilt.then(() => true),
@@ -626,19 +637,24 @@ export const open = async (browser, { profile, port, size = [1256, 645], executa
         const presses = await page.give(typeof a[0] === 'string' ? async () => { await page.key('down', a); await page.key('up', a); }
           : async () => page.click(...await place(a[0], a[1])), picked, what, button);
         if (op === 'rom') page.romPresses = presses;
-        const start = fs.readFileSync(picked).subarray(0, 4).toString('hex');
-        const archive = op === 'rom' && !['80371240', '37804012', '40123780'].includes(start);
-        const given = Date.now(), size = archive ? null : op === 'rom' ? (fs.statSync(rom).size + 3) & ~3 : fs.statSync(picked).size;
+        const sizes = picked.map((one) => {
+          const data = fs.readFileSync(one);
+          if (op === 'file') return data.length;
+          const archive = !['80371240', '37804012', '40123780'].includes(data.subarray(0, 4).toString('hex'));
+          return archive ? null : (data.length + 3) & ~3;
+        });
+        const given = Date.now(), all = picked.length > 1 ? `${picked.length} ${what}s` : what;
         let at = null;
         while (!at && Date.now() - given < romStoredMs) {
-          at = await page.evaluate(storedFile(size));
+          at = await page.evaluate(storedFiles(sizes));
           if (at === false) break;
           if (!at) await sleep(250);
         }
         const seconds = ((Date.now() - given) / 1000).toFixed(1);
-        if (at === false) log(`the page has no FS to see the launcher store the ${what} in`);
-        else log(at ? `the launcher stored the ${what} (${at}) ${seconds} s after it was given`
-          : `the launcher stored no copy of the ${what} in ${seconds} s`);
+        if (at === false) log(`the page has no FS to see the launcher store the ${all} in`);
+        else log(at ? `the launcher stored the ${all} (${at.join(', ')}) ${seconds} s after it was given`
+          : picked.length > 1
+          ? `the launcher hadn't stored each of the ${all} in ${seconds} s` : `the launcher stored no copy of the ${what} in ${seconds} s`);
       }
       else if (op === 'shot') fs.writeFileSync(a[0], await page.screenshot());
       else if (op === 'resize') {
@@ -771,8 +787,8 @@ const openChrome = async ({ profile, port, width, height, executable, rom, prelo
     click,
     key: (upDown, [code, key, keyCode]) => send('Input.dispatchKeyEvent',
       { type: upDown === 'down' ? 'keyDown' : 'keyUp', code, key: key ?? code, windowsVirtualKeyCode: keyCode ?? 0 }),
-    // Gives the page file where act has it ask for one (a rom step's or a file step's: what and button name them in the log).
-    give: async (act, file, what, button) => {
+    // Gives the page files, in one pick, where act has it ask for them (a rom step's or a file step's: what and button name them in the log).
+    give: async (act, files, what, button) => {
       await send('Page.setInterceptFileChooserDialog', { enabled: true });
       fileChooser = null;
       let presses = 0;
@@ -788,7 +804,7 @@ const openChrome = async ({ profile, port, width, height, executable, rom, prelo
         if (tries === 3) throw new Error('no file chooser opened');
         line(`page_driver: no file chooser 10 s after ${button}: pressing it again`);
       }
-      const given = await send('DOM.setFileInputFiles', { files: [path.resolve(file)], backendNodeId: fileChooser.backendNodeId });
+      const given = await send('DOM.setFileInputFiles', { files: files.map((one) => path.resolve(one)), backendNodeId: fileChooser.backendNodeId });
       await send('Page.setInterceptFileChooserDialog', { enabled: false });
       if (given.error) throw new Error(`the ${what} never reached the page's file input (${given.error.message}): a GC took it`);
       return presses;
@@ -1001,11 +1017,14 @@ const openFirefox = async ({ profile, port, width, height, executable, rom, prel
     click,
     key: (upDown, [code, key, keyCode]) => evaluate(`window.dispatchEvent(new KeyboardEvent('key${upDown}',
       { bubbles: true, code: ${JSON.stringify(code)}, key: ${JSON.stringify(key ?? code)}, keyCode: ${keyCode ?? 0}, which: ${keyCode ?? 0} })), undefined`),
-    give: async (act, file, what, button) => { // as openChrome's
-      const data = fs.readFileSync(file);
-      await evaluate(`window.__romPieces = []; undefined`);
-      for (let i = 0; i < data.length; i += 1 << 19) {
-        await evaluate(`window.__romPieces.push(Uint8Array.from(atob('${data.subarray(i, i + (1 << 19)).toString('base64')}'), (c) => c.charCodeAt(0))); undefined`);
+    give: async (act, files, what, button) => { // as openChrome's
+      await evaluate(`window.__romsGiven = []; undefined`);
+      for (const one of files) {
+        const data = fs.readFileSync(one);
+        await evaluate(`window.__romsGiven.push({ name: ${JSON.stringify(path.basename(one))}, pieces: [] }); undefined`);
+        for (let i = 0; i < data.length; i += 1 << 19) {
+          await evaluate(`window.__romsGiven.at(-1).pieces.push(Uint8Array.from(atob('${data.subarray(i, i + (1 << 19)).toString('base64')}'), (c) => c.charCodeAt(0))); undefined`);
+        }
       }
       await evaluate(`(() => {
         window.__romGiven = false;
@@ -1013,7 +1032,7 @@ const openFirefox = async ({ profile, port, width, height, executable, rom, prel
         HTMLInputElement.prototype.click = function () {
           if (this.type !== 'file' || window.__romGiven) return click.apply(this, arguments);
           const files = new DataTransfer();
-          files.items.add(new File(window.__romPieces, ${JSON.stringify(path.basename(file))}));
+          for (const { name, pieces } of window.__romsGiven) files.items.add(new File(pieces, name));
           this.files = files.files;
           window.__romGiven = true;
           this.dispatchEvent(new Event('change', { bubbles: true }));
