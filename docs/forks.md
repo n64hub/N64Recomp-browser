@@ -2218,7 +2218,7 @@ rt64 2247dbe           Application::memoryPutBack(droppedFramebuffers), for a ga
                        the last one's: a rewind's steps are an even number of frames apart, so each is drawn in the same
                        one of a game's two framebuffers. Mario Party 1's rewind showed 16 new pictures a second without
                        the frame's end, and flat, untextured water in some of them; 60 and none with it
-rt64 0e1b040           a game that has shown no new game frame for 100 ms presents its last one again at each present, held
+rt64 1ef12a2           a game that has shown no new game frame for 100 ms presents its last one again at each present, held
                        from the workload thread, on every build: a present of a frame already shown shows nothing, and
                        the frontend draws and takes input only in one, so a menu over a game that waits (a netplay match
                        held for a player who has gone) never came on
@@ -2242,7 +2242,7 @@ rt64 f17d902           past-8bd2cf1: main merged in at 506edbb
 rt64 0be9dda           past-8bd2cf1: main merged in at 8e8cbd0 (d3d11.dll held for the run, and a00c5de)
 rt64 aebb20b           past-8bd2cf1: main merged in at 1f02efa
 rt64 c35851f           past-8bd2cf1: main merged in at 2247dbe (a copy of the game's memory put back)
-rt64 af4708f           past-8bd2cf1: main merged in at 0e1b040 (menus over a game that waits)
+rt64 6d03fbf           past-8bd2cf1: main merged in at 1ef12a2 (menus over a game that waits)
 N64ModernRuntime       wait_for_resumed throws thread_terminated itself, not through osDestroyThread: built with
 ce47018                /EHsc (CMake's default for MSVC and clang-cl), a call to an extern "C" function is taken never
                        to throw, so clang-cl dropped _thread_func's catch around its first wait, and a thread destroyed
