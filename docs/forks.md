@@ -2280,6 +2280,11 @@ rt64 2f23d96           RT64_INTERPOLATE_SCISSORS: a scissor that slid under a vi
                        Mario Party 1's Bowl Over, whose view splits in two as the line between them comes down, stepped
                        there once a game frame (n64hub/mario-party-trinity-recomp#998). RT64_FRAME_LOG has a line a game
                        frame, FR: how many frames it is drawn in, and the rate the VIs time the game at
+rt64 b0cdb20           a pair of framebuffers that draws only left of the image, reaching into its first row alone,
+                       writes none of it: its right edge, below 0 under a scissor that starts left of the image, was
+                       taken as an unsigned width, a row of about 2 GB read past the end of RDRAM. Mario Party 3's Hand,
+                       Line and Sinker crashed so in a 4:3 window, as the S of its START came in over the picture's top
+                       left corner (n64hub/mario-party-trinity-recomp#1011)
 rt64 2f3b66e,          on rt64-web's branch past-8bd2cf1, for a recomp on rt64 at or past 8bd2cf1, which takes
 42bbd40                rt64-shared.patch (patches/moved.txt): upstream merged into the web at 8dea777, rt64 main at
                        d9817c6 (a5e23b0's message says what it brought: a 16-bit fill rect's coverage, #260;
@@ -2310,6 +2315,7 @@ rt64 cab82f1           past-8bd2cf1: main merged in at 9b1df83 (evicted textures
 rt64 6d488b6           past-8bd2cf1: main merged in at 5546928 (a draw's tiles handed over by the vertex shader)
 rt64 6cac684           past-8bd2cf1: main merged in at 2f23d96 (a slid scissor drawn between its places, and rects
                        paired at another scale)
+rt64 115f06f           past-8bd2cf1: main merged in at b0cdb20 (a pair drawn left of the image alone)
 N64ModernRuntime       wait_for_resumed throws thread_terminated itself, not through osDestroyThread: built with
 ce47018                /EHsc (CMake's default for MSVC and clang-cl), a call to an extern "C" function is taken never
                        to throw, so clang-cl dropped _thread_func's catch around its first wait, and a thread destroyed

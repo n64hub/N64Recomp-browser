@@ -1,4 +1,4 @@
-rt64-shared: https://github.com/n64hub/rt64-web 6cac6848c7222e6f6727fcc33b201d2fa6df4671
+rt64-shared: https://github.com/n64hub/rt64-web 115f06f2f4a098a0c4c405039ed1b2ad9495fa61
 on upstream 7efd61060adeef40875e2a0fc956f0238403d587 (tools/export_patches.sh)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
@@ -12072,7 +12072,7 @@ index 8858dac..025819d 100644
  
          void setUserConfig(const UserConfiguration &newUserConfig, bool discardFBs) {
 diff --git a/src/hle/rt64_state.cpp b/src/hle/rt64_state.cpp
-index db71dca..7f0c2bd 100644
+index db71dca..eda20d0 100644
 --- a/src/hle/rt64_state.cpp
 +++ b/src/hle/rt64_state.cpp
 @@ -7,6 +7,13 @@
@@ -12089,7 +12089,25 @@ index db71dca..7f0c2bd 100644
  #include "im3d/im3d.h"
  #include "im3d/im3d_math.h"
  #include "imgui/imgui.h"
-@@ -84,6 +91,8 @@ namespace RT64 {
+@@ -47,6 +54,17 @@ namespace RT64 {
+         2.0f
+     };
+ 
++    // How many of a row's pixels, from the image's left edge, a pair wrote that drew the rows down to rect's bottom: all
++    // of them if it drew more than one row, and otherwise those up to rect's right edge. A scissor that starts left of the
++    // image (gEXSetScissor with G_EX_ORIGIN_CENTER, for a view wider than the image) lets a pair draw to the left of it
++    // alone, which writes none of the image. Taken as it was, that right edge below 0 became a row of about 2 GB, and
++    // the framebuffer's bytes were read past the end of RDRAM: Mario Party 3's Hand, Line and Sinker crashed in a 4:3
++    // window as its START's S came in over the picture's top left corner, the only thing its pair drew, its right edge a
++    // pixel left of the picture and its bottom in the first row.
++    static uint32_t rowPixelsWritten(const FixedRect &rect, int32_t rows, uint32_t imageWidth) {
++        return (rows > 1) ? imageWidth : uint32_t(std::clamp(rect.right(true), 0, int32_t(imageWidth)));
++    }
++
+     // State
+ 
+     State::State(uint8_t *RDRAM, uint32_t *MI_INTR_REG, void (*checkInterrupts)()) {
+@@ -84,6 +102,8 @@ namespace RT64 {
          displayListAddress = 0;
          displayListCounter = 0;
          rdramCheckPending = true;
@@ -12098,7 +12116,7 @@ index db71dca..7f0c2bd 100644
          workloadCounter = 0;
          lastScreenHash = 0;
          lastScreenFactorCounter = 0;
-@@ -147,6 +156,13 @@ namespace RT64 {
+@@ -147,6 +167,13 @@ namespace RT64 {
      }
  
      bool State::checkDrawState() {
@@ -12112,7 +12130,7 @@ index db71dca..7f0c2bd 100644
          if (!drawStatus.isChanged()) {
              return false;
          }
-@@ -273,6 +289,9 @@ namespace RT64 {
+@@ -273,6 +300,9 @@ namespace RT64 {
                      dstCallTile.reinterpretSiz = 0;
                      dstCallTile.reinterpretFmt = 0;
                      dstCallTile.tlut = rdp->otherMode.textLUT();
@@ -12122,7 +12140,7 @@ index db71dca..7f0c2bd 100644
                      dstCallTile.minTexcoord = { INT_MAX, INT_MAX };
                      dstCallTile.maxTexcoord = { INT_MIN, INT_MIN };
  
-@@ -364,9 +383,44 @@ namespace RT64 {
+@@ -364,9 +394,44 @@ namespace RT64 {
                      checkResult = framebufferManager.checkRegionsTMEM(checkTMEMStart, checkTMEMEnd, dstCallTile.lineWidth, tile.siz, tile.fmt, tile.uls, usesTLUT, tile.palette);
                      dstCallTile.syncRequired = checkResult.syncRequired;
  
@@ -12167,7 +12185,7 @@ index db71dca..7f0c2bd 100644
                          dstCallTile.tileCopyWidth = checkResult.tileWidth;
                          dstCallTile.tileCopyHeight = checkResult.tileHeight;
  
-@@ -382,9 +436,15 @@ namespace RT64 {
+@@ -382,9 +447,15 @@ namespace RT64 {
                      }
                      else {
                          dstCallTile.tileCopyUsed = false;
@@ -12183,7 +12201,7 @@ index db71dca..7f0c2bd 100644
                              FramebufferPair &fbPair = workload.fbPairs[workload.currentFramebufferPairIndex()];
                              fbPair.syncRequired = true;
                          }
-@@ -454,6 +514,8 @@ namespace RT64 {
+@@ -454,6 +525,8 @@ namespace RT64 {
          }
  
          if (drawStatus.isChanged(DrawAttribute::ExtendedFlags)) {
@@ -12192,7 +12210,7 @@ index db71dca..7f0c2bd 100644
              drawCall.extendedFlags = rdp->extended.drawExtendedFlags;
          }
  
-@@ -474,6 +536,7 @@ namespace RT64 {
+@@ -474,6 +547,7 @@ namespace RT64 {
          drawCall.NoN = rsp->NoN;
          drawCall.drawStatusChanges = drawStatus.changed;
          drawCall.callIndex = workload.gameCallCount++;
@@ -12200,7 +12218,25 @@ index db71dca..7f0c2bd 100644
  
          // Add the draw call to the FB pair.
          GameCall gameCall;
-@@ -579,7 +642,41 @@ namespace RT64 {
+@@ -549,7 +623,7 @@ namespace RT64 {
+             auto &colorImg = fbPair.colorImage;
+             auto &depthImg = fbPair.depthImage;
+             uint32_t colorHeight = fbPair.drawColorRect.bottom(true);
+-            uint32_t colorWriteWidth = (colorHeight > 1) ? colorImg.width : std::min(fbPair.drawColorRect.right(true), int32_t(colorImg.width));
++            uint32_t colorWriteWidth = rowPixelsWritten(fbPair.drawColorRect, colorHeight, colorImg.width);
+             uint32_t depthWriteWidth = 0;
+             RT64::Framebuffer *colorFb = &framebufferManager.get(colorImg.address, colorImg.siz, colorImg.width, colorHeight);
+             colorImg.formatChanged = colorFb->widthChanged || colorFb->sizChanged || colorFb->rdramChanged;
+@@ -559,7 +633,7 @@ namespace RT64 {
+             RT64::Framebuffer *depthFb = nullptr;
+             if (fbPair.depthRead || fbPair.depthWrite) {
+                 if (!fbPair.drawDepthRect.isNull()) {
+-                    depthWriteWidth = (fbPair.drawColorRect.bottom(true) > 1) ? colorImg.width : std::min(fbPair.drawDepthRect.right(true), int32_t(colorImg.width));
++                    depthWriteWidth = rowPixelsWritten(fbPair.drawDepthRect, fbPair.drawColorRect.bottom(true), colorImg.width);
+                 }
+ 
+                 depthFb = &framebufferManager.get(depthImg.address, G_IM_SIZ_16b, colorImg.width, colorHeight);
+@@ -579,7 +653,41 @@ namespace RT64 {
              }
  
              // Synchronization will be required unless direct reinterpretation is possible (which is not implemented yet).
@@ -12242,7 +12278,7 @@ index db71dca..7f0c2bd 100644
                  fbPair.syncRequired = true;
              }
  
-@@ -587,6 +684,7 @@ namespace RT64 {
+@@ -587,6 +695,7 @@ namespace RT64 {
              uint64_t writeTimestamp = framebufferManager.nextWriteTimestamp();
              colorFb->RAMBytes = std::max(colorFb->RAMBytes, colorFbBytes);
              colorFb->modifiedBytes = std::max(int32_t(colorFb->modifiedBytes - colorFbBytes), 0);
@@ -12250,7 +12286,7 @@ index db71dca..7f0c2bd 100644
              colorFb->lastWriteFmt = colorImg.fmt;
              colorFb->lastWriteTimestamp = writeTimestamp;
              framebufferManager.changeRAM(colorFb, colorFb->addressStart, colorFb->addressStart + colorFbBytes);
-@@ -596,6 +694,7 @@ namespace RT64 {
+@@ -596,6 +705,7 @@ namespace RT64 {
                  uint32_t depthFbBytes = depthFb->imageRowBytes(depthWriteWidth) * depthFb->height;
                  depthFb->RAMBytes = std::max(depthFb->RAMBytes, depthFbBytes);
                  depthFb->modifiedBytes = std::max(int32_t(depthFb->modifiedBytes - depthFbBytes), 0);
@@ -12258,7 +12294,7 @@ index db71dca..7f0c2bd 100644
                  depthFb->lastWriteFmt = G_IM_FMT_DEPTH;
                  depthFb->lastWriteTimestamp = writeTimestamp;
                  framebufferManager.changeRAM(depthFb, depthFb->addressStart, depthFb->addressStart + depthFbBytes);
-@@ -619,7 +718,19 @@ namespace RT64 {
+@@ -619,7 +729,19 @@ namespace RT64 {
      }
      
      void State::checkRDRAM() {
@@ -12278,7 +12314,7 @@ index db71dca..7f0c2bd 100644
              return;
          }
          
-@@ -638,12 +749,86 @@ namespace RT64 {
+@@ -638,12 +760,86 @@ namespace RT64 {
              }
  
              framebufferManager.performDiscards(drawFbDiscards);
@@ -12365,7 +12401,7 @@ index db71dca..7f0c2bd 100644
          auto loadOperation = [&](uint32_t loadOpIndex) {
              const auto &loadOp = workload.drawData.loadOperations[loadOpIndex];
  
-@@ -675,6 +860,9 @@ namespace RT64 {
+@@ -675,6 +871,9 @@ namespace RT64 {
                  }
                  else if (callTile.rawTMEM) {
                      callTile.tmemHashOrID = textureManager.uploadTMEM(this, callTile.loadTile, ext.textureCache, workload.submissionFrame, 0, RDP_TMEM_BYTES, callTile.sampleWidth, callTile.sampleHeight, callTile.tlut);
@@ -12375,7 +12411,7 @@ index db71dca..7f0c2bd 100644
                  }
                  else {
                      callTile.tmemHashOrID = textureManager.uploadTexture(this, callTile.loadTile, ext.textureCache, workload.submissionFrame, callTile.sampleWidth, callTile.sampleHeight, callTile.tlut);
-@@ -783,6 +971,159 @@ namespace RT64 {
+@@ -783,6 +982,159 @@ namespace RT64 {
          }
      }
      
@@ -12535,7 +12571,7 @@ index db71dca..7f0c2bd 100644
      void State::listProcessBegin() {
          dlCpuProfiler.start();
      }
-@@ -792,6 +1133,7 @@ namespace RT64 {
+@@ -792,6 +1144,7 @@ namespace RT64 {
      }
  
      void State::fullSync() {
@@ -12543,7 +12579,7 @@ index db71dca..7f0c2bd 100644
          flush();
          submitFramebufferPair(FramebufferPair::FlushReason::ProcessDisplayListsEnd);
  
-@@ -810,7 +1152,9 @@ namespace RT64 {
+@@ -810,7 +1163,9 @@ namespace RT64 {
          
          // Copy the current state's extended parameters into the workload.
          workload.extended.ditherNoiseStrength = extended.ditherNoiseStrength;
@@ -12553,7 +12589,7 @@ index db71dca..7f0c2bd 100644
  
          auto emitTileWarning = [&](CommandWarning warning, size_t tileIndex) {
              warning.indexType = CommandWarning::IndexType::TileIndex;
-@@ -821,6 +1165,7 @@ namespace RT64 {
+@@ -821,6 +1176,7 @@ namespace RT64 {
          // Validate all tile copies to be used during the rendering.
          const bool extendedRenderToRAMSet = (extended.renderToRAM < UINT8_MAX);
          const bool renderToRDRAM = extendedRenderToRAMSet ? (extended.renderToRAM != 0) : ext.emulatorConfig->framebuffer.renderToRAM;
@@ -12561,7 +12597,7 @@ index db71dca..7f0c2bd 100644
          const bool warningsEnabled = ext.userConfig->developerMode;
          const bool linearFiltering = !ext.userConfig->threePointFiltering;
          const size_t callTileCount = workload.drawData.callTiles.size();
-@@ -847,6 +1192,36 @@ namespace RT64 {
+@@ -847,6 +1203,36 @@ namespace RT64 {
  
              }
  
@@ -12598,7 +12634,7 @@ index db71dca..7f0c2bd 100644
              // The rest of the validation doesn't apply to tiles that aren't GPU copies or sampling TMEM directly.
              if (!callTile.tileCopyUsed && !callTile.rawTMEM) {
                  continue;
-@@ -916,6 +1291,16 @@ namespace RT64 {
+@@ -916,6 +1302,16 @@ namespace RT64 {
                  const bool insufficientHeight = (maxTexcoord.y > callTile.tileCopyHeight);
                  if (insufficientWidth || insufficientHeight) {
                      callTile.tileCopyUsed = false;
@@ -12615,7 +12651,7 @@ index db71dca..7f0c2bd 100644
                  }
                  else {
                      callTile.rawTMEM = false;
-@@ -944,6 +1329,7 @@ namespace RT64 {
+@@ -944,6 +1340,7 @@ namespace RT64 {
          // Fill out all the rendering data for the framebuffer pairs that will be uploaded.
          const UserConfiguration::Upscale2D upscale2D = ext.userConfig->upscale2D;
          const bool scaleLOD = ext.enhancementConfig->textureLOD.scale;
@@ -12623,7 +12659,7 @@ index db71dca..7f0c2bd 100644
          const bool usesHDR = ext.shaderLibrary->usesHDR;
          const std::vector<uint32_t> &faceIndices = workload.drawData.faceIndices;
          uint32_t faceIndex = uint32_t(workload.drawRanges.faceIndices.first);
-@@ -977,6 +1363,10 @@ namespace RT64 {
+@@ -977,6 +1374,10 @@ namespace RT64 {
  
                      shaderDesc.colorCombiner = callDesc.colorCombiner;
                      shaderDesc.otherMode = callDesc.otherMode;
@@ -12634,7 +12670,7 @@ index db71dca..7f0c2bd 100644
                      shaderDesc.flags = {};
  
                      // Check if the blender uses a standard fog cycle. We override it and indicate it on
-@@ -1000,7 +1390,7 @@ namespace RT64 {
+@@ -1000,7 +1401,7 @@ namespace RT64 {
                      const bool oneCycleHardwareBug = (callDesc.otherMode.cycleType() == G_CYC_1CYCLE);
                      auto &flags = shaderDesc.flags;
                      flags.rect = (proj.type == Projection::Type::Rectangle);
@@ -12643,7 +12679,7 @@ index db71dca..7f0c2bd 100644
                      flags.usesTexture0 = callDesc.colorCombiner.usesTexture(callDesc.otherMode, 0, oneCycleHardwareBug);
                      flags.usesTexture1 = callDesc.colorCombiner.usesTexture(callDesc.otherMode, 1, oneCycleHardwareBug);
                      flags.blenderApproximation = static_cast<unsigned>(blenderEmuReqs.approximateEmulation);
-@@ -1105,7 +1495,8 @@ namespace RT64 {
+@@ -1105,7 +1506,8 @@ namespace RT64 {
  
                      // Submit the shader to the cache so compilation can start right away.
                      // Ignore any calls that use fill type, as they're emulated without using a shader.
@@ -12653,7 +12689,7 @@ index db71dca..7f0c2bd 100644
                          ext.rasterShaderCache->submit(shaderDesc);
                      }
  
-@@ -1116,7 +1507,23 @@ namespace RT64 {
+@@ -1116,7 +1518,23 @@ namespace RT64 {
                      renderParams.omH = shaderDesc.otherMode.H;
                      renderParams.flags = shaderDesc.flags;
  
@@ -12678,7 +12714,23 @@ index db71dca..7f0c2bd 100644
                      workload.drawData.renderParams.emplace_back(renderParams);
                  }
              }
-@@ -1256,6 +1663,10 @@ namespace RT64 {
+@@ -1180,13 +1598,13 @@ namespace RT64 {
+                     const auto &colorImg = fbPair.colorImage;
+                     const auto &depthImg = fbPair.depthImage;
+                     colorHeight = fbPair.drawColorRect.bottom(true);
+-                    colorWriteWidth = (colorHeight > 1) ? colorImg.width : std::min(fbPair.drawColorRect.right(true), int32_t(colorImg.width));
++                    colorWriteWidth = rowPixelsWritten(fbPair.drawColorRect, colorHeight, colorImg.width);
+                     depthWriteWidth = 0;
+                     colorFb = &framebufferManager.get(colorImg.address, colorImg.siz, colorImg.width, colorHeight);
+                     depthFb = nullptr;
+                     if (fbPair.depthRead || fbPair.depthWrite) {
+                         if (!fbPair.drawDepthRect.isEmpty()) {
+-                            depthWriteWidth = (fbPair.drawDepthRect.bottom(true) > 1) ? colorImg.width : std::min(fbPair.drawDepthRect.right(true), int32_t(colorImg.width));
++                            depthWriteWidth = rowPixelsWritten(fbPair.drawDepthRect, fbPair.drawDepthRect.bottom(true), colorImg.width);
+                         }
+ 
+                         depthFb = &framebufferManager.get(depthImg.address, G_IM_SIZ_16b, colorImg.width, colorHeight);
+@@ -1256,6 +1674,10 @@ namespace RT64 {
                              resizedTargets.emplace(colorDepthPair.second);
                          }
                      }
@@ -12689,7 +12741,7 @@ index db71dca..7f0c2bd 100644
                  }
  
                  for (RenderTarget *renderTarget : resizedTargets) {
-@@ -1266,6 +1677,40 @@ namespace RT64 {
+@@ -1266,6 +1688,40 @@ namespace RT64 {
              };
  
              auto renderAndSynchronize = [&](uint32_t maxFramebufferPair) {
@@ -12730,7 +12782,7 @@ index db71dca..7f0c2bd 100644
                  // Preprocess all the framebuffer operations.
                  uint32_t pairCursor = framebufferPairCursor;
                  while (pairCursor < maxFramebufferPair) {
-@@ -1282,7 +1727,12 @@ namespace RT64 {
+@@ -1282,7 +1738,12 @@ namespace RT64 {
                  while (pairCursor < maxFramebufferPair) {
                      const FramebufferPair &fbPair = workload.fbPairs[pairCursor];
                      if (getTargetsFromPair(pairCursor)) {
@@ -12744,7 +12796,7 @@ index db71dca..7f0c2bd 100644
                          FramebufferRenderer::DrawParams drawParams;
                          drawParams.worker = ext.framebufferGraphicsWorker;
                          drawParams.fbStorage = &fbStorage;
-@@ -1348,7 +1798,7 @@ namespace RT64 {
+@@ -1348,7 +1809,7 @@ namespace RT64 {
                  }
  
                  // Record all setup previous to drawing any of the recorded framebuffers.
@@ -12753,7 +12805,7 @@ index db71dca..7f0c2bd 100644
                  framebufferRenderer->recordSetup(ext.framebufferGraphicsWorker, bufferUploaders, queuedProcessor, nullptr, &workload.outputBuffers, false);
  
                  // Record the command list for the framebuffer pairs.
-@@ -1387,7 +1837,7 @@ namespace RT64 {
+@@ -1387,7 +1848,7 @@ namespace RT64 {
                              uint32_t readRowCount = colorFb->height - colorFb->readHeight;
                              uint32_t readFbBytes = readRowBytes * readRowCount;
                              uint32_t storageAddress = colorImg.address + readRowBytes * colorFb->readHeight;
@@ -12762,7 +12814,7 @@ index db71dca..7f0c2bd 100644
                              FramebufferChange *colorFbChange = colorFb->readChangeFromStorage(ext.framebufferGraphicsWorker, workload.fbStorage, scratchFbChangePool, Framebuffer::Type::Color,
                                  colorImg.fmt, pairCursor, colorFb->readHeight, readRowCount, ext.shaderLibrary);
  
-@@ -1431,7 +1881,7 @@ namespace RT64 {
+@@ -1431,7 +1892,7 @@ namespace RT64 {
                                  uint32_t readRowCount = depthFb->height - depthFb->readHeight;
                                  uint32_t readFbBytes = readRowBytes * readRowCount;
                                  uint32_t storageAddress = depthImg.address + readRowBytes * depthFb->readHeight;
@@ -12771,18 +12823,18 @@ index db71dca..7f0c2bd 100644
                                  FramebufferChange *depthFbChange = depthFb->readChangeFromStorage(ext.framebufferGraphicsWorker, workload.fbStorage, scratchFbChangePool, Framebuffer::Type::Depth,
                                      G_IM_FMT_DEPTH, pairCursor, depthFb->readHeight, readRowCount, ext.shaderLibrary);
  
-@@ -1457,7 +1907,9 @@ namespace RT64 {
+@@ -1457,7 +1918,9 @@ namespace RT64 {
                          }
  
                          // Copy results from render targets back to RAM.
 -                        colorFb->copyRenderTargetToNative(ext.framebufferGraphicsWorker, colorTarget, colorWriteWidth, colorRowStart, colorRowEnd, colorImg.fmt, ditherRandomSeed++, ext.shaderLibrary);
-+                        if (colorCopied[pairCursor - framebufferPairCursor]) {
++                        if (colorCopied[pairCursor - framebufferPairCursor] && (colorWriteWidth > 0)) {
 +                            colorFb->copyRenderTargetToNative(ext.framebufferGraphicsWorker, colorTarget, colorWriteWidth, colorRowStart, colorRowEnd, colorImg.fmt, ditherRandomSeed++, ext.shaderLibrary);
 +                        }
  
                          if (depthWriteWidth > 0) {
                              depthFb->copyRenderTargetToNative(ext.framebufferGraphicsWorker, depthTarget, depthWriteWidth, depthRowStart, depthRowEnd, G_IM_FMT_DEPTH, ditherRandomSeed++, ext.shaderLibrary);
-@@ -1473,21 +1925,40 @@ namespace RT64 {
+@@ -1473,21 +1936,40 @@ namespace RT64 {
                  ext.framebufferGraphicsWorker->commandList->end();
                  framebufferRenderer->waitForUploaders();
                  ext.framebufferGraphicsWorker->execute();
@@ -12804,7 +12856,7 @@ index db71dca..7f0c2bd 100644
                  while (pairCursor < maxFramebufferPair) {
                      if (getFramebufferPairs(pairCursor)) {
 -                        colorFb->copyNativeToRAM(&RDRAM[colorFb->addressStart], colorWriteWidth, colorRowStart, std::min(colorRowEnd, colorFb->height));
-+                        if (colorCopied[pairCursor - framebufferPairCursor]) {
++                        if (colorCopied[pairCursor - framebufferPairCursor] && (colorWriteWidth > 0)) {
 +                            copyToRAM(colorFb, colorWriteWidth, colorRowStart, std::min(colorRowEnd, colorFb->height));
 +                        }
  
@@ -12826,7 +12878,7 @@ index db71dca..7f0c2bd 100644
                  framebufferPairCursor = maxFramebufferPair;
              };
  
-@@ -1510,8 +1981,10 @@ namespace RT64 {
+@@ -1510,8 +1992,10 @@ namespace RT64 {
                          colorFb->readHeight = 0;
                      }
  
@@ -12838,7 +12890,7 @@ index db71dca..7f0c2bd 100644
                          if (dummyDepthTarget == nullptr) {
                              dummyDepthTarget = std::make_unique<RenderTarget>(0, Framebuffer::Type::Depth, renderTargetManager.multisampling, renderTargetManager.usesHDR);
                              dummyDepthTarget->setupDepth(ext.framebufferGraphicsWorker, rtWidth, rtHeight);
-@@ -1522,6 +1995,7 @@ namespace RT64 {
+@@ -1522,6 +2006,7 @@ namespace RT64 {
                          }
  
                          colorDepthPairs.emplace_back(colorTarget, dummyDepthTarget.get());
@@ -12846,7 +12898,7 @@ index db71dca..7f0c2bd 100644
                      }
                      // Resize the depth target if necessary.
                      else if (depthTarget != nullptr) {
-@@ -1562,8 +2036,32 @@ namespace RT64 {
+@@ -1562,8 +2047,32 @@ namespace RT64 {
                  fullSyncFramebufferPairTiles(workload, fbPair, loadOpCursor, rdpTileCursor);
              }
  
@@ -12879,7 +12931,7 @@ index db71dca..7f0c2bd 100644
          }
          else {
              // Process all tiles.
-@@ -1571,6 +2069,13 @@ namespace RT64 {
+@@ -1571,6 +2080,13 @@ namespace RT64 {
                  fullSyncFramebufferPairTiles(workload, workload.fbPairs[f], loadOpCursor, rdpTileCursor);
              }
  
@@ -12893,7 +12945,7 @@ index db71dca..7f0c2bd 100644
              // Do not render anything, just wait for the data to be uploaded.
              ext.framebufferGraphicsWorker->commandList->begin();
              ext.drawDataUploader->commandListBeforeBarriers(ext.framebufferGraphicsWorker);
-@@ -1593,17 +2098,55 @@ namespace RT64 {
+@@ -1593,17 +2109,55 @@ namespace RT64 {
              textureManager.removeHashes(evictedTextureHashes);
          }
  
@@ -12950,7 +13002,7 @@ index db71dca..7f0c2bd 100644
  
  #   if SCRIPT_ENABLED
          // Notify the current script the frame is about to end and should be processed.
-@@ -1621,8 +2164,15 @@ namespace RT64 {
+@@ -1621,8 +2175,15 @@ namespace RT64 {
              workload.viOriginalRate = viHistory.logicalRateFromFactors();
          }
  
@@ -12966,7 +13018,7 @@ index db71dca..7f0c2bd 100644
          }
  
          // Log and reset profilers.
-@@ -1807,7 +2357,7 @@ namespace RT64 {
+@@ -1807,7 +2368,7 @@ namespace RT64 {
  
                  for (size_t h = 0; (h < viHistory.history.size()) && !viPresented; h++) {
                      const VIHistory::Present &entry = viHistory.history[h];
@@ -12975,7 +13027,7 @@ index db71dca..7f0c2bd 100644
                      const hlslpp::uint2 fbSize = entry.vi.fbSize();
                      const uint8_t fbSiz = entry.vi.fbSiz();
                      if ((colorImg.address == fbAddress) &&
-@@ -1826,6 +2376,12 @@ namespace RT64 {
+@@ -1826,6 +2387,12 @@ namespace RT64 {
          Workload &nextWorkload = ext.workloadQueue->workloads[workloadCursor];
          nextWorkload.begin(workloadCounter++);
  
@@ -12988,7 +13040,7 @@ index db71dca..7f0c2bd 100644
          // Indicate on the framebuffer manager that all tile copies are free to be used again.
          framebufferManager.clearUsedTileCopies();
  
-@@ -1838,6 +2394,10 @@ namespace RT64 {
+@@ -1838,6 +2405,10 @@ namespace RT64 {
      }
      
      void State::updateScreen(const VI &newVI, bool fromEarlyPresent) {
@@ -12999,7 +13051,7 @@ index db71dca..7f0c2bd 100644
          // If the debugger has paused the plugin, keep submitting the last workload and screen VI for rendering and a present event.
          if (debuggerInspector.paused && !fromEarlyPresent) {
              if (ext.userConfig->developerMode) {
-@@ -1873,18 +2433,36 @@ namespace RT64 {
+@@ -1873,18 +2444,36 @@ namespace RT64 {
          const hlslpp::uint2 screenFbSize = newVI.fbSize();
          const uint8_t screenFbSiz = newVI.fbSiz();
          const bool viVisible = newVI.visible();
@@ -13038,7 +13090,7 @@ index db71dca..7f0c2bd 100644
              }
              else if (viVisible) {
                  lastScreenFactorCounter++;
-@@ -1899,11 +2477,12 @@ namespace RT64 {
+@@ -1899,11 +2488,12 @@ namespace RT64 {
          screenCpuProfiler.start();
          bool fbChangesMade = false;
          bool screenChangesMade = false;
@@ -13052,7 +13104,7 @@ index db71dca..7f0c2bd 100644
              if (screenFb != nullptr) {
                  // Check compatibility of the high resolution framebuffer with the VI first.
                  // Ensure both the siz and width are the same.
-@@ -1911,6 +2490,7 @@ namespace RT64 {
+@@ -1911,6 +2501,7 @@ namespace RT64 {
                      const uint8_t *fbRAM = &RDRAM[screenFb->addressStart];
                      uint64_t currentHash = XXH3_64bits(fbRAM, screenFb->RAMBytes);
                      if (currentHash != screenFb->RAMHash) {
@@ -13060,7 +13112,7 @@ index db71dca..7f0c2bd 100644
                          {
                              RenderWorkerExecution workerExecution(worker);
                              thread_local std::vector<uint32_t> fbDiscards;
-@@ -1926,12 +2506,16 @@ namespace RT64 {
+@@ -1926,12 +2517,16 @@ namespace RT64 {
                          // Only update the hash if it's not a discard.
                          if (present.fbOperations.front().type == FramebufferOperation::Type::WriteChanges) {
                              screenFb->RAMHash = currentHash;
@@ -13077,7 +13129,7 @@ index db71dca..7f0c2bd 100644
                  }
                  else {
                      screenFb = nullptr;
-@@ -1945,6 +2529,15 @@ namespace RT64 {
+@@ -1945,6 +2540,15 @@ namespace RT64 {
                  memcpy(present.storage.data(), &RDRAM[screenFbAddress], screenFbBytes);
                  uint64_t newScreenHash = XXH3_64bits(present.storage.data(), screenFbBytes);
                  screenChangesMade = (newScreenHash != lastScreenHash);
@@ -13093,7 +13145,7 @@ index db71dca..7f0c2bd 100644
                  lastScreenHash = newScreenHash;
              }
          }
-@@ -1952,9 +2545,18 @@ namespace RT64 {
+@@ -1952,9 +2556,18 @@ namespace RT64 {
          // We only push a new present event to the timeline when it's necessary.
          if (fromEarlyPresent || viDifferent || fbChangesMade || screenChangesMade) {
              // Push a new renderer event to the timeline for presenting this VI.
@@ -13113,7 +13165,7 @@ index db71dca..7f0c2bd 100644
  
              // This presentation originates from screen changes being made manually by the CPU
              // or the game somehow not doing some form of buffering (instant input romhacks).
-@@ -1973,6 +2575,9 @@ namespace RT64 {
+@@ -1973,6 +2586,9 @@ namespace RT64 {
          renderTargetManager.destroyAll();
          renderTargetManager.setMultisampling(multisampling);
          dummyDepthTarget.reset();
@@ -13123,7 +13175,7 @@ index db71dca..7f0c2bd 100644
          framebufferRenderer->updateMultisampling();
          updateRenderFlagSampleCount();
      }
-@@ -2184,7 +2789,12 @@ namespace RT64 {
+@@ -2184,7 +2800,12 @@ namespace RT64 {
                          genConfigChanged = true;
                      }
  
@@ -13136,7 +13188,7 @@ index db71dca..7f0c2bd 100644
                      genConfigChanged = ImGui::Combo("Present Wait", reinterpret_cast<int *>(&userConfig.presentWait), "Disabled\0Enabled\0Automatic\0") || genConfigChanged;
                      if (userConfig.presentWait != configPresentWait) {
                          ImGui::Text("You must restart the application for this change to be applied.");
-@@ -2241,6 +2851,7 @@ namespace RT64 {
+@@ -2241,6 +2862,7 @@ namespace RT64 {
                      ImGui::Text("Textures");
                      ImGui::Indent();
                      enhanceConfigChanged = ImGui::Checkbox("Scale LOD", &enhancementConfig.textureLOD.scale) || enhanceConfigChanged;
@@ -13144,7 +13196,7 @@ index db71dca..7f0c2bd 100644
                      ImGui::Unindent();
  
                      ImGui::EndTabItem();
-@@ -2697,12 +3308,107 @@ namespace RT64 {
+@@ -2697,12 +3319,107 @@ namespace RT64 {
          workload.debuggerCamera = debuggerInspector.camera;
          workload.debuggerRenderer = debuggerInspector.renderer;
          workload.paused = paused;
@@ -13252,7 +13304,7 @@ index db71dca..7f0c2bd 100644
          present.debuggerFramebuffer.address = debuggerInspector.renderer.framebufferAddress;
          present.debuggerFramebuffer.view = (debuggerInspector.renderer.framebufferIndex >= 0);
      }
-@@ -2761,6 +3467,25 @@ namespace RT64 {
+@@ -2761,6 +3478,25 @@ namespace RT64 {
          extended.renderToRAM = renderToRAM;
      }
  
