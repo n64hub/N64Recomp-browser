@@ -1,4 +1,4 @@
-rt64-shared: https://github.com/n64hub/rt64-web d7cf4d85d92302e2cdbabc58930ecaab02a5f1b3
+rt64-shared: https://github.com/n64hub/rt64-web cab82f151311be7824a53d448fca171e005e9946
 on upstream 7efd61060adeef40875e2a0fc956f0238403d587 (tools/export_patches.sh)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
@@ -20864,38 +20864,28 @@ index 641f3ec..9762133 100644
          ShaderRecord videoInterfaceNearest;
          ShaderRecord videoInterfacePixel;
 diff --git a/src/render/rt64_texture_cache.cpp b/src/render/rt64_texture_cache.cpp
-index 0848f3e..242a688 100644
+index 0848f3e..fc7a8ac 100644
 --- a/src/render/rt64_texture_cache.cpp
 +++ b/src/render/rt64_texture_cache.cpp
-@@ -293,14 +293,21 @@ namespace RT64 {
+@@ -293,9 +293,14 @@ namespace RT64 {
          hasMipmaps = false;
          shiftedByHalf = false;
  
 -        // Find the matching texture index in the hash map.
 -        const auto it = hashMap.find(hash);
 -        if (it == hashMap.end()) {
--            textureIndex = 0;
--            return false;
-+        // Find the matching texture index in the hash map. A run of draws with the same texture doesn't have to: its last use
-+        // left it at the front of the access list.
-+        if (!accessList.empty() && (hashes[accessList.front().first] == hash)) {
-+            textureIndex = accessList.front().first;
++        // Find the matching texture index in the hash map, once for a run of draws with the same texture.
++        if ((lastUse == nullptr) || (lastUse->first != hash)) {
++            const auto found = hashMap.find(hash);
++            lastUse = (found != hashMap.end()) ? &*found : nullptr;
 +        }
-+        else {
-+            const auto it = hashMap.find(hash);
-+            if (it == hashMap.end()) {
-+                textureIndex = 0;
-+                return false;
-+            }
 +
-+            textureIndex = it->second;
++        const auto *it = lastUse;
++        if (it == nullptr) {
+             textureIndex = 0;
+             return false;
          }
- 
--        textureIndex = it->second;
-         textureReplaced = replacementMapEnabled && (textureReplacements[textureIndex] != nullptr);
- 
-         if (textureReplaced) {
-@@ -313,15 +320,13 @@ namespace RT64 {
+@@ -313,20 +318,19 @@ namespace RT64 {
              textureDimensions = cachedTextureDimensions[textureIndex];
          }
  
@@ -20917,7 +20907,13 @@ index 0848f3e..242a688 100644
          return true;
      }
  
-@@ -397,7 +402,12 @@ namespace RT64 {
+     bool TextureMap::evict(uint64_t submissionFrame, std::vector<uint64_t> &evictedHashes) {
+         evictedHashes.clear();
++        lastUse = nullptr;
+ 
+         auto it = accessList.rbegin();
+         while (it != accessList.rend()) {
+@@ -397,7 +401,12 @@ namespace RT64 {
      }
  
      TextureCache::StreamThread::~StreamThread() {
@@ -20931,7 +20927,7 @@ index 0848f3e..242a688 100644
          textureCache->streamDescStackChanged.notify_all();
          thread->join();
          thread.reset(nullptr);
-@@ -479,6 +489,7 @@ namespace RT64 {
+@@ -479,6 +488,7 @@ namespace RT64 {
          uploadResourcePool = directWorker->device->createPool(poolDesc);
  
          // Create upload thread.
@@ -20939,7 +20935,7 @@ index 0848f3e..242a688 100644
          uploadThread = std::make_unique<std::thread>(&TextureCache::uploadThreadLoop, this);
  
          // Create streaming threads.
-@@ -494,7 +505,12 @@ namespace RT64 {
+@@ -494,7 +504,12 @@ namespace RT64 {
          streamThreads.clear();
  
          if (uploadThread != nullptr) {
@@ -20953,7 +20949,7 @@ index 0848f3e..242a688 100644
              uploadQueueChanged.notify_all();
              uploadThread->join();
              uploadThread.reset();
-@@ -554,10 +570,13 @@ namespace RT64 {
+@@ -554,10 +569,13 @@ namespace RT64 {
  
          dstTexture->memorySize = alignedRowPitch * height;
  
@@ -20970,7 +20966,7 @@ index 0848f3e..242a688 100644
  
          uint32_t alignedRowWidth = alignedRowPitch / RenderFormatSize(dstTexture->format);
          commandList->barriers(RenderBarrierStage::COPY, RenderTextureBarrier(dstTexture->texture.get(), RenderTextureLayout::COPY_DEST));
-@@ -796,6 +815,12 @@ namespace RT64 {
+@@ -796,6 +814,12 @@ namespace RT64 {
  
          // Copy each mipmap into the buffer with the correct padding applied.
          uint8_t *dstData = reinterpret_cast<uint8_t *>(dstUploadResource->map());
@@ -20983,7 +20979,7 @@ index 0848f3e..242a688 100644
          memset(dstData, 0, totalSize);
          for (uint32_t mip = 0; mip < desc.mipLevels; mip++) {
              uint32_t mipOffset = mipmapOffsets[mip];
-@@ -828,6 +853,12 @@ namespace RT64 {
+@@ -828,6 +852,12 @@ namespace RT64 {
  
          // Upload the entire file to the GPU to copy data from it directly.
          void *uploadData = dstUploadResource->map();
@@ -20996,7 +20992,7 @@ index 0848f3e..242a688 100644
          memcpy(uploadData, bytes, byteCount);
          dstUploadResource->unmap();
  
-@@ -968,8 +999,6 @@ namespace RT64 {
+@@ -968,8 +998,6 @@ namespace RT64 {
      void TextureCache::uploadThreadLoop() {
          Thread::setCurrentThreadName("RT64 Texture");
  
@@ -21005,7 +21001,7 @@ index 0848f3e..242a688 100644
          std::vector<TextureUpload> queueCopy;
          std::vector<TextureUpload> newQueue;
          std::vector<ReplacementResolvedPath> resolvedPathQueueCopy;
-@@ -994,7 +1023,13 @@ namespace RT64 {
+@@ -994,7 +1022,13 @@ namespace RT64 {
                  uploadQueueChanged.wait(queueLock, [this]() {
                      return !uploadThreadRunning || !uploadQueue.empty() || !resolvedPathQueue.empty() || !streamResultQueue.empty();
                  });
@@ -21019,7 +21015,7 @@ index 0848f3e..242a688 100644
                  if (!uploadQueue.empty()) {
                      queueCopy = uploadQueue;
                  }
-@@ -1078,9 +1113,12 @@ namespace RT64 {
+@@ -1078,9 +1112,12 @@ namespace RT64 {
                      newTexture->decodeTMEM = upload.decodeTMEM;
  
                      if (!upload.bytesTMEM.empty()) {
@@ -21034,7 +21030,7 @@ index 0848f3e..242a688 100644
                      }
  
                      beforeCopyBarriers.emplace_back(newTexture->tmem.get(), RenderTextureLayout::COPY_DEST);
-@@ -1407,6 +1445,9 @@ namespace RT64 {
+@@ -1407,6 +1444,9 @@ namespace RT64 {
      }
  
      void TextureCache::clearReplacementDirectories() {
@@ -21044,7 +21040,7 @@ index 0848f3e..242a688 100644
          // Wait for the streaming threads to be finished.
          waitForAllStreamThreads(true);
  
-@@ -1460,6 +1501,8 @@ namespace RT64 {
+@@ -1460,6 +1500,8 @@ namespace RT64 {
      }
      
      bool TextureCache::loadReplacementDirectories(const std::vector<ReplacementDirectory> &replacementDirectories) {
@@ -21053,7 +21049,7 @@ index 0848f3e..242a688 100644
          clearReplacementDirectories();
  
          std::unique_lock lock(textureMapMutex);
-@@ -1724,17 +1767,28 @@ namespace RT64 {
+@@ -1724,17 +1766,28 @@ namespace RT64 {
      }
  
      void TextureCache::decrementLock() {
@@ -21091,10 +21087,19 @@ index 0848f3e..242a688 100644
  
      void TextureCache::waitForAllStreamThreads(bool clearQueueImmediately) {
 diff --git a/src/render/rt64_texture_cache.h b/src/render/rt64_texture_cache.h
-index 9131697..1ed2132 100644
+index 9131697..71d1f7a 100644
 --- a/src/render/rt64_texture_cache.h
 +++ b/src/render/rt64_texture_cache.h
-@@ -208,6 +208,13 @@ namespace RT64 {
+@@ -120,6 +120,8 @@ namespace RT64 {
+ 
+     struct TextureMap {
+         std::unordered_map<uint64_t, uint32_t> hashMap;
++        // The entry of hashMap that use() found last. An entry stays where it is until evict() erases it.
++        const std::pair<const uint64_t, uint32_t> *lastUse = nullptr;
+         std::vector<Texture *> textures;
+         std::vector<interop::float3> cachedTextureDimensions;
+         std::vector<Texture *> textureReplacements;
+@@ -208,6 +210,13 @@ namespace RT64 {
          std::mutex uploadQueueMutex;
          std::condition_variable uploadQueueChanged;
          std::condition_variable uploadQueueFinished;
