@@ -1,4 +1,4 @@
-rt64-shared: https://github.com/n64hub/rt64-web 085b20508f283cc1d01c3dcc39a0e3e5c163898c
+rt64-shared: https://github.com/n64hub/rt64-web 458485074b9c2d012ab3733b6ebb4fb5b2827004
 on upstream 7efd61060adeef40875e2a0fc956f0238403d587 (tools/export_patches.sh)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
@@ -16195,7 +16195,7 @@ index 69a82ac..1dd31f7 100644
              dstNorm = builder.addReadWriteStructuredBuffer(9);
              dstVel = builder.addReadWriteStructuredBuffer(10);
 diff --git a/src/render/rt64_framebuffer_renderer.cpp b/src/render/rt64_framebuffer_renderer.cpp
-index cb21695..7201787 100644
+index cb21695..bdd9666 100644
 --- a/src/render/rt64_framebuffer_renderer.cpp
 +++ b/src/render/rt64_framebuffer_renderer.cpp
 @@ -10,6 +10,8 @@
@@ -16270,12 +16270,13 @@ index cb21695..7201787 100644
              }
              else {
                  return coord;
-@@ -148,9 +181,12 @@ namespace RT64 {
+@@ -148,9 +181,13 @@ namespace RT64 {
          frameParams.frameCount = 0;
          frameParams.viewUbershaders = false;
          frameParams.ditherNoiseStrength = 1.0f;
 +        frameParams.consoleGrain = 0.0f;
 +        frameParams.grainFrame = 0;
++        frameParams.ditherNoiseMode = DITHER_NOISE_NONE;
  
          shaderUploader = std::make_unique<BufferUploader>(worker->device);
          descCommonSet = std::make_unique<FramebufferRendererDescriptorCommonSet>(shaderLibrary->samplerLibrary, worker->device->getCapabilities().raytracing, worker->device);
@@ -16283,7 +16284,7 @@ index cb21695..7201787 100644
  
  #   if RT_ENABLED
          if (rtSupport) {
-@@ -161,6 +197,8 @@ namespace RT64 {
+@@ -161,6 +198,8 @@ namespace RT64 {
      }
  
      FramebufferRenderer::~FramebufferRenderer() {
@@ -16292,7 +16293,7 @@ index cb21695..7201787 100644
          dummyColorTargetView.reset();
          dummyDepthTargetView.reset();
          dummyColorTarget.reset();
-@@ -187,7 +225,7 @@ namespace RT64 {
+@@ -187,7 +226,7 @@ namespace RT64 {
  
          // Create dummy depth target if it hasn't been created yet.
          if (dummyDepthTarget == nullptr) {
@@ -16301,7 +16302,7 @@ index cb21695..7201787 100644
              dummyDepthTarget = worker->device->createTexture(dummyDepthDesc);
              dummyDepthTarget->setName("Framebuffer Renderer Depth Dummy");
              dummyDepthTargetView = dummyDepthTarget->createTextureView(RenderTextureViewDesc::Texture2D(dummyDepthDesc.format));
-@@ -310,12 +348,12 @@ namespace RT64 {
+@@ -310,12 +349,12 @@ namespace RT64 {
          assert(worker != nullptr);
          assert(drawBuffers != nullptr);
          
@@ -16316,7 +16317,7 @@ index cb21695..7201787 100644
              descriptorTextureVersions.clear();
              descriptorTextureGlobalVersion = 0;
              descriptorTextureReplacementMapEnabled = textureCacheReplacementMapEnabled;
-@@ -373,10 +411,36 @@ namespace RT64 {
+@@ -373,10 +412,36 @@ namespace RT64 {
  
          descCommonSet->setBuffer(descCommonSet->FrParams, frameParamsBuffer.get(), sizeof(interop::FrameParams));
          descCommonSet->setBuffer(descCommonSet->instanceRenderIndices, renderIndicesBuffer.get(), RenderBufferStructuredView(sizeof(interop::RenderIndices)));
@@ -16353,7 +16354,7 @@ index cb21695..7201787 100644
  
          // Make sure the versions vector matches the texture cache size.
          descriptorTextureVersions.resize(textureCacheSize, 0);
-@@ -473,16 +537,30 @@ namespace RT64 {
+@@ -473,16 +538,30 @@ namespace RT64 {
          interop::RasterParams rasterParams;
          RenderDescriptorSet *descRealFbSet = framebuffer.descRealFbSet->get();
          RenderDescriptorSet *descDummyFbSet = framebuffer.descDummyFbSet->get();
@@ -16386,22 +16387,12 @@ index cb21695..7201787 100644
              worker->commandList->setGraphicsDescriptorSet(depthState ? descRealFbSet : descDummyFbSet, 3);
              worker->commandList->setViewports(framebuffer.viewport);
          };
-@@ -499,12 +577,55 @@ namespace RT64 {
+@@ -499,12 +578,45 @@ namespace RT64 {
              }
          };
  
 +        uint32_t firstInstance = 0;
          auto drawCallTriangles = [&](const InstanceDrawCall &drawCall) {
-+            // The dither noise passes the loop below draws after this call ("Simulate dither noise"): depth-tested as the
-+            // call was when the console's grain says so (InstanceDrawCall::triangles.postBlendDitherNoiseDepth), else
-+            // upstream's. Here rather than in the loop, whose lines game ports' own patches change.
-+            if (drawCall.triangles.postBlendDitherNoise) {
-+                RenderPipeline *const *passes = postBlendDitherNoisePasses[drawCall.triangles.postBlendDitherNoiseDepth ? 1 : 0];
-+                postBlendDitherNoiseAddPipeline = passes[0];
-+                postBlendDitherNoiseSubPipeline = passes[1];
-+                postBlendDitherNoiseSubNegativePipeline = passes[2];
-+            }
-+
 +#       if RT64_COPLANAR_OVERLAYS
 +            // A coplanar overlay's depth range ends its overlay depth short of the one the loop below set, so it draws
 +            // that much nearer at the far end and less the nearer the camera (RT64_COPLANAR_OVERLAYS), and that range is
@@ -16444,7 +16435,7 @@ index cb21695..7201787 100644
              }
          };
  
-@@ -551,13 +672,14 @@ namespace RT64 {
+@@ -551,13 +663,14 @@ namespace RT64 {
                  }
  
                  // A new pass must be started if decals are required and something wrote to the depth buffer before this call.
@@ -16461,7 +16452,7 @@ index cb21695..7201787 100644
                      switchToDepthWrite();
                  }
  
-@@ -570,12 +692,70 @@ namespace RT64 {
+@@ -570,12 +683,70 @@ namespace RT64 {
                      worker->commandList->setPipeline(triangles.pipeline);
                      previousPipeline = triangles.pipeline;
                  }
@@ -16532,7 +16523,7 @@ index cb21695..7201787 100644
                  drawCallTriangles(drawCall);
  
                  // Simulate dither noise.
-@@ -594,6 +774,13 @@ namespace RT64 {
+@@ -594,6 +765,13 @@ namespace RT64 {
                      previousPipeline = nullptr;
                  }
  
@@ -16546,7 +16537,7 @@ index cb21695..7201787 100644
                  break;
              };
              case InstanceDrawCall::Type::FillRect: {
-@@ -618,7 +805,12 @@ namespace RT64 {
+@@ -618,7 +796,12 @@ namespace RT64 {
                  const interop::RSPVertexTestZCB &testZCB = drawCall.vertexTestZ;
                  switchToDepthRead();
  
@@ -16559,7 +16550,7 @@ index cb21695..7201787 100644
                  const auto &rspVertexTestZ = useMSAA ? shaderLibrary->rspVertexTestZMS : shaderLibrary->rspVertexTestZ;
                  worker->commandList->barriers(RenderBarrierStage::COMPUTE, RenderBufferBarrier(testZIndexBuffer, RenderBufferAccess::WRITE));
                  worker->commandList->setPipeline(rspVertexTestZ.pipeline.get());
-@@ -632,6 +824,55 @@ namespace RT64 {
+@@ -632,6 +815,55 @@ namespace RT64 {
                  switchToGraphicsPipeline();
                  break;
              };
@@ -16615,7 +16606,7 @@ index cb21695..7201787 100644
              default:
                  // Do nothing.
                  break;
-@@ -1335,12 +1576,22 @@ namespace RT64 {
+@@ -1335,12 +1567,22 @@ namespace RT64 {
          }
  
          Framebuffer &framebuffer = framebufferVector[framebufferCount - 1];
@@ -16640,26 +16631,23 @@ index cb21695..7201787 100644
          framebuffer.descRealFbSet->setBuffer(framebuffer.descRealFbSet->FbParams, framebuffer.paramsBuffer.get(), sizeof(interop::FramebufferParams));
          framebuffer.descRealFbSet->setTexture(framebuffer.descRealFbSet->gBackgroundColor, backgroundColorTexture, RenderTextureLayout::SHADER_READ, backgroundColorTextureView);
          framebuffer.descRealFbSet->setTexture(framebuffer.descRealFbSet->gBackgroundDepth, p.fbStorage->depthTarget->texture.get(), RenderTextureLayout::DEPTH_READ, p.fbStorage->depthTarget->textureView.get());
-@@ -1379,6 +1630,18 @@ namespace RT64 {
+@@ -1379,6 +1621,15 @@ namespace RT64 {
          const uint32_t vertexCount = drawData.vertexCount();
          const uint32_t indexCount = uint32_t(drawData.faceIndices.size());
          const uint32_t rawTriVertexCount = drawData.rawTriVertexCount();
 +
 +        // The console's grain this workload draws (EnhancementConfiguration::DitherNoise), new each game frame: seeded by the
-+        // workload's id, the same in each frame interpolated from it. Its passes test depth as a 3D draw did.
++        // workload's id, the same in each frame interpolated from it.
 +        frameParams.consoleGrain = std::max(p.curWorkload->extended.consoleGrain, 0.0f);
 +        frameParams.grainFrame = uint32_t(p.curWorkload->workloadId);
-+        postBlendDitherNoisePasses[0][0] = postBlendDitherNoiseAddPipeline;
-+        postBlendDitherNoisePasses[0][1] = postBlendDitherNoiseSubPipeline;
-+        postBlendDitherNoisePasses[0][2] = postBlendDitherNoiseSubNegativePipeline;
-+        for (int i = 0; i < 3; i++) {
-+            postBlendDitherNoisePasses[1][i] = rasterShaderUber->postBlendDitherNoiseDepthPipelines[i].get();
-+        }
++        // RasterPS adds the noise in each call's own draw (its ditherNoise()). Upstream's passes over a call after it are never
++        // drawn (triangles.postBlendDitherNoise is false), but stay as upstream has them: game ports' own patches change them.
++        frameParams.ditherNoiseMode = !p.postBlendNoise ? DITHER_NOISE_NONE : p.postBlendNoiseNegative ? DITHER_NOISE_NEGATIVE : DITHER_NOISE_BOTH;
 +
          vertexInputSlots[0] = RenderInputSlot(0, PosStride);
          vertexInputSlots[1] = RenderInputSlot(1, TcStride);
          vertexInputSlots[2] = RenderInputSlot(2, ColStride);
-@@ -1393,7 +1656,157 @@ namespace RT64 {
+@@ -1393,7 +1644,157 @@ namespace RT64 {
          testZIndexBufferView = RenderIndexBufferView(testZIndexBuffer, uint32_t(outputBuffers.testZIndexBuffer.allocatedSize), RenderFormat::R32_UINT);
  
          RasterScene rasterScene;
@@ -16817,7 +16805,7 @@ index cb21695..7201787 100644
              if (!rasterScene.instanceIndices.empty()) {
                  uint32_t sceneIndex = static_cast<uint32_t>(targetDrawCall.rasterScenes.size());
                  targetDrawCall.rasterScenes.push_back(rasterScene);
-@@ -1443,6 +1856,16 @@ namespace RT64 {
+@@ -1443,6 +1844,16 @@ namespace RT64 {
  
          const interop::float2 halfViewportSize = { framebuffer.viewport.width / 2.0f, framebuffer.viewport.height / 2.0f };
          const interop::float2 halfPixelOffset = { 1.0f / framebuffer.viewport.width, -1.0f / framebuffer.viewport.height };
@@ -16834,7 +16822,7 @@ index cb21695..7201787 100644
          uint32_t vertexTestZFaceIndicesStart = 0;
          int32_t vertexTestZCallIndex = -1;
          RenderViewport viewportClip;
-@@ -1621,8 +2044,28 @@ namespace RT64 {
+@@ -1621,8 +2032,28 @@ namespace RT64 {
                          triangles.shaderDesc = call.shaderDesc;
  
                          RasterShader *gpuShader = p.ubershadersOnly ? nullptr : p.rasterShaderCache->getGPUShader(call.shaderDesc);
@@ -16863,7 +16851,7 @@ index cb21695..7201787 100644
                          }
                          else {
                              const bool copyMode = (call.shaderDesc.otherMode.cycleType() == G_CYC_COPY);
-@@ -1632,7 +2075,8 @@ namespace RT64 {
+@@ -1632,7 +2063,8 @@ namespace RT64 {
                                  (call.shaderDesc.otherMode.cvgDst() == CVG_DST_WRAP) || (call.shaderDesc.otherMode.cvgDst() == CVG_DST_SAVE));
                          }
                          
@@ -16873,7 +16861,7 @@ index cb21695..7201787 100644
                          triangles.vertexTestZ = (vertexTestZCallIndex >= 0);
                          triangles.postBlendDitherNoise = false;
  
-@@ -1641,6 +2085,24 @@ namespace RT64 {
+@@ -1641,6 +2073,24 @@ namespace RT64 {
                          switch (proj.type) {
                          case Projection::Type::Perspective:
                          case Projection::Type::Orthographic: {
@@ -16898,10 +16886,16 @@ index cb21695..7201787 100644
                              instanceDrawCall.type = InstanceDrawCall::Type::IndexedTriangles;
                              triangles.indexStart = triangles.vertexTestZ ? vertexTestZFaceIndicesStart : call.meshDesc.faceIndicesStart;
                              invRatioScale = projInvRatioScale;
-@@ -1669,11 +2131,119 @@ namespace RT64 {
+@@ -1669,13 +2119,110 @@ namespace RT64 {
                              triangles.screenScale = { viewportRect.width / framebuffer.viewport.width, viewportRect.height / framebuffer.viewport.height };
                              triangles.screenOffset.x = halfPixelOffset.x + ((viewportRect.x + viewportRect.width / 2.0f) - halfViewportSize.x) / halfViewportSize.x;
                              triangles.screenOffset.y = halfPixelOffset.y + (halfViewportSize.y - (viewportRect.y + viewportRect.height / 2.0f)) / halfViewportSize.y;
+-
+-                            if (p.postBlendNoise) {
+-                                // Indicate if post blend dither noise should be applied.
+-                                bool rgbDitherNoise = (call.shaderDesc.otherMode.rgbDither() == G_CD_NOISE);
+-                                triangles.postBlendDitherNoise = rgbDitherNoise && !call.shaderDesc.otherMode.zCmp() && !call.shaderDesc.otherMode.zUpd();
+-                                triangles.postBlendDitherNoiseNegative = p.postBlendNoiseNegative;
 +#                       if RT64_SUBPIXEL_TEXRECTS
 +                            // A texrect drawn at the corners the game gave it, to a quarter pixel, not on the whole pixels
 +                            // they round up to (convertViewportRect): its texcoords span that size from its top
@@ -16973,7 +16967,7 @@ index cb21695..7201787 100644
 +                                    gridIndices.rectGridStepU = float(call.callDesc.rectDsdx) / 1024.0f;
 +                                    gridIndices.rectGridStepV = float(call.callDesc.rectDtdy) / 1024.0f;
 +                                }
-+                            }
+                             }
 +#                       endif
 +
 +#                       if RT64_UPSCALED_RECT_LAST_TEXEL
@@ -17007,36 +17001,12 @@ index cb21695..7201787 100644
 +                            }
 +#                       endif
  
-                             if (p.postBlendNoise) {
-                                 // Indicate if post blend dither noise should be applied.
-                                 bool rgbDitherNoise = (call.shaderDesc.otherMode.rgbDither() == G_CD_NOISE);
--                                triangles.postBlendDitherNoise = rgbDitherNoise && !call.shaderDesc.otherMode.zCmp() && !call.shaderDesc.otherMode.zUpd();
-+                                // With the console's grain (EnhancementConfiguration::DitherNoise), a depth-tested rect too, its noise
-+                                // passes tested as the draw itself is (below). Without it, as upstream: only rects that neither test
-+                                // nor write depth.
-+                                const bool upstreamNoise = !call.shaderDesc.otherMode.zCmp() && !call.shaderDesc.otherMode.zUpd();
-+                                triangles.postBlendDitherNoise = rgbDitherNoise && ((frameParams.consoleGrain > 0.0f) || upstreamNoise);
-                                 triangles.postBlendDitherNoiseNegative = p.postBlendNoiseNegative;
-                             }
- 
-@@ -1708,6 +2278,31 @@ namespace RT64 {
+                             break;
+                         }
+@@ -1708,6 +2255,17 @@ namespace RT64 {
                              triangles.scissor = viewportScissorIntersection(viewportClip, triangles.scissor);
                          }
                          
-+                        // The console's grain: the RDP dithers every draw whose rgbDither is noise, the 3D ones (perspective,
-+                        // orthographic, raw triangles) as much as the rects above, so with it on they get the noise passes too.
-+                        // A depth-tested draw's passes test depth as it did (getPipeline's test), so they cover only what it drew.
-+                        const interop::OtherMode grainMode = call.shaderDesc.otherMode;
-+                        const bool grain3D = (proj.type == Projection::Type::Perspective) || (proj.type == Projection::Type::Orthographic) ||
-+                            (proj.type == Projection::Type::Triangle);
-+                        if (p.postBlendNoise && (frameParams.consoleGrain > 0.0f) && grain3D && (grainMode.rgbDither() == G_CD_NOISE)) {
-+                            triangles.postBlendDitherNoise = true;
-+                            triangles.postBlendDitherNoiseNegative = p.postBlendNoiseNegative;
-+                        }
-+
-+                        triangles.postBlendDitherNoiseDepth = triangles.postBlendDitherNoise && (frameParams.consoleGrain > 0.0f) &&
-+                            (grainMode.cycleType() != G_CYC_COPY) && grainMode.zCmp() && (grainMode.zMode() != ZMODE_DEC);
-+
 +                        // RT64_FRAME_DUMP's draws.bin: where the call drew, placed as it is drawn.
 +                        FrameDump *frameDump = FrameDump::get();
 +                        if ((frameDump != nullptr) && (instanceDrawCall.type != InstanceDrawCall::Type::Unknown)) {
@@ -17051,7 +17021,7 @@ index cb21695..7201787 100644
                          if (triangles.vertexTestZ && usesViewport) {
                              instanceDrawCallVector[vertexTestZCallIndex].vertexTestZ.indexCount += call.callDesc.triangleCount * 3;
                              vertexTestZFaceIndicesStart += call.callDesc.triangleCount * 3;
-@@ -1774,6 +2369,16 @@ namespace RT64 {
+@@ -1774,6 +2332,16 @@ namespace RT64 {
                      rasterScene.instanceIndices.push_back(instanceIndex);
                  }
  
@@ -17068,7 +17038,7 @@ index cb21695..7201787 100644
                  instanceDrawCallVector.push_back(instanceDrawCall);
                  globalCallIndex++;
              }
-@@ -1785,7 +2390,215 @@ namespace RT64 {
+@@ -1785,7 +2353,215 @@ namespace RT64 {
          checkRasterScene(rasterScene);
      }
  
@@ -17285,7 +17255,7 @@ index cb21695..7201787 100644
          bool shaderViewRtEnabled = false;
          std::vector<BufferUploader::Upload> shaderUploads = {
              { renderIndicesVector.data(), { 0, renderIndicesVector.size() }, sizeof(interop::RenderIndices), RenderBufferFlag::STORAGE, { }, &renderIndicesBuffer},
-@@ -1841,8 +2654,16 @@ namespace RT64 {
+@@ -1841,8 +2617,16 @@ namespace RT64 {
          }
  #   endif
  
@@ -17303,7 +17273,7 @@ index cb21695..7201787 100644
  
      void FramebufferRenderer::advanceFrame(bool rtEnabled) {
 diff --git a/src/render/rt64_framebuffer_renderer.h b/src/render/rt64_framebuffer_renderer.h
-index f0a4292..b670c6d 100644
+index f0a4292..7e31bbc 100644
 --- a/src/render/rt64_framebuffer_renderer.h
 +++ b/src/render/rt64_framebuffer_renderer.h
 @@ -98,6 +98,50 @@ namespace RT64 {
@@ -17357,15 +17327,7 @@ index f0a4292..b670c6d 100644
          std::unique_ptr<RSPSmoothNormalDescriptorSet> smoothDescSet;
          std::unique_ptr<RSPVertexTestZDescriptorSet> vertexTestZSet;
          interop::FrameParams frameParams;
-@@ -124,10 +168,16 @@ namespace RT64 {
-         std::vector<BufferUploader *> pendingUploaders;
-         uint32_t framebufferCount = 0;
- 
-+        // The dither noise passes (add, subtract, subtract negative): [0] upstream's, [1] a depth-tested draw's for the
-+        // console's grain (RasterShaderUber's). drawCallTriangles() picks a call's into the three above.
-+        RenderPipeline *postBlendDitherNoisePasses[2][3] = {};
-+
-         struct DrawParams {
+@@ -128,6 +172,8 @@ namespace RT64 {
              RenderWorker *worker;
              RenderFramebufferStorage *fbStorage;
              const Workload *curWorkload;
@@ -17374,7 +17336,7 @@ index f0a4292..b670c6d 100644
              uint32_t fbPairIndex;
              uint32_t fbWidth;
              uint32_t fbHeight;
-@@ -144,6 +194,7 @@ namespace RT64 {
+@@ -144,6 +190,7 @@ namespace RT64 {
              uint64_t submissionFrame;
              float deltaTimeMs;
              bool ubershadersOnly;
@@ -17382,7 +17344,7 @@ index f0a4292..b670c6d 100644
              bool postBlendNoise;
              bool postBlendNoiseNegative;
              uint32_t maxGameCall;
-@@ -166,7 +217,9 @@ namespace RT64 {
+@@ -166,7 +213,9 @@ namespace RT64 {
          bool submitDepthAccess(RenderWorker *worker, RenderFramebufferStorage *fbStorage, bool readOnly, bool &depthState);
          void submitRasterScene(RenderWorker *worker, const Framebuffer &framebuffer, RenderFramebufferStorage *fbStorage, const RasterScene &rasterScene, bool &depthState);
          void addFramebuffer(const DrawParams &p);
@@ -17394,7 +17356,7 @@ index f0a4292..b670c6d 100644
          void recordFramebuffer(RenderWorker *worker, uint32_t framebufferIndex);
          void waitForUploaders();
 diff --git a/src/render/rt64_framebuffer_renderer_call.h b/src/render/rt64_framebuffer_renderer_call.h
-index f2eee70..b8e94cd 100644
+index f2eee70..129d16f 100644
 --- a/src/render/rt64_framebuffer_renderer_call.h
 +++ b/src/render/rt64_framebuffer_renderer_call.h
 @@ -9,8 +9,20 @@
@@ -17429,7 +17391,7 @@ index f2eee70..b8e94cd 100644
          };
  
          Type type;
-@@ -33,9 +47,34 @@ namespace RT64 {
+@@ -33,9 +47,31 @@ namespace RT64 {
              struct {
                  ShaderDescription shaderDesc;
                  const RenderPipeline *pipeline;
@@ -17443,9 +17405,6 @@ index f2eee70..b8e94cd 100644
 +                // FramebufferRenderer::submitRasterScene()), so that it passes where its group wrote the same surface's
 +                // depth before it.
 +                bool groupNearer;
-+
-+                // The dither noise passes test depth as the draw did (the console's grain, EnhancementConfiguration::DitherNoise).
-+                bool postBlendDitherNoiseDepth;
 +
 +#           if RT64_EXACT_PRIM_DEPTH
 +                // The depth a G_ZS_PRIM draw's viewport range is narrowed to (RT64_EXACT_PRIM_DEPTH), or -1.
@@ -17464,7 +17423,7 @@ index f2eee70..b8e94cd 100644
                  uint32_t indexStart;
                  uint32_t faceCount;
                  bool vertexTestZ : 1;
-@@ -53,6 +92,17 @@ namespace RT64 {
+@@ -53,6 +89,17 @@ namespace RT64 {
              } clearRect;
  
              interop::RSPVertexTestZCB vertexTestZ;
@@ -18191,7 +18150,7 @@ index 5bc3a2a..ac24930 100644
  };
 \ No newline at end of file
 diff --git a/src/render/rt64_raster_shader.cpp b/src/render/rt64_raster_shader.cpp
-index 721a01e..055b361 100644
+index 721a01e..51e46cc 100644
 --- a/src/render/rt64_raster_shader.cpp
 +++ b/src/render/rt64_raster_shader.cpp
 @@ -7,18 +7,46 @@
@@ -18418,7 +18377,7 @@ index 721a01e..055b361 100644
          creation.alphaBlend = !copyMode && interop::Blender::usesAlphaBlend(desc.otherMode);
          creation.culling = !copyMode && desc.flags.culling;
          creation.zCmp = !copyMode && desc.otherMode.zCmp() && (desc.otherMode.zMode() != ZMODE_DEC);
-@@ -232,11 +361,14 @@ namespace RT64 {
+@@ -232,11 +361,15 @@ namespace RT64 {
          creation.cvgAdd = (desc.otherMode.cvgDst() == CVG_DST_WRAP) || (desc.otherMode.cvgDst() == CVG_DST_SAVE);
          creation.NoN = desc.flags.NoN;
          creation.usesHDR = desc.flags.usesHDR;
@@ -18427,6 +18386,7 @@ index 721a01e..055b361 100644
 -#endif
 -        creation.multisampling = multisampling;
 -        pipeline = createPipeline(creation);
++        creation.premultiplied = creation.alphaBlend && (desc.otherMode.rgbDither() == G_CD_NOISE);
 +    }
 +
 +    // The same for two descriptions whose pipelines differ only in their shaders (setPipelineState()).
@@ -18434,11 +18394,11 @@ index 721a01e..055b361 100644
 +        PipelineCreation creation;
 +        setPipelineState(desc, creation);
 +        return (creation.alphaBlend ? 0x1U : 0U) | (creation.culling ? 0x2U : 0U) | (creation.zCmp ? 0x4U : 0U) | (creation.zUpd ? 0x8U : 0U) |
-+            (creation.cvgAdd ? 0x10U : 0U) | (creation.NoN ? 0x20U : 0U) | (creation.usesHDR ? 0x40U : 0U);
++            (creation.cvgAdd ? 0x10U : 0U) | (creation.NoN ? 0x20U : 0U) | (creation.usesHDR ? 0x40U : 0U) | (creation.premultiplied ? 0x80U : 0U);
      }
  
      RasterShader::~RasterShader() { }
-@@ -316,7 +448,7 @@ namespace RT64 {
+@@ -316,7 +449,7 @@ namespace RT64 {
          pipelineDesc.depthEnabled = c.zCmp || c.zUpd;
          pipelineDesc.depthFunction = c.zCmp ? RenderComparisonFunction::LESS : RenderComparisonFunction::ALWAYS;
          pipelineDesc.depthWriteEnabled = c.zUpd;
@@ -18447,7 +18407,7 @@ index 721a01e..055b361 100644
          pipelineDesc.multisampling = c.multisampling;
          pipelineDesc.inputSlots = RasterInputSlots;
          pipelineDesc.inputSlotsCount = uint32_t(std::size(RasterInputSlots));
-@@ -328,13 +460,16 @@ namespace RT64 {
+@@ -328,14 +461,22 @@ namespace RT64 {
          pipelineDesc.pixelShader = c.pixelShader;
          pipelineDesc.specConstants = c.specConstants.data();
          pipelineDesc.specConstantsCount = uint32_t(c.specConstants.size());
@@ -18464,9 +18424,15 @@ index 721a01e..055b361 100644
 +            targetBlend.srcBlend = dualSource ? RenderBlend::SRC1_ALPHA : RenderBlend::SRC_ALPHA;
 +            targetBlend.dstBlend = dualSource ? RenderBlend::INV_SRC1_ALPHA : RenderBlend::INV_SRC_ALPHA;
              targetBlend.blendOp = RenderBlendOperation::ADD;
++
++            // RasterPS has multiplied the color by the factor itself, to add its noise dither after it.
++            if (c.premultiplied) {
++                targetBlend.srcBlend = RenderBlend::ONE;
++            }
          }
  
-@@ -344,6 +479,38 @@ namespace RT64 {
+         // Emulating coverage wrap requires turning the alpha blending into an additive mode.
+@@ -344,6 +485,38 @@ namespace RT64 {
              targetBlend.dstBlendAlpha = RenderBlend::ONE;
          }
  
@@ -18505,7 +18471,7 @@ index 721a01e..055b361 100644
          return c.device->createGraphicsPipeline(pipelineDesc);
      }
      
-@@ -422,12 +589,33 @@ namespace RT64 {
+@@ -422,12 +595,33 @@ namespace RT64 {
              PSBlobSize = uint32_t(useMSAA ? std::size(RasterPSDynamicMSBlobDXIL) : std::size(RasterPSDynamicBlobDXIL));
              break;
  #   endif
@@ -18527,7 +18493,7 @@ index 721a01e..055b361 100644
 +                PSBlob = dualSource ? RasterPSDynamicDualSourceBlobWGSL : RasterPSDynamicBlobWGSL;
 +                PSBlobSize = uint32_t(dualSource ? sizeof(RasterPSDynamicDualSourceBlobWGSL) : sizeof(RasterPSDynamicBlobWGSL));
 +            }
-             break;
++            break;
 +        }
 +#   else
 +        case RenderShaderFormat::SPIRV: {
@@ -18538,13 +18504,13 @@ index 721a01e..055b361 100644
 +            PSBlob = PS.data;
 +            VSBlobSize = uint32_t(VS.size);
 +            PSBlobSize = uint32_t(PS.size);
-+            break;
+             break;
 +        }
 +#   endif
  #   ifdef __APPLE__
          case RenderShaderFormat::METAL:
              VSBlob = RasterVSDynamicBlobMSL;
-@@ -445,14 +633,12 @@ namespace RT64 {
+@@ -445,14 +639,12 @@ namespace RT64 {
          pixelShader = device->createShader(PSBlob, PSBlobSize, "PSMain", shaderFormat);
  
          FramebufferRendererDescriptorCommonSet descriptorCommonSet(shaderLibrary->samplerLibrary, device->getCapabilities().raytracing);
@@ -18560,7 +18526,15 @@ index 721a01e..055b361 100644
          layoutBuilder.addDescriptorSet(descriptorFramebufferSet);
          layoutBuilder.end();
          pipelineLayout = layoutBuilder.create(device);
-@@ -502,11 +688,24 @@ namespace RT64 {
+@@ -468,6 +660,7 @@ namespace RT64 {
+         creation.vertexShader = vertexShader.get();
+         creation.pixelShader = pixelShader.get();
+         creation.alphaBlend = true;
++        creation.premultiplied = true;
+         creation.culling = false;
+         creation.NoN = true;
+         creation.usesHDR = shaderLibrary->usesHDR;
+@@ -502,11 +695,24 @@ namespace RT64 {
              postBlendSubNegativePixelShader = device->createShader(PostBlendDitherNoiseSubNegativePSBlobDXIL, std::size(PostBlendDitherNoiseSubNegativePSBlobDXIL), "PSMain", shaderFormat);
              break;
  #   endif
@@ -18573,7 +18547,7 @@ index 721a01e..055b361 100644
 +            postBlendAddPixelShader = device->createShader(PostBlendDitherNoiseAddPSBlobWGSL, sizeof(PostBlendDitherNoiseAddPSBlobWGSL), "PSMain", shaderFormat);
 +            postBlendSubPixelShader = device->createShader(PostBlendDitherNoiseSubPSBlobWGSL, sizeof(PostBlendDitherNoiseSubPSBlobWGSL), "PSMain", shaderFormat);
 +            postBlendSubNegativePixelShader = device->createShader(PostBlendDitherNoiseSubNegativePSBlobWGSL, sizeof(PostBlendDitherNoiseSubNegativePSBlobWGSL), "PSMain", shaderFormat);
-             break;
++            break;
 +#   else
 +        case RenderShaderFormat::SPIRV: {
 +            const RenderDeviceCapabilities &capabilities = device->getCapabilities();
@@ -18583,13 +18557,13 @@ index 721a01e..055b361 100644
 +            postBlendAddPixelShader = device->createShader(add.data, add.size, "PSMain", shaderFormat);
 +            postBlendSubPixelShader = device->createShader(sub.data, sub.size, "PSMain", shaderFormat);
 +            postBlendSubNegativePixelShader = device->createShader(subNegative.data, subNegative.size, "PSMain", shaderFormat);
-+            break;
+             break;
 +        }
 +#   endif
  #   ifdef __APPLE__
          case RenderShaderFormat::METAL:
              postBlendAddPixelShader = device->createShader(PostBlendDitherNoiseAddPSBlobMSL, std::size(PostBlendDitherNoiseAddPSBlobMSL), "PSMain", shaderFormat);
-@@ -524,7 +723,7 @@ namespace RT64 {
+@@ -524,7 +730,7 @@ namespace RT64 {
          postBlendDesc.renderTargetFormat[0] = RenderTarget::colorBufferFormat(shaderLibrary->usesHDR);
          postBlendDesc.renderTargetCount = 1;
          postBlendDesc.cullMode = RenderCullMode::NONE;
@@ -18598,28 +18572,8 @@ index 721a01e..055b361 100644
          postBlendDesc.multisampling = multisampling;
          postBlendDesc.inputSlots = RasterInputSlots;
          postBlendDesc.inputSlotsCount = uint32_t(std::size(RasterInputSlots));
-@@ -544,6 +743,19 @@ namespace RT64 {
-         targetBlend.dstBlendAlpha = RenderBlend::ONE;
-         targetBlend.blendOpAlpha = RenderBlendOperation::ADD;
- 
-+        // The same three passes for a depth-tested draw (EnhancementConfiguration::DitherNoise, the console's grain): only where
-+        // the draw itself passed its depth test, its own depth or nearer, writing none.
-+        RenderGraphicsPipelineDesc depthDesc = postBlendDesc;
-+        depthDesc.depthEnabled = true;
-+        depthDesc.depthWriteEnabled = false;
-+        depthDesc.depthFunction = RenderComparisonFunction::LESS_EQUAL;
-+        postBlendDitherNoiseDepthPipelines[0] = device->createGraphicsPipeline(depthDesc);
-+        depthDesc.pixelShader = postBlendSubPixelShader.get();
-+        depthDesc.renderTargetBlend[0].blendOp = RenderBlendOperation::REV_SUBTRACT;
-+        postBlendDitherNoiseDepthPipelines[1] = device->createGraphicsPipeline(depthDesc);
-+        depthDesc.pixelShader = postBlendSubNegativePixelShader.get();
-+        postBlendDitherNoiseDepthPipelines[2] = device->createGraphicsPipeline(depthDesc);
-+
-         postBlendDitherNoiseAddPipeline = device->createGraphicsPipeline(postBlendDesc);
- 
-         postBlendDesc.pixelShader = postBlendSubPixelShader.get();
 diff --git a/src/render/rt64_raster_shader.h b/src/render/rt64_raster_shader.h
-index 3b991ff..64895f6 100644
+index 3b991ff..bb2dc25 100644
 --- a/src/render/rt64_raster_shader.h
 +++ b/src/render/rt64_raster_shader.h
 @@ -9,6 +9,7 @@
@@ -18657,7 +18611,15 @@ index 3b991ff..64895f6 100644
      };
  
      struct PipelineCreation {
-@@ -53,6 +72,8 @@ namespace RT64 {
+@@ -45,6 +64,7 @@ namespace RT64 {
+         const RenderShader *vertexShader;
+         const RenderShader *pixelShader;
+         bool alphaBlend;
++        bool premultiplied; // The color by the blend factor already (RasterPS.hlsl, the noise dither).
+         bool culling;
+         bool NoN;
+         bool zCmp;
+@@ -53,6 +73,8 @@ namespace RT64 {
          bool usesHDR;
          std::vector<RenderSpecConstant> specConstants;
          RenderMultisampling multisampling;
@@ -18666,7 +18628,7 @@ index 3b991ff..64895f6 100644
      };
  
      struct RasterShaderText {
-@@ -65,10 +86,24 @@ namespace RT64 {
+@@ -65,10 +87,24 @@ namespace RT64 {
          RenderDevice *device;
          std::unique_ptr<RenderPipeline> pipeline;
  
@@ -18692,7 +18654,7 @@ index 3b991ff..64895f6 100644
          static RasterShaderText generateShaderText(const ShaderDescription &desc, bool multisampling);
          static std::unique_ptr<RenderPipeline> createPipeline(const PipelineCreation &c);
          static RenderMultisampling generateMultisamplingPattern(uint32_t sampleCount, bool sampleLocationsSupported);
-@@ -79,6 +114,10 @@ namespace RT64 {
+@@ -79,6 +115,12 @@ namespace RT64 {
          static const uint64_t RasterPSLibraryHash;
  
          std::unique_ptr<RenderPipeline> pipelines[8];
@@ -18700,6 +18662,8 @@ index 3b991ff..64895f6 100644
 +        // The three dither noise passes for a depth-tested draw (the console's grain).
 +        std::unique_ptr<RenderPipeline> postBlendDitherNoiseDepthPipelines[3];
 +
++        // Not drawn with, like the three above, which are never made: RasterPS adds the noise (its ditherNoise()). They stay
++        // where ports' own patches have them.
          std::unique_ptr<RenderPipeline> postBlendDitherNoiseAddPipeline;
          std::unique_ptr<RenderPipeline> postBlendDitherNoiseSubPipeline;
          std::unique_ptr<RenderPipeline> postBlendDitherNoiseSubNegativePipeline;
@@ -21768,7 +21732,7 @@ index 98bffd8..5f04a8b 100644
  [numthreads(1, 1, 1)]
  void CSMain(uint groupIndex : SV_GroupIndex) {
 diff --git a/src/shaders/PostBlendDitherNoisePS.hlsl b/src/shaders/PostBlendDitherNoisePS.hlsl
-index 0efa3d5..5eebb46 100644
+index 0efa3d5..a90aeb0 100644
 --- a/src/shaders/PostBlendDitherNoisePS.hlsl
 +++ b/src/shaders/PostBlendDitherNoisePS.hlsl
 @@ -3,6 +3,7 @@
@@ -21779,7 +21743,7 @@ index 0efa3d5..5eebb46 100644
  
  #include "FbRendererCommon.hlsli"
  #include "Random.hlsli"
-@@ -14,12 +15,29 @@ void PSMain(
+@@ -14,11 +15,17 @@ void PSMain(
      , in float2 vertexUV : TEXCOORD
      , in float4 vertexSmoothColor : COLOR0
      , nointerpolation in float4 vertexFlatColor : COLOR1
@@ -21795,23 +21759,10 @@ index 0efa3d5..5eebb46 100644
 +#endif
      int2 pixelPosSeed = floor(vertexPosition.xy);
 -    uint randomSeed = initRand(FrParams.frameCount, gConstants.renderIndex * (pixelPosSeed.y * 65536 + pixelPosSeed.x), 16);
--    const float Range = (7.0f * FrParams.ditherNoiseStrength) / 255.0f;
-+    float Range = (7.0f * FrParams.ditherNoiseStrength) / 255.0f;
-+    if (FrParams.consoleGrain > 0.0f) {
-+        // The console's grain (EnhancementConfiguration::DitherNoise): one value per native pixel, on the native grid
-+        // RasterPS aligns texels to, its own for each channel as the RDP's noise dither is.
-+        float2 alignedPos = floor(vertexPosition.xy) + float2(FbParams.horizontalMisalignment, 0.0f);
-+        pixelPosSeed = int2(floor(alignedPos / max(FbParams.resolutionScale.yy, 1.0f)));
-+        Range *= FrParams.consoleGrain;
-+    }
-+
-+    uint pixelSeed = uint(pixelPosSeed.y * 65536 + pixelPosSeed.x);
-+    // The console's grain is new each game frame, and the same in the frames interpolated from it (grainFrame, the
-+    // workload's): frameCount moves on with each of those, which would draw it new several times a game frame.
-+    uint randomSeed = (FrParams.consoleGrain > 0.0f) ? initRand(FrParams.grainFrame ^ (RENDER_INDEX * 0x9E3779B9u), pixelSeed, 16) : initRand(FrParams.frameCount, RENDER_INDEX * pixelSeed, 16);
++    uint randomSeed = initRand(FrParams.frameCount, RENDER_INDEX * (pixelPosSeed.y * 65536 + pixelPosSeed.x), 16);
+     const float Range = (7.0f * FrParams.ditherNoiseStrength) / 255.0f;
      resultColor.r = nextRand(randomSeed) * Range;
      resultColor.g = nextRand(randomSeed) * Range;
-     resultColor.b = nextRand(randomSeed) * Range;
 diff --git a/src/shaders/RSPModifyCS.hlsl b/src/shaders/RSPModifyCS.hlsl
 index 06df1a7..1c26fa8 100644
 --- a/src/shaders/RSPModifyCS.hlsl
@@ -22244,7 +22195,7 @@ index 205dc4c..2aeed21 100644
      dstNorm[vertexOffsetIndex] = worldNorm;
      dstVel[vertexOffsetIndex] = worldPos - prevWorldPos;
 diff --git a/src/shaders/RasterPS.hlsl b/src/shaders/RasterPS.hlsl
-index e7895c3..512e54d 100644
+index e7895c3..591365b 100644
 --- a/src/shaders/RasterPS.hlsl
 +++ b/src/shaders/RasterPS.hlsl
 @@ -5,6 +5,7 @@
@@ -22255,7 +22206,7 @@ index e7895c3..512e54d 100644
  
  #include "Depth.hlsli"
  #include "FbRendererCommon.hlsli"
-@@ -45,9 +46,97 @@ float sampleBackgroundDepth(int2 pixelPos, uint sampleCount) {
+@@ -45,9 +46,126 @@ float sampleBackgroundDepth(int2 pixelPos, uint sampleCount) {
  }
  #endif
  
@@ -22340,6 +22291,35 @@ index e7895c3..512e54d 100644
 +}
 +#endif
 +
++// The RDP's noise dither (G_CD_NOISE), as far from the blended colour as it moves each channel, 0 for a draw that gets
++// none. Without the console's grain (EnhancementConfiguration::DitherNoise) only rects that neither test nor write depth
++// get it, a value for each pixel of the output. With it every draw that asks for it does, a value for each native pixel,
++// on the native grid RasterPS aligns texels to, its own for each channel as the RDP's is.
++float3 ditherNoise(const OtherMode otherMode, const RenderFlags flags, float2 pixelPos) {
++    const bool consoleGrain = (FrParams.consoleGrain > 0.0f);
++    if ((FrParams.ditherNoiseMode == DITHER_NOISE_NONE) || (!consoleGrain && (!renderFlagRect(flags) || otherMode.zCmp() || otherMode.zUpd()))) {
++        return 0.0f;
++    }
++
++    int2 noisePos = int2(floor(pixelPos));
++    float range = (7.0f * FrParams.ditherNoiseStrength) / 255.0f;
++    if (consoleGrain) {
++        const float2 alignedPos = floor(pixelPos) + float2(FbParams.horizontalMisalignment, 0.0f);
++        noisePos = int2(floor(alignedPos / max(FbParams.resolutionScale.yy, 1.0f)));
++        range *= FrParams.consoleGrain;
++    }
++
++    // The console's grain is new each game frame, and the same in the frames interpolated from it (grainFrame, the
++    // workload's): frameCount moves on with each of those, which would draw it new several times a game frame.
++    const uint pixelSeed = uint(noisePos.y * 65536 + noisePos.x);
++    uint noiseSeed = consoleGrain ? initRand(FrParams.grainFrame ^ (RENDER_INDEX * 0x9E3779B9u), pixelSeed, 16) : initRand(FrParams.frameCount, RENDER_INDEX * pixelSeed, 16);
++    float3 noise;
++    noise.r = nextRand(noiseSeed);
++    noise.g = nextRand(noiseSeed);
++    noise.b = nextRand(noiseSeed);
++    return (noise - ((FrParams.ditherNoiseMode == DITHER_NOISE_NEGATIVE) ? 1.0f : 0.5f)) * range;
++}
++
  LIBRARY_EXPORT bool RasterPS(const RenderParams rp, float4 vertexPosition, float2 vertexUV, float4 vertexSmoothColor, float4 vertexFlatColor,
      bool isFrontFace, out float4 resultColor, out float4 resultAlpha) 
  {
@@ -22353,7 +22333,7 @@ index e7895c3..512e54d 100644
      const OtherMode otherMode = { rp.omL, rp.omH };
  #if defined(DYNAMIC_RENDER_PARAMS)
      if ((otherMode.cycleType() != G_CYC_COPY) && renderFlagCulling(rp.flags) && isFrontFace) {
-@@ -55,7 +144,7 @@ LIBRARY_EXPORT bool RasterPS(const RenderParams rp, float4 vertexPosition, float
+@@ -55,7 +173,7 @@ LIBRARY_EXPORT bool RasterPS(const RenderParams rp, float4 vertexPosition, float
      }
  #endif
      
@@ -22362,7 +22342,7 @@ index e7895c3..512e54d 100644
      const float4 vertexColor = renderFlagSmoothShade(rp.flags) ? vertexSmoothColor : float4(vertexFlatColor.rgb, vertexSmoothColor.a);
      const ColorCombiner colorCombiner = { rp.ccL, rp.ccH };
      const bool depthClampNear = renderFlagNoN(rp.flags);
-@@ -89,37 +178,107 @@ LIBRARY_EXPORT bool RasterPS(const RenderParams rp, float4 vertexPosition, float
+@@ -89,37 +207,107 @@ LIBRARY_EXPORT bool RasterPS(const RenderParams rp, float4 vertexPosition, float
      }
  
      if (depthDecal) {
@@ -22379,13 +22359,13 @@ index e7895c3..512e54d 100644
          else {
 -            dz = (abs(ddx(vertexPosition.z)) + abs(ddy(vertexPosition.z))) * FbParams.resolutionScale.y;
 +            dz = (abs(ddxDepth) + abs(ddyDepth)) * FbParams.resolutionScale.y;
-         }
- 
++        }
++
 +        const float pixelDepth = select(depthClampNear, max(vertexPosition.z, 0.0f), vertexPosition.z);
 +#if RDP_DECAL_TOLERANCE
 +        if (!zSourcePrim) {
 +            dz = rdpDecalTolerance(dz, pixelDepth);
-+        }
+         }
 +#endif
 +#if defined(DECAL_DEPTH_BOUNDS)
 +        // The depth tests do the check (decalDepthBound()).
@@ -22397,7 +22377,7 @@ index e7895c3..512e54d 100644
 +        int2 pixelPos = floor(vertexPosition.xy);
 +        uint sampleCount = 1U << renderFlagSampleCount(rp.flags);
 +        float surfaceDepth = sampleBackgroundDepth(pixelPos, sampleCount);
-+
+ 
          // Perform the decal depth tolerance check.
          const float DepthTolerance = max(CoplanarDepthTolerance(surfaceDepth), dz);
 -        const float pixelDepth = select(depthClampNear, max(vertexPosition.z, 0.0f), vertexPosition.z);
@@ -22482,7 +22462,7 @@ index e7895c3..512e54d 100644
      int tileIndex0 = 0;
      int tileIndex1 = 1;
      float lodFraction;
-@@ -128,12 +287,46 @@ LIBRARY_EXPORT bool RasterPS(const RenderParams rp, float4 vertexPosition, float
+@@ -128,12 +316,46 @@ LIBRARY_EXPORT bool RasterPS(const RenderParams rp, float4 vertexPosition, float
          lodScale = FbParams.resolutionScale.y;
      }
      
@@ -22531,7 +22511,7 @@ index e7895c3..512e54d 100644
          RDPTile rdpTile = RDPTiles[globalTileIndex];
          if (!renderFlagDynamicTiles(rp.flags)) {
              rdpTile.cms = renderCMS0(rp.flags);
-@@ -141,14 +334,15 @@ LIBRARY_EXPORT bool RasterPS(const RenderParams rp, float4 vertexPosition, float
+@@ -141,14 +363,15 @@ LIBRARY_EXPORT bool RasterPS(const RenderParams rp, float4 vertexPosition, float
              rdpTile.nativeSampler = renderFlagNativeSampler0(rp.flags);
          }
          
@@ -22550,7 +22530,7 @@ index e7895c3..512e54d 100644
          RDPTile rdpTile = RDPTiles[globalTileIndex];
          if (!renderFlagDynamicTiles(rp.flags)) {
              rdpTile.cms = oneCycleHardwareBug ? renderCMS0(rp.flags) : renderCMS1(rp.flags);
-@@ -156,12 +350,13 @@ LIBRARY_EXPORT bool RasterPS(const RenderParams rp, float4 vertexPosition, float
+@@ -156,12 +379,13 @@ LIBRARY_EXPORT bool RasterPS(const RenderParams rp, float4 vertexPosition, float
              rdpTile.nativeSampler = oneCycleHardwareBug ? renderFlagNativeSampler0(rp.flags) : renderFlagNativeSampler1(rp.flags);
          }
          
@@ -22567,7 +22547,7 @@ index e7895c3..512e54d 100644
      // Color combiner.
      float4 shadeColor = vertexColor;
      float4 combinerColor;
-@@ -254,8 +449,16 @@ LIBRARY_EXPORT bool RasterPS(const RenderParams rp, float4 vertexPosition, float
+@@ -254,16 +478,47 @@ LIBRARY_EXPORT bool RasterPS(const RenderParams rp, float4 vertexPosition, float
          resultColor.a = resultCvg;
      }
      
@@ -22585,7 +22565,39 @@ index e7895c3..512e54d 100644
      if (highlightColorUint > 0) {
          float4 highlightColor = RGBA32ToFloat4(highlightColorUint);
          resultColor = lerp(resultColor, highlightColor, highlightColor.a);
-@@ -272,7 +475,7 @@ LIBRARY_EXPORT bool RasterPS(const RenderParams rp, float4 vertexPosition, float
+     }
+     
++    // The RDP adds its noise dither after it blends. An alpha-blended draw that gets it writes its color multiplied by the
++    // blend factor already (RasterShader::createPipeline()'s premultiplied), so that the noise added here is as strong
++    // whatever the factor: added before the target's blend multiplies, a draw of a low factor would need more of it than
++    // the target's range holds, and a white one could only be darkened. The ubershader's pipelines blend every draw so.
++#if defined(WEBGPU) && !defined(DUAL_SOURCE_BLENDING)
++    const float blendFactor = saturate(resultColor.a);
++#else
++    const float blendFactor = saturate(resultAlpha.a);
++#endif
++    const bool noiseDither = (otherMode.rgbDither() == G_CD_NOISE);
++#if defined(DYNAMIC_RENDER_PARAMS)
++    const bool premultiplied = true;
++#else
++    const bool premultiplied = alphaBlend && noiseDither;
++#endif
++    if (premultiplied) {
++        resultColor.rgb = saturate(resultColor.rgb) * blendFactor;
++    }
++
++    if (noiseDither) {
++        resultColor.rgb += ditherNoise(otherMode, rp.flags, vertexPosition.xy);
++    }
++
+ #ifdef DYNAMIC_RENDER_PARAMS
+     if (FrParams.viewUbershaders) {
+-        resultColor.rgb = lerp(resultColor.rgb, float3(1.0f, 0.0f, 0.0f), 0.5f);
++        resultColor.rgb = lerp(resultColor.rgb, float3(blendFactor, 0.0f, 0.0f), 0.5f);
+     }
+ #endif
+     
+@@ -272,7 +527,7 @@ LIBRARY_EXPORT bool RasterPS(const RenderParams rp, float4 vertexPosition, float
  
  #if defined(DYNAMIC_RENDER_PARAMS)
  RenderParams getRenderParams() {
@@ -22594,7 +22606,7 @@ index e7895c3..512e54d 100644
      return DynamicRenderParams[instanceIndex];
  }
  #elif defined(SPEC_CONSTANT_RENDER_PARAMS)
-@@ -287,13 +490,26 @@ void PSMain(
+@@ -287,13 +542,26 @@ void PSMain(
  #if defined(DYNAMIC_RENDER_PARAMS) || defined(VERTEX_FLAT_COLOR)
      , nointerpolation in float4 vertexFlatColor : COLOR1
  #endif
@@ -22621,7 +22633,7 @@ index e7895c3..512e54d 100644
  #if !defined(DYNAMIC_RENDER_PARAMS)
  #if !defined(VERTEX_FLAT_COLOR)
      float4 vertexFlatColor = 0.0f;
-@@ -308,6 +524,11 @@ void PSMain(
+@@ -308,6 +576,11 @@ void PSMain(
      }
  
      pixelColor = resultColor;
@@ -23337,10 +23349,22 @@ index 0000000..0ee0cef
 +};
 +#endif
 diff --git a/src/shared/rt64_frame_params.h b/src/shared/rt64_frame_params.h
-index 2e62aaf..56a0796 100644
+index 2e62aaf..dec3ed4 100644
 --- a/src/shared/rt64_frame_params.h
 +++ b/src/shared/rt64_frame_params.h
-@@ -13,6 +13,10 @@ namespace interop {
+@@ -6,6 +6,11 @@
+ 
+ #include "shared/rt64_hlsl.h"
+ 
++// FrameParams' ditherNoiseMode: what the noise dither RasterPS adds to a G_CD_NOISE draw does to its color.
++#define DITHER_NOISE_NONE     0
++#define DITHER_NOISE_BOTH     1
++#define DITHER_NOISE_NEGATIVE 2
++
+ #ifdef HLSL_CPU
+ namespace interop {
+ #endif
+@@ -13,6 +18,11 @@ namespace interop {
          uint frameCount;
          uint viewUbershaders;
          float ditherNoiseStrength;
@@ -23348,6 +23372,7 @@ index 2e62aaf..56a0796 100644
 +        // this times upstream's range, seeded by grainFrame (the workload's, the same in each frame interpolated from it).
 +        float consoleGrain;
 +        uint grainFrame;
++        uint ditherNoiseMode;
      };
  #ifdef HLSL_CPU
  };
