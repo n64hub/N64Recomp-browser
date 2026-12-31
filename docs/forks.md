@@ -2243,6 +2243,15 @@ rt64 3a8dc23           on a page, a frame past the interpolated targets (8a2c6a7
                        game to another, stopped for good so, uncapped, in about every second start of a board
 rt64 99fdd5a           3a8dc23, placed where a port's own patch to the lines beside it still applies
                        (JetForceGemini-Recomp-web's patches/web/rt64.patch); it does the same
+rt64 19c33fe           a draw whose rgbDither is noise gets it in its own draw: RasterPS adds it (ditherNoise()), where
+                       the draw was drawn again with a pipeline that adds noise and again with one that subtracts it,
+                       with the console's grain (397a45e) every such draw, the 3D ones too. An alpha-blended draw that
+                       gets it writes its color multiplied by the blend factor already, blended with ONE, so the noise
+                       is as strong at any factor, as the RDP adds it after it blends; the ubershader blends every draw
+                       so. Upstream's three pipelines and passes stay, never drawn, and the grain's three as a
+                       declaration: ports' own patches change the lines beside them. Mario Party 3's party setup with
+                       the grain on took 2.8 million GPU cycles a frame and takes 1.7, with it off 1.2 both ways
+                       (n64hub/mario-party-trinity-recomp#974)
 rt64 2f3b66e,          on rt64-web's branch past-8bd2cf1, for a recomp on rt64 at or past 8bd2cf1, which takes
 42bbd40                rt64-shared.patch (patches/moved.txt): upstream merged into the web at 8dea777, rt64 main at
                        d9817c6 (a5e23b0's message says what it brought: a 16-bit fill rect's coverage, #260;
@@ -2268,6 +2277,7 @@ rt64 e6cf8b1           past-8bd2cf1: main merged in at 4792d39 (a keyed sprite f
 rt64 7a1170b           past-8bd2cf1: main merged in at 58c024f (a planned first present waits without the lock)
 rt64 5e68a68           past-8bd2cf1: main merged in at 3a8dc23 (waitForIdle and the interpolated targets)
 rt64 085b205           past-8bd2cf1: main merged in at 99fdd5a
+rt64 4584850           past-8bd2cf1: main merged in at 19c33fe (noise dither in the draw itself)
 N64ModernRuntime       wait_for_resumed throws thread_terminated itself, not through osDestroyThread: built with
 ce47018                /EHsc (CMake's default for MSVC and clang-cl), a call to an extern "C" function is taken never
                        to throw, so clang-cl dropped _thread_func's catch around its first wait, and a thread destroyed
