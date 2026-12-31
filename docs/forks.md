@@ -2262,13 +2262,14 @@ cb4fea0, 9b1df83       more each time the last lock goes), with textureMapMutex 
                        beside them, which made cb4fea0 clash with Conker and SSSV). Mario Party 3, menus to two
                        minigames, on a desktop's Direct3D 12: at most 105 textures and 0.47 ms at once, now 6 and
                        0.11 (n64hub/mario-party-trinity-recomp#986)
-rt64 5546928           RT64_FLAT_DRAW_PARAMS: RasterVS reads a draw's render indices and tiles and hands them to
+rt64 5546928, a3f1023  RT64_FLAT_DRAW_PARAMS: RasterVS reads a draw's render indices and tiles and hands them to
                        RasterPS as flat varyings, where RasterPS read them from buffers for every pixel; a draw with mip
                        LOD, dynamic tiles or TMEM to decode still does (13 varyings, so never on the web). With or
                        without it, a specialized combiner in 0..1 loses its wraps and clamps, and a tile's texture index
                        is uniform without mip LOD. preprocess_shader() passed only the first option on: fixed. RTX 2070,
                        Mario Party 3's party setup, GPU cycles a picture: 1.35M to 0.96M on Direct3D 12, 0.975M to 0.920M
-                       on Vulkan (n64hub/mario-party-trinity-recomp#987)
+                       on Vulkan (n64hub/mario-party-trinity-recomp#987). a3f1023 keeps
+                       the lines Rush 2, SSSV, Snap and Rogue Squadron patch as they were, with macros and copies
 rt64 2f3b66e,          on rt64-web's branch past-8bd2cf1, for a recomp on rt64 at or past 8bd2cf1, which takes
 42bbd40                rt64-shared.patch (patches/moved.txt): upstream merged into the web at 8dea777, rt64 main at
                        d9817c6 (a5e23b0's message says what it brought: a 16-bit fill rect's coverage, #260;
