@@ -2252,6 +2252,15 @@ rt64 19c33fe           a draw whose rgbDither is noise gets it in its own draw: 
                        declaration: ports' own patches change the lines beside them. Mario Party 3's party setup with
                        the grain on took 2.8 million GPU cycles a frame and takes 1.7, with it off 1.2 both ways
                        (n64hub/mario-party-trinity-recomp#974)
+rt64 c2cf6f3,          the textures a scene change evicts are deleted a share at a time (1/32 of those waiting and two
+cb4fea0, 9b1df83       more each time the last lock goes), with textureMapMutex released: all of them went in one
+                       frame with it held, which stood the display list and the draw thread still where a deletion is
+                       slow. A texture used again moves in the access list by splice(), and a run of draws with the
+                       same texture is found once: TextureMap::use() keeps the entry it found last until evict() (not
+                       createGPUTiles(), nor the line that sets textureIndex: games' own patches change the lines
+                       beside them, which made cb4fea0 clash with Conker and SSSV). Mario Party 3, menus to two
+                       minigames, on a desktop's Direct3D 12: at most 105 textures and 0.47 ms at once, now 6 and
+                       0.11 (n64hub/mario-party-trinity-recomp#986)
 rt64 2f3b66e,          on rt64-web's branch past-8bd2cf1, for a recomp on rt64 at or past 8bd2cf1, which takes
 42bbd40                rt64-shared.patch (patches/moved.txt): upstream merged into the web at 8dea777, rt64 main at
                        d9817c6 (a5e23b0's message says what it brought: a 16-bit fill rect's coverage, #260;
@@ -2278,6 +2287,7 @@ rt64 7a1170b           past-8bd2cf1: main merged in at 58c024f (a planned first 
 rt64 5e68a68           past-8bd2cf1: main merged in at 3a8dc23 (waitForIdle and the interpolated targets)
 rt64 085b205           past-8bd2cf1: main merged in at 99fdd5a
 rt64 4584850           past-8bd2cf1: main merged in at 19c33fe (noise dither in the draw itself)
+rt64 cab82f1           past-8bd2cf1: main merged in at 9b1df83 (evicted textures deleted a share at a time)
 N64ModernRuntime       wait_for_resumed throws thread_terminated itself, not through osDestroyThread: built with
 ce47018                /EHsc (CMake's default for MSVC and clang-cl), a call to an extern "C" function is taken never
                        to throw, so clang-cl dropped _thread_func's catch around its first wait, and a thread destroyed
