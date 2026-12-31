@@ -8,7 +8,7 @@ moves `forks.txt` onto it.
 
 ## Options off on a desktop build
 
-Thirty-six options are off on a desktop build, on with Emscripten, and settable natively, each by the commit that adds it:
+Thirty-seven options are off on a desktop build, on with Emscripten, and settable natively, each by the commit that adds it:
 `RT64_FLIPPED_RECT_HIGH_RES` (rt64 fe91344), `RT64_UNEVEN_FRAME_RATES` (rt64 179adb8), `RT64_GAME_FRAME_WORKLOADS` (rt64
 bce5e11), `RT64_INTERPOLATE_CAMERA_EYE` (rt64 2c4230e),
 `RT64_SCISSOR_INSIDE_FRAMEBUFFER` (rt64 cad03e4), `RT64_SKIP_COLLAPSED_MATCHES` (rt64 f6a01be),
@@ -20,7 +20,8 @@ c7a0ac4, 54e47fb, 2d2db0c, d798d28, a17b46a, 952d327, 1ac724a, 0571b69, 55cb360,
 55f42a3, e102336, 602dcd2, 9a1d37a, cf8bba7, ea78fc1, 12aa560, 84d36bd, 1d1a0ee, 3a0fdea,
 53ce431, fbf407f, a75df38, 1a688aa, db68b9d, 28e2fca, 690a188, 7b31af4, fccca93, 547f3ed, bf04670, 97c5521, a14f6f1, a5f65cb, feafb9d, 7d2a331, 04b4dd1, 09fc5c7,
 954f5a9, 850ed55, 73e28b1, 14f58c5, which it turns on
-too, as Mario Party 2's desktop build does),
+too, as Mario Party 2's desktop build does), `RT64_INTERPOLATE_SCISSORS` (rt64 2f23d96, which the Mario Party
+Trinity's desktop build turns on),
 `RT64_EXPAND_SCREEN_VERTICES` (rt64 91a3cca, e81b6e4, 1682468, which it turns on too), `RT64_INTERPOLATE_SCREEN_VERTICES`
 (rt64 9ef2024, a86c053, ff78e32, which it turns on too), `RT64_TILE_COPY_TMEM_FALLBACK` (rt64 5e93849, which it turns on
 too), `RT64_HASH_FILLED_FRAMEBUFFERS` (rt64 5e192d2, bf5c70d, 1ff931b, which Excitebike 64's desktop build turns on),
@@ -2270,6 +2271,15 @@ rt64 5546928, a3f1023  RT64_FLAT_DRAW_PARAMS: RasterVS reads a draw's render ind
                        Mario Party 3's party setup, GPU cycles a picture: 1.35M to 0.96M on Direct3D 12, 0.975M to 0.920M
                        on Vulkan (n64hub/mario-party-trinity-recomp#987). a3f1023 keeps
                        the lines Rush 2, SSSV, Snap and Rogue Squadron patch as they were, with macros and copies
+rt64 1d07263, a9f2814  two rects paired at another scale are held together only where they share the whole edge
+                       (n64hub/mario-party-trinity-recomp#977)
+rt64 2f23d96           RT64_INTERPOLATE_SCISSORS: a scissor that slid under a viewport that stayed is drawn between its two
+                       places in the frames between (matchSceneScissors()): a paired scene's scissors pair in the order
+                       it first draws under each, and one with an edge that moved more than 16 pixels, or whose
+                       viewport changed or camera cut, stays where the game put it. A fill's edges on it move along.
+                       Mario Party 1's Bowl Over, whose view splits in two as the line between them comes down, stepped
+                       there once a game frame (n64hub/mario-party-trinity-recomp#998). RT64_FRAME_LOG has a line a game
+                       frame, FR: how many frames it is drawn in, and the rate the VIs time the game at
 rt64 2f3b66e,          on rt64-web's branch past-8bd2cf1, for a recomp on rt64 at or past 8bd2cf1, which takes
 42bbd40                rt64-shared.patch (patches/moved.txt): upstream merged into the web at 8dea777, rt64 main at
                        d9817c6 (a5e23b0's message says what it brought: a 16-bit fill rect's coverage, #260;
@@ -2298,6 +2308,8 @@ rt64 085b205           past-8bd2cf1: main merged in at 99fdd5a
 rt64 4584850           past-8bd2cf1: main merged in at 19c33fe (noise dither in the draw itself)
 rt64 cab82f1           past-8bd2cf1: main merged in at 9b1df83 (evicted textures deleted a share at a time)
 rt64 6d488b6           past-8bd2cf1: main merged in at 5546928 (a draw's tiles handed over by the vertex shader)
+rt64 6cac684           past-8bd2cf1: main merged in at 2f23d96 (a slid scissor drawn between its places, and rects
+                       paired at another scale)
 N64ModernRuntime       wait_for_resumed throws thread_terminated itself, not through osDestroyThread: built with
 ce47018                /EHsc (CMake's default for MSVC and clang-cl), a call to an extern "C" function is taken never
                        to throw, so clang-cl dropped _thread_func's catch around its first wait, and a thread destroyed
