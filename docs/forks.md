@@ -41,10 +41,11 @@ on too),
 build turns on), `RECOMPINPUT_SINGLE_PLAYER_UNTIL_ASSIGNED` (RecompFrontend bf01590) and
 `RECOMPINPUT_RECONNECT_PLAYERS` (RecompFrontend 9fc3d68, on with `RECOMPINPUT_PADS_IN_ORDER` too).
 
-Seven are off with Emscripten too, on only where a game turns them on: `RT64_DRAW_LINES` (rt64 73a58f0, 18066b5) and
+Eight are off with Emscripten too, on only where a game turns them on: `RT64_DRAW_LINES` (rt64 73a58f0, 18066b5) and
 `RT64_FILTER_BY_ALPHA` (rt64 11878b7, 18066b5), which Mario Party 3 turns on, `RT64_RDP_DECAL_TOLERANCE` (rt64
 bbc5ba1) and `RT64_DROP_CPU_WRITTEN_FRAMEBUFFERS` (rt64 61a544e, ac925ce, fc37405), which Mario Party does,
-`RT64_SLERP_CAMERA_ROTATION` (rt64 bfdb651), which Turok 2 does, `RECOMPINPUT_FAST_FORWARD` (RecompFrontend
+`RT64_SLERP_CAMERA_ROTATION` (rt64 bfdb651), which Turok 2 does, `RT64_FLAT_DRAW_PARAMS` (rt64 5546928), which Mario
+Party 2 and 3 do on the desktop, `RECOMPINPUT_FAST_FORWARD` (RecompFrontend
 1381dee), which the three Mario Parties do, and `RECOMPINPUT_REWIND` (RecompFrontend 9306e4f), which they do on the
 desktop.
 
@@ -2261,6 +2262,13 @@ cb4fea0, 9b1df83       more each time the last lock goes), with textureMapMutex 
                        beside them, which made cb4fea0 clash with Conker and SSSV). Mario Party 3, menus to two
                        minigames, on a desktop's Direct3D 12: at most 105 textures and 0.47 ms at once, now 6 and
                        0.11 (n64hub/mario-party-trinity-recomp#986)
+rt64 5546928           RT64_FLAT_DRAW_PARAMS: RasterVS reads a draw's render indices and tiles and hands them to
+                       RasterPS as flat varyings, where RasterPS read them from buffers for every pixel; a draw with mip
+                       LOD, dynamic tiles or TMEM to decode still does (13 varyings, so never on the web). With or
+                       without it, a specialized combiner in 0..1 loses its wraps and clamps, and a tile's texture index
+                       is uniform without mip LOD. preprocess_shader() passed only the first option on: fixed. RTX 2070,
+                       Mario Party 3's party setup, GPU cycles a picture: 1.35M to 0.96M on Direct3D 12, 0.975M to 0.920M
+                       on Vulkan (n64hub/mario-party-trinity-recomp#987)
 rt64 2f3b66e,          on rt64-web's branch past-8bd2cf1, for a recomp on rt64 at or past 8bd2cf1, which takes
 42bbd40                rt64-shared.patch (patches/moved.txt): upstream merged into the web at 8dea777, rt64 main at
                        d9817c6 (a5e23b0's message says what it brought: a 16-bit fill rect's coverage, #260;
@@ -2288,6 +2296,7 @@ rt64 5e68a68           past-8bd2cf1: main merged in at 3a8dc23 (waitForIdle and 
 rt64 085b205           past-8bd2cf1: main merged in at 99fdd5a
 rt64 4584850           past-8bd2cf1: main merged in at 19c33fe (noise dither in the draw itself)
 rt64 cab82f1           past-8bd2cf1: main merged in at 9b1df83 (evicted textures deleted a share at a time)
+rt64 6d488b6           past-8bd2cf1: main merged in at 5546928 (a draw's tiles handed over by the vertex shader)
 N64ModernRuntime       wait_for_resumed throws thread_terminated itself, not through osDestroyThread: built with
 ce47018                /EHsc (CMake's default for MSVC and clang-cl), a call to an extern "C" function is taken never
                        to throw, so clang-cl dropped _thread_func's catch around its first wait, and a thread destroyed
