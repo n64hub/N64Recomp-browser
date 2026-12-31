@@ -1,4 +1,4 @@
-rt64: https://github.com/n64hub/rt64-web 19c33fe9561b6169bee9da6dd1d6fdd3c8d1ab4c
+rt64: https://github.com/n64hub/rt64-web c2cf6f3d3f19b4e249efb02c58501c63c0437019
 on upstream 5473732a822a4423b5696e7cb18fecc425a59875 (tools/export_patches.sh)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
@@ -16155,7 +16155,7 @@ index 69a82ac..1dd31f7 100644
              dstNorm = builder.addReadWriteStructuredBuffer(9);
              dstVel = builder.addReadWriteStructuredBuffer(10);
 diff --git a/src/render/rt64_framebuffer_renderer.cpp b/src/render/rt64_framebuffer_renderer.cpp
-index 9fae0d4..ff02b69 100644
+index 9fae0d4..8d12a64 100644
 --- a/src/render/rt64_framebuffer_renderer.cpp
 +++ b/src/render/rt64_framebuffer_renderer.cpp
 @@ -10,6 +10,8 @@
@@ -16262,7 +16262,50 @@ index 9fae0d4..ff02b69 100644
              dummyDepthTarget = worker->device->createTexture(dummyDepthDesc);
              dummyDepthTarget->setName("Framebuffer Renderer Depth Dummy");
              dummyDepthTargetView = dummyDepthTarget->createTextureView(RenderTextureViewDesc::Texture2D(dummyDepthDesc.format));
-@@ -310,12 +349,12 @@ namespace RT64 {
+@@ -226,6 +265,15 @@ namespace RT64 {
+     void FramebufferRenderer::createGPUTiles(const DrawCallTile *callTiles, uint32_t callTileCount, interop::GPUTile *dstGPUTiles, const FramebufferManager *fbManager, 
+         TextureCache *textureCache, uint64_t submissionFrame)
+     {
++        // The last lookup in the texture cache. A run of tiles with the same texture only looks it up once.
++        uint64_t lookupHash = 0;
++        bool lookupFound = false;
++        uint32_t textureIndex = 0;
++        interop::float2 textureScale;
++        interop::float3 textureDimensions;
++        bool textureReplaced = false;
++        bool hasMipmaps = false;
++        bool shiftedByHalf = false;
+         for (uint32_t i = 0; i < callTileCount; i++) {
+             const DrawCallTile &callTile = callTiles[i];
+             if (!callTile.valid) {
+@@ -254,18 +302,21 @@ namespace RT64 {
+             }
+             else {
+                 // Retrieve the texture from the cache or use a blank texture if not found.
+-                uint32_t textureIndex = 0;
+-                bool textureReplaced = false;
+-                bool hasMipmaps = false;
+-                bool shiftedByHalf = false;
+-                textureCache->useTexture(callTile.tmemHashOrID, submissionFrame, textureIndex, gpuTile.tcScale, gpuTile.textureDimensions, textureReplaced, hasMipmaps, shiftedByHalf);
++                if (!lookupFound || (lookupHash != callTile.tmemHashOrID)) {
++                    textureDimensions = gpuTile.textureDimensions;
++                    textureReplaced = false;
++                    lookupHash = callTile.tmemHashOrID;
++                    lookupFound = textureCache->useTexture(lookupHash, submissionFrame, textureIndex, textureScale, textureDimensions, textureReplaced, hasMipmaps, shiftedByHalf);
++                }
+ 
+                 // Describe the GPU tile for a regular texture.
++                gpuTile.tcScale = textureScale;
+                 gpuTile.ulScale.x = gpuTile.tcScale.x;
+                 gpuTile.ulScale.y = gpuTile.tcScale.y;
+                 gpuTile.texelShift = { 0, 0 };
+                 gpuTile.texelMask = { UINT_MAX, UINT_MAX };
+                 gpuTile.textureIndex = textureIndex;
++                gpuTile.textureDimensions = textureDimensions;
+                 gpuTile.flags.alphaIsCvg = false;
+                 gpuTile.flags.highRes = textureReplaced;
+                 gpuTile.flags.fromCopy = false;
+@@ -310,12 +361,12 @@ namespace RT64 {
          assert(worker != nullptr);
          assert(drawBuffers != nullptr);
          
@@ -16277,7 +16320,7 @@ index 9fae0d4..ff02b69 100644
              descriptorTextureVersions.clear();
              descriptorTextureGlobalVersion = 0;
              descriptorTextureReplacementMapEnabled = textureCacheReplacementMapEnabled;
-@@ -373,10 +412,36 @@ namespace RT64 {
+@@ -373,10 +424,36 @@ namespace RT64 {
  
          descCommonSet->setBuffer(descCommonSet->FrParams, frameParamsBuffer.get(), sizeof(interop::FrameParams));
          descCommonSet->setBuffer(descCommonSet->instanceRenderIndices, renderIndicesBuffer.get(), RenderBufferStructuredView(sizeof(interop::RenderIndices)));
@@ -16314,7 +16357,7 @@ index 9fae0d4..ff02b69 100644
  
          // Make sure the versions vector matches the texture cache size.
          descriptorTextureVersions.resize(textureCacheSize, 0);
-@@ -473,16 +538,30 @@ namespace RT64 {
+@@ -473,16 +550,30 @@ namespace RT64 {
          interop::RasterParams rasterParams;
          RenderDescriptorSet *descRealFbSet = framebuffer.descRealFbSet->get();
          RenderDescriptorSet *descDummyFbSet = framebuffer.descDummyFbSet->get();
@@ -16347,7 +16390,7 @@ index 9fae0d4..ff02b69 100644
              worker->commandList->setGraphicsDescriptorSet(depthState ? descRealFbSet : descDummyFbSet, 3);
              worker->commandList->setViewports(framebuffer.viewport);
          };
-@@ -499,12 +578,45 @@ namespace RT64 {
+@@ -499,12 +590,45 @@ namespace RT64 {
              }
          };
  
@@ -16395,7 +16438,7 @@ index 9fae0d4..ff02b69 100644
              }
          };
  
-@@ -551,13 +663,14 @@ namespace RT64 {
+@@ -551,13 +675,14 @@ namespace RT64 {
                  }
  
                  // A new pass must be started if decals are required and something wrote to the depth buffer before this call.
@@ -16412,7 +16455,7 @@ index 9fae0d4..ff02b69 100644
                      switchToDepthWrite();
                  }
  
-@@ -570,12 +683,70 @@ namespace RT64 {
+@@ -570,12 +695,70 @@ namespace RT64 {
                      worker->commandList->setPipeline(triangles.pipeline);
                      previousPipeline = triangles.pipeline;
                  }
@@ -16483,7 +16526,7 @@ index 9fae0d4..ff02b69 100644
                  drawCallTriangles(drawCall);
  
                  // Simulate dither noise.
-@@ -594,6 +765,13 @@ namespace RT64 {
+@@ -594,6 +777,13 @@ namespace RT64 {
                      previousPipeline = nullptr;
                  }
  
@@ -16497,7 +16540,7 @@ index 9fae0d4..ff02b69 100644
                  break;
              };
              case InstanceDrawCall::Type::FillRect: {
-@@ -618,7 +796,12 @@ namespace RT64 {
+@@ -618,7 +808,12 @@ namespace RT64 {
                  const interop::RSPVertexTestZCB &testZCB = drawCall.vertexTestZ;
                  switchToDepthRead();
  
@@ -16510,7 +16553,7 @@ index 9fae0d4..ff02b69 100644
                  const auto &rspVertexTestZ = useMSAA ? shaderLibrary->rspVertexTestZMS : shaderLibrary->rspVertexTestZ;
                  worker->commandList->barriers(RenderBarrierStage::COMPUTE, RenderBufferBarrier(testZIndexBuffer, RenderBufferAccess::WRITE));
                  worker->commandList->setPipeline(rspVertexTestZ.pipeline.get());
-@@ -632,6 +815,55 @@ namespace RT64 {
+@@ -632,6 +827,55 @@ namespace RT64 {
                  switchToGraphicsPipeline();
                  break;
              };
@@ -16566,7 +16609,7 @@ index 9fae0d4..ff02b69 100644
              default:
                  // Do nothing.
                  break;
-@@ -1335,12 +1567,22 @@ namespace RT64 {
+@@ -1335,12 +1579,22 @@ namespace RT64 {
          }
  
          Framebuffer &framebuffer = framebufferVector[framebufferCount - 1];
@@ -16591,7 +16634,7 @@ index 9fae0d4..ff02b69 100644
          framebuffer.descRealFbSet->setBuffer(framebuffer.descRealFbSet->FbParams, framebuffer.paramsBuffer.get(), sizeof(interop::FramebufferParams));
          framebuffer.descRealFbSet->setTexture(framebuffer.descRealFbSet->gBackgroundColor, backgroundColorTexture, RenderTextureLayout::SHADER_READ, backgroundColorTextureView);
          framebuffer.descRealFbSet->setTexture(framebuffer.descRealFbSet->gBackgroundDepth, p.fbStorage->depthTarget->texture.get(), RenderTextureLayout::DEPTH_READ, p.fbStorage->depthTarget->textureView.get());
-@@ -1379,6 +1621,15 @@ namespace RT64 {
+@@ -1379,6 +1633,15 @@ namespace RT64 {
          const uint32_t vertexCount = drawData.vertexCount();
          const uint32_t indexCount = uint32_t(drawData.faceIndices.size());
          const uint32_t rawTriVertexCount = drawData.rawTriVertexCount();
@@ -16607,7 +16650,7 @@ index 9fae0d4..ff02b69 100644
          vertexInputSlots[0] = RenderInputSlot(0, PosStride);
          vertexInputSlots[1] = RenderInputSlot(1, TcStride);
          vertexInputSlots[2] = RenderInputSlot(2, ColStride);
-@@ -1393,7 +1644,157 @@ namespace RT64 {
+@@ -1393,7 +1656,157 @@ namespace RT64 {
          testZIndexBufferView = RenderIndexBufferView(testZIndexBuffer, uint32_t(outputBuffers.testZIndexBuffer.allocatedSize), RenderFormat::R32_UINT);
  
          RasterScene rasterScene;
@@ -16765,7 +16808,7 @@ index 9fae0d4..ff02b69 100644
              if (!rasterScene.instanceIndices.empty()) {
                  uint32_t sceneIndex = static_cast<uint32_t>(targetDrawCall.rasterScenes.size());
                  targetDrawCall.rasterScenes.push_back(rasterScene);
-@@ -1447,6 +1848,16 @@ namespace RT64 {
+@@ -1447,6 +1860,16 @@ namespace RT64 {
          const interop::float2 halfPixelOffset = { 1.0f / framebuffer.viewport.width, -1.0f / framebuffer.viewport.height };
          const float middleViewport = (wideWidth / 2.0f) - (originalWidth / 2.0f);
          const float extOriginPercentage = p.extAspectPercentage;
@@ -16782,7 +16825,7 @@ index 9fae0d4..ff02b69 100644
          uint32_t vertexTestZFaceIndicesStart = 0;
          int32_t vertexTestZCallIndex = -1;
          RenderViewport viewportClip;
-@@ -1608,8 +2019,28 @@ namespace RT64 {
+@@ -1608,8 +2031,28 @@ namespace RT64 {
                          triangles.shaderDesc = call.shaderDesc;
  
                          RasterShader *gpuShader = p.ubershadersOnly ? nullptr : p.rasterShaderCache->getGPUShader(call.shaderDesc);
@@ -16811,7 +16854,7 @@ index 9fae0d4..ff02b69 100644
                          }
                          else {
                              const bool copyMode = (call.shaderDesc.otherMode.cycleType() == G_CYC_COPY);
-@@ -1619,7 +2050,8 @@ namespace RT64 {
+@@ -1619,7 +2062,8 @@ namespace RT64 {
                                  (call.shaderDesc.otherMode.cvgDst() == CVG_DST_WRAP) || (call.shaderDesc.otherMode.cvgDst() == CVG_DST_SAVE));
                          }
                          
@@ -16821,7 +16864,7 @@ index 9fae0d4..ff02b69 100644
                          triangles.vertexTestZ = (vertexTestZCallIndex >= 0);
                          triangles.postBlendDitherNoise = false;
  
-@@ -1628,6 +2060,24 @@ namespace RT64 {
+@@ -1628,6 +2072,24 @@ namespace RT64 {
                          switch (proj.type) {
                          case Projection::Type::Perspective:
                          case Projection::Type::Orthographic: {
@@ -16846,7 +16889,7 @@ index 9fae0d4..ff02b69 100644
                              instanceDrawCall.type = InstanceDrawCall::Type::IndexedTriangles;
                              triangles.indexStart = triangles.vertexTestZ ? vertexTestZFaceIndicesStart : call.meshDesc.faceIndicesStart;
                              invRatioScale = projInvRatioScale;
-@@ -1656,13 +2106,110 @@ namespace RT64 {
+@@ -1656,13 +2118,110 @@ namespace RT64 {
                              triangles.screenScale = { viewportRect.width / framebuffer.viewport.width, viewportRect.height / framebuffer.viewport.height };
                              triangles.screenOffset.x = halfPixelOffset.x + ((viewportRect.x + viewportRect.width / 2.0f) - halfViewportSize.x) / halfViewportSize.x;
                              triangles.screenOffset.y = halfPixelOffset.y + (halfViewportSize.y - (viewportRect.y + viewportRect.height / 2.0f)) / halfViewportSize.y;
@@ -16902,7 +16945,7 @@ index 9fae0d4..ff02b69 100644
 +                                triangles.screenOffset.y -= ((float(edges.y) + float(edges.w)) * 0.5f * scaleY) / halfViewportSize.y;
 +                                triangles.screenScale.x += ((float(edges.z) - float(edges.x)) * scaleX) / framebuffer.viewport.width;
 +                                triangles.screenScale.y += ((float(edges.w) - float(edges.y)) * scaleY) / framebuffer.viewport.height;
-+                            }
+                             }
 +#                       endif
 +#                       if RT64_RECT_OWN_PIXEL_GRID
 +                            // The rect's texture steps a native pixel at a time from its own first texcoords, as the RDP
@@ -16927,7 +16970,7 @@ index 9fae0d4..ff02b69 100644
 +                                    gridIndices.rectGridStepU = float(call.callDesc.rectDsdx) / 1024.0f;
 +                                    gridIndices.rectGridStepV = float(call.callDesc.rectDtdy) / 1024.0f;
 +                                }
-                             }
++                            }
 +#                       endif
 +
 +#                       if RT64_UPSCALED_RECT_LAST_TEXEL
@@ -16963,7 +17006,7 @@ index 9fae0d4..ff02b69 100644
  
                              break;
                          }
-@@ -1683,6 +2230,17 @@ namespace RT64 {
+@@ -1683,6 +2242,17 @@ namespace RT64 {
                              triangles.scissor = viewportScissorIntersection(viewportClip, triangles.scissor);
                          }
                          
@@ -16981,7 +17024,7 @@ index 9fae0d4..ff02b69 100644
                          if (triangles.vertexTestZ && usesViewport) {
                              instanceDrawCallVector[vertexTestZCallIndex].vertexTestZ.indexCount += call.callDesc.triangleCount * 3;
                              vertexTestZFaceIndicesStart += call.callDesc.triangleCount * 3;
-@@ -1749,6 +2307,16 @@ namespace RT64 {
+@@ -1749,6 +2319,16 @@ namespace RT64 {
                      rasterScene.instanceIndices.push_back(instanceIndex);
                  }
  
@@ -16998,7 +17041,7 @@ index 9fae0d4..ff02b69 100644
                  instanceDrawCallVector.push_back(instanceDrawCall);
                  globalCallIndex++;
              }
-@@ -1760,7 +2328,215 @@ namespace RT64 {
+@@ -1760,7 +2340,215 @@ namespace RT64 {
          checkRasterScene(rasterScene);
      }
  
@@ -17215,7 +17258,7 @@ index 9fae0d4..ff02b69 100644
          bool shaderViewRtEnabled = false;
          std::vector<BufferUploader::Upload> shaderUploads = {
              { renderIndicesVector.data(), { 0, renderIndicesVector.size() }, sizeof(interop::RenderIndices), RenderBufferFlag::STORAGE, { }, &renderIndicesBuffer},
-@@ -1816,8 +2592,16 @@ namespace RT64 {
+@@ -1816,8 +2604,16 @@ namespace RT64 {
          }
  #   endif
  
@@ -20824,30 +20867,32 @@ index 641f3ec..9762133 100644
          ShaderRecord videoInterfaceNearest;
          ShaderRecord videoInterfacePixel;
 diff --git a/src/render/rt64_texture_cache.cpp b/src/render/rt64_texture_cache.cpp
-index 0848f3e..0c4513b 100644
+index 0848f3e..915c9dd 100644
 --- a/src/render/rt64_texture_cache.cpp
 +++ b/src/render/rt64_texture_cache.cpp
-@@ -313,14 +313,17 @@ namespace RT64 {
+@@ -313,15 +313,13 @@ namespace RT64 {
              textureDimensions = cachedTextureDimensions[textureIndex];
          }
  
 -        // Remove the existing entry from the list if it exists.
-+        // Remove the existing entry from the list if it exists. A use is marked twice, when the state prepares the
-+        // workload and when the workload is drawn, a few workloads apart, so the entry keeps the later of the two.
-+        uint64_t accessFrame = submissionFrame;
++        // Move the texture's entry to the front of the list, where its iterator stays valid: every texture in the hash map
++        // has one, from add() until evict(). A use is marked twice, when the state prepares the workload and when the
++        // workload is drawn, a few workloads apart, so the entry keeps the later of the two.
          AccessList::iterator listIt = listIterators[textureIndex];
-         if (listIt != accessList.end()) {
-+            accessFrame = std::max(accessFrame, listIt->second);
-             accessList.erase(listIt);
-         }
- 
-         // Push a new access entry to the front of the list and store the new iterator.
+-        if (listIt != accessList.end()) {
+-            accessList.erase(listIt);
+-        }
+-
+-        // Push a new access entry to the front of the list and store the new iterator.
 -        accessList.push_front({ textureIndex, submissionFrame });
-+        accessList.push_front({ textureIndex, accessFrame });
-         listIterators[textureIndex] = accessList.begin();
+-        listIterators[textureIndex] = accessList.begin();
++        assert(listIt != accessList.end());
++        listIt->second = std::max(listIt->second, submissionFrame);
++        accessList.splice(accessList.begin(), accessList, listIt);
          return true;
      }
-@@ -397,7 +400,12 @@ namespace RT64 {
+ 
+@@ -397,7 +395,12 @@ namespace RT64 {
      }
  
      TextureCache::StreamThread::~StreamThread() {
@@ -20861,7 +20906,7 @@ index 0848f3e..0c4513b 100644
          textureCache->streamDescStackChanged.notify_all();
          thread->join();
          thread.reset(nullptr);
-@@ -479,6 +487,7 @@ namespace RT64 {
+@@ -479,6 +482,7 @@ namespace RT64 {
          uploadResourcePool = directWorker->device->createPool(poolDesc);
  
          // Create upload thread.
@@ -20869,7 +20914,7 @@ index 0848f3e..0c4513b 100644
          uploadThread = std::make_unique<std::thread>(&TextureCache::uploadThreadLoop, this);
  
          // Create streaming threads.
-@@ -494,7 +503,12 @@ namespace RT64 {
+@@ -494,7 +498,12 @@ namespace RT64 {
          streamThreads.clear();
  
          if (uploadThread != nullptr) {
@@ -20883,7 +20928,7 @@ index 0848f3e..0c4513b 100644
              uploadQueueChanged.notify_all();
              uploadThread->join();
              uploadThread.reset();
-@@ -554,10 +568,13 @@ namespace RT64 {
+@@ -554,10 +563,13 @@ namespace RT64 {
  
          dstTexture->memorySize = alignedRowPitch * height;
  
@@ -20900,7 +20945,7 @@ index 0848f3e..0c4513b 100644
  
          uint32_t alignedRowWidth = alignedRowPitch / RenderFormatSize(dstTexture->format);
          commandList->barriers(RenderBarrierStage::COPY, RenderTextureBarrier(dstTexture->texture.get(), RenderTextureLayout::COPY_DEST));
-@@ -796,6 +813,12 @@ namespace RT64 {
+@@ -796,6 +808,12 @@ namespace RT64 {
  
          // Copy each mipmap into the buffer with the correct padding applied.
          uint8_t *dstData = reinterpret_cast<uint8_t *>(dstUploadResource->map());
@@ -20913,7 +20958,7 @@ index 0848f3e..0c4513b 100644
          memset(dstData, 0, totalSize);
          for (uint32_t mip = 0; mip < desc.mipLevels; mip++) {
              uint32_t mipOffset = mipmapOffsets[mip];
-@@ -828,6 +851,12 @@ namespace RT64 {
+@@ -828,6 +846,12 @@ namespace RT64 {
  
          // Upload the entire file to the GPU to copy data from it directly.
          void *uploadData = dstUploadResource->map();
@@ -20926,7 +20971,7 @@ index 0848f3e..0c4513b 100644
          memcpy(uploadData, bytes, byteCount);
          dstUploadResource->unmap();
  
-@@ -968,8 +997,6 @@ namespace RT64 {
+@@ -968,8 +992,6 @@ namespace RT64 {
      void TextureCache::uploadThreadLoop() {
          Thread::setCurrentThreadName("RT64 Texture");
  
@@ -20935,7 +20980,7 @@ index 0848f3e..0c4513b 100644
          std::vector<TextureUpload> queueCopy;
          std::vector<TextureUpload> newQueue;
          std::vector<ReplacementResolvedPath> resolvedPathQueueCopy;
-@@ -994,7 +1021,13 @@ namespace RT64 {
+@@ -994,7 +1016,13 @@ namespace RT64 {
                  uploadQueueChanged.wait(queueLock, [this]() {
                      return !uploadThreadRunning || !uploadQueue.empty() || !resolvedPathQueue.empty() || !streamResultQueue.empty();
                  });
@@ -20949,7 +20994,7 @@ index 0848f3e..0c4513b 100644
                  if (!uploadQueue.empty()) {
                      queueCopy = uploadQueue;
                  }
-@@ -1078,9 +1111,12 @@ namespace RT64 {
+@@ -1078,9 +1106,12 @@ namespace RT64 {
                      newTexture->decodeTMEM = upload.decodeTMEM;
  
                      if (!upload.bytesTMEM.empty()) {
@@ -20964,7 +21009,7 @@ index 0848f3e..0c4513b 100644
                      }
  
                      beforeCopyBarriers.emplace_back(newTexture->tmem.get(), RenderTextureLayout::COPY_DEST);
-@@ -1407,6 +1443,9 @@ namespace RT64 {
+@@ -1407,6 +1438,9 @@ namespace RT64 {
      }
  
      void TextureCache::clearReplacementDirectories() {
@@ -20974,7 +21019,7 @@ index 0848f3e..0c4513b 100644
          // Wait for the streaming threads to be finished.
          waitForAllStreamThreads(true);
  
-@@ -1460,6 +1499,8 @@ namespace RT64 {
+@@ -1460,6 +1494,8 @@ namespace RT64 {
      }
      
      bool TextureCache::loadReplacementDirectories(const std::vector<ReplacementDirectory> &replacementDirectories) {
@@ -20983,6 +21028,43 @@ index 0848f3e..0c4513b 100644
          clearReplacementDirectories();
  
          std::unique_lock lock(textureMapMutex);
+@@ -1724,17 +1760,28 @@ namespace RT64 {
+     }
+ 
+     void TextureCache::decrementLock() {
+-        std::unique_lock lock(textureMapMutex);
+-        lockCounter--;
+-
+-        if (lockCounter == 0) {
+-            // Delete evicted textures from texture map.
+-            for (Texture *texture : textureMap.evictedTextures) {
+-                delete texture;
++        // A scene change evicts a whole scene's textures at once, and deleting one can take several driver calls. Each
++        // call only takes a share of those waiting, and deletes them once the mutex is released, so neither this thread
++        // nor the ones that look textures up wait for all of them in one frame. An evicted texture is out of the map, so
++        // nothing can find it again once no locks are active, and the ones left can wait for any later call.
++        thread_local std::vector<Texture *> texturesToDelete;
++        {
++            std::unique_lock lock(textureMapMutex);
++            lockCounter--;
++
++            if (lockCounter == 0) {
++                std::vector<Texture *> &evictedTextures = textureMap.evictedTextures;
++                const size_t deleteCount = std::min(evictedTextures.size() / 32 + 2, evictedTextures.size());
++                texturesToDelete.assign(evictedTextures.end() - deleteCount, evictedTextures.end());
++                evictedTextures.resize(evictedTextures.size() - deleteCount);
+             }
++        }
+ 
+-            textureMap.evictedTextures.clear();
++        for (Texture *texture : texturesToDelete) {
++            delete texture;
+         }
++
++        texturesToDelete.clear();
+     }
+ 
+     void TextureCache::waitForAllStreamThreads(bool clearQueueImmediately) {
 diff --git a/src/render/rt64_texture_cache.h b/src/render/rt64_texture_cache.h
 index 9131697..1ed2132 100644
 --- a/src/render/rt64_texture_cache.h
