@@ -20,7 +20,7 @@ c7a0ac4, 54e47fb, 2d2db0c, d798d28, a17b46a, 952d327, 1ac724a, 0571b69, 55cb360,
 55f42a3, e102336, 602dcd2, 9a1d37a, cf8bba7, ea78fc1, 12aa560, 84d36bd, 1d1a0ee, 3a0fdea,
 53ce431, fbf407f, a75df38, 1a688aa, db68b9d, 28e2fca, 690a188, 7b31af4, fccca93, 547f3ed, bf04670, 97c5521, a14f6f1, a5f65cb, feafb9d, 7d2a331, 04b4dd1, 09fc5c7,
 954f5a9, 850ed55, 73e28b1, 14f58c5, dbdbc66, which it turns on
-too, as Mario Party 2's desktop build does), `RT64_INTERPOLATE_SCISSORS` (rt64 2f23d96, 6d717b2, which the Mario Party
+too, as Mario Party 2's desktop build does), `RT64_INTERPOLATE_SCISSORS` (rt64 2f23d96, dd060f9, which the Mario Party
 Trinity's desktop build turns on),
 `RT64_EXPAND_SCREEN_VERTICES` (rt64 91a3cca, e81b6e4, 1682468, which it turns on too), `RT64_INTERPOLATE_SCREEN_VERTICES`
 (rt64 9ef2024, a86c053, ff78e32, which it turns on too), `RT64_TILE_COPY_TMEM_FALLBACK` (rt64 5e93849, which it turns on
@@ -2293,11 +2293,17 @@ rt64 983e3f1           a desktop build's 64 workload slots trim their framebuffe
                        Trinity, a party of 22 minutes: 441 to 499 MB held, up and down with the scene, where it was 669
                        (n64hub/mario-party-trinity-recomp#1011). A shader's compile and link release DXC's result,
                        about 7 MB over 500 shaders
-rt64 dbdbc66           RT64_INTERPOLATE_RECT_SCROLLS: a rect without a pair that lies on a picture paired at another
-                       scale pairs with the one whose edges are within two pixels of where that picture's change takes
-                       them: the arrow on Mario Party 2's speech boxes stood at its next place in the frames between,
-                       outside the box as it opened (n64hub/mario-party-trinity-recomp#977)
-rt64 6d717b2           RT64_INTERPOLATE_SCISSORS: a viewport that moved with its scissor slides too, within the same 16
+rt64 dbdbc66, 874cc7b  a rect left without a pair that lies on a picture paired at another scale pairs with the rect of
+                       the frame before whose edges are where that picture's change takes them, within two pixels, however
+                       far it moved: Mario Party 2's speech boxes open with a small arrow in the corner, which was drawn at
+                       its next place outside the box (n64hub/mario-party-trinity-recomp#977)
+rt64 db14898, a405fb7  interpolated frames are not skipped for time a frame only waited: the waits for the present queue are
+                       left out of a frame's draw time (waitForPresents()), on a page too. On a desktop, a game frame's last
+                       present left out because the plan ran ahead is settled before the sleep, not at the refresh, which the
+                       next frame then missed, and a present that waits for workloadMutex goes before the workload thread's
+                       next frame. Mario Party 2 at 120 Hz on an RTX 2070: 115 presents a second, where it was 89
+                       (n64hub/mario-party-trinity-recomp#988)
+rt64 dd060f9           RT64_INTERPOLATE_SCISSORS: a viewport that moved with its scissor slides too, within the same 16
                        pixels, by the matrix its vertices take and its clip (ProjectionProcessor::process()), and so
                        does a scissor edge placed by a gEXSetScissor origin, judged where it is drawn and not by its
                        numbers, as the game's patch may place it from another origin in the next frame. 2f23d96 left
@@ -2337,6 +2343,9 @@ rt64 6cac684           past-8bd2cf1: main merged in at 2f23d96 (a slid scissor d
                        paired at another scale)
 rt64 2d47473           past-8bd2cf1: main merged in at 64876db (a pair drawn left of the image alone)
 rt64 3682ded           past-8bd2cf1: main merged in at 983e3f1 (a desktop's workload slots trimmed)
+rt64 6d5d67d           past-8bd2cf1: main merged in at a405fb7 (interpolated frames not skipped for a wait, and a rect on a
+                       scaled picture)
+rt64 826bb94           past-8bd2cf1: main merged in at dd060f9 (a view that grows slides with its viewport)
 N64ModernRuntime       wait_for_resumed throws thread_terminated itself, not through osDestroyThread: built with
 ce47018                /EHsc (CMake's default for MSVC and clang-cl), a call to an extern "C" function is taken never
                        to throw, so clang-cl dropped _thread_func's catch around its first wait, and a thread destroyed
@@ -2446,6 +2455,12 @@ RecompFrontend f4ae4d5 A rewind's steps and a loaded state are shown: rdram_put_
                        that the game's memory was put back (rt64 2247dbe), drops the framebuffers whose RDRAM the copy
                        changed, and has the next screen shown whatever its VI registers. With Rewind held the Mario
                        Parties showed 0 to 8 new pictures a second; 52 to 60 after
+RecompFrontend 3b75029 An arrow key in the same frame as the key that opens a menu is ignored: the menu has the focus
+                       before it is shown, navigation leaves out what isn't shown, and the focused element missing from
+                       it was an exception that ended the program. Both keys reach one frame after a stall
+RecompFrontend 87b2935 An arrow key with nowhere to go among a menu's elements is ignored: where the focused element is the
+                       only one in its list, a key across the list's direction read a null element. It and 3b75029 are written as
+                       in Rush 2 Recompiled's own patch to the file, so the two merge
 N64ModernRuntime       where a timed wait ends late, no VI comes less than half a VI after the last, on a frame or on the
 eaf4276, 0123a6e       timer: one could end late on the timer's tick and the next on a frame 0-2 ms behind it, and a game
                        that looks for a sound task once a retrace started none at the second. Mario Party 3 in headless
@@ -2459,4 +2474,8 @@ N64ModernRuntime       RendererContext::rdram_put_back(), which does nothing by 
                        draws or shows, with the two framebuffers the VI shows now and next
 N64ModernRuntime       past-pfs: main merged in at 7eef8a9 (the same)
 e6b714f
+N64ModernRuntime       before a game starts, no VI until the graphics thread has taken the last one's dummy frame. Where
+ece5573                that thread was slower than the VIs the frames piled up, and a change of the settings came after them
+                       all: 17.3 s for the full screen key on a desktop whose graphics card was busy, under 1 s now.
+                       It waits at the end of the loop, clear of the lines recomps' own patches to the VI thread change
 ```
