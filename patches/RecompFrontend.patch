@@ -1,4 +1,4 @@
-RecompFrontend: https://github.com/n64hub/RecompFrontend-web f4ae4d534ff35710c6eb0a070d344e3193065841
+RecompFrontend: https://github.com/n64hub/RecompFrontend-web 87b2935cb61834d5a943cfdb3f4c98aabd143587
 on upstream b2c5c18d73054416c844486611fd2c2b9d8a4927 (tools/export_patches.sh)
 
 diff --git a/recompinput/CMakeLists.txt b/recompinput/CMakeLists.txt
@@ -1669,6 +1669,32 @@ index e99229a..d732a2b 100644
  #include "slot_map.h"
  #include "RmlUi/Core/StreamMemory.h"
  #include "RmlUi/../../Source/Core/DocumentHeader.h"
+diff --git a/recompui/src/elements/ui_document.cpp b/recompui/src/elements/ui_document.cpp
+index a60c585..5469505 100644
+--- a/recompui/src/elements/ui_document.cpp
++++ b/recompui/src/elements/ui_document.cpp
+@@ -198,7 +198,10 @@ namespace recompui {
+ 
+             int cur_element_index = get_element_index(this_element, nav_parent->nav_children);
+             if (cur_element_index == -1) {
+-                throw std::runtime_error("This should never ever ever happen. Element not found in its parent's nav children.");
++                // The nav tree is out of step with the focused element (a menu rebuilt or torn down while a direction
++                // press was queued, e.g. the launcher as the game boots). Ignore the press: throwing here ran on the
++                // present thread with nothing to catch it, so the game aborted.
++                return nullptr;
+             }
+ 
+             // Process grid navigation if retained_grid_index is valid and grid navs are different.
+@@ -308,7 +311,8 @@ namespace recompui {
+                     }
+                 }
+ 
+-                return dive_nav_from_direction(get_closest_element(original_focused_element, this_element->nav_children));
++                Element *closest = get_closest_element(original_focused_element, this_element->nav_children);
++                return closest != nullptr ? dive_nav_from_direction(closest) : nullptr;
+             }
+         }
+     };
 diff --git a/recompui/src/renderer/rt64_render_context.cpp b/recompui/src/renderer/rt64_render_context.cpp
 index a7954c7..db8f19f 100644
 --- a/recompui/src/renderer/rt64_render_context.cpp
