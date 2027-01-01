@@ -19,7 +19,7 @@ eda3964, 8314128, 21ed4b9, 97d8455, c138024, which it turns on too), `RT64_INTER
 c7a0ac4, 54e47fb, 2d2db0c, d798d28, a17b46a, 952d327, 1ac724a, 0571b69, 55cb360, c8742c7, 8868f0d,
 55f42a3, e102336, 602dcd2, 9a1d37a, cf8bba7, ea78fc1, 12aa560, 84d36bd, 1d1a0ee, 3a0fdea,
 53ce431, fbf407f, a75df38, 1a688aa, db68b9d, 28e2fca, 690a188, 7b31af4, fccca93, 547f3ed, bf04670, 97c5521, a14f6f1, a5f65cb, feafb9d, 7d2a331, 04b4dd1, 09fc5c7,
-954f5a9, 850ed55, 73e28b1, 14f58c5, dbdbc66, which it turns on
+954f5a9, 850ed55, 73e28b1, 14f58c5, dbdbc66, 6789ffc, which it turns on
 too, as Mario Party 2's desktop build does), `RT64_INTERPOLATE_SCISSORS` (rt64 2f23d96, dd060f9, which the Mario Party
 Trinity's desktop build turns on),
 `RT64_EXPAND_SCREEN_VERTICES` (rt64 91a3cca, e81b6e4, 1682468, which it turns on too), `RT64_INTERPOLATE_SCREEN_VERTICES`
@@ -2311,6 +2311,13 @@ rt64 dd060f9           RT64_INTERPOLATE_SCISSORS: a viewport that moved with its
                        growing to the whole screen, its viewport with its scissor in 4:3 and its inner edges by their
                        origins in a wide window, and the lines between the views stepped once a game frame
                        (n64hub/mario-party-trinity-recomp#978)
+rt64 6789ffc           RT64_INTERPOLATE_RECT_SCROLLS: matchRectScrolls looks for a rect's pair among the rects with the
+                       same hash of their tiles (tilesKey(), over what sameTilesIn() compares), not among all of the
+                       frame before in each of its passes, whose time grew with the square of a frame's rects. The pairs
+                       are the same: a hash's rects are looked through in the order they were drawn. A field
+                       sameTilesIn() stops comparing, or compares more loosely, has to leave the hash too. Mario Party's
+                       Memory Match opens with 300 rects a frame, which took 165 ms of every second on a desktop CPU,
+                       and takes 35 (n64hub/mario-party-trinity-recomp#1105)
 rt64 2f3b66e,          on rt64-web's branch past-8bd2cf1, for a recomp on rt64 at or past 8bd2cf1, which takes
 42bbd40                rt64-shared.patch (patches/moved.txt): upstream merged into the web at 8dea777, rt64 main at
                        d9817c6 (a5e23b0's message says what it brought: a 16-bit fill rect's coverage, #260;
@@ -2346,6 +2353,7 @@ rt64 3682ded           past-8bd2cf1: main merged in at 983e3f1 (a desktop's work
 rt64 6d5d67d           past-8bd2cf1: main merged in at a405fb7 (interpolated frames not skipped for a wait, and a rect on a
                        scaled picture)
 rt64 826bb94           past-8bd2cf1: main merged in at dd060f9 (a view that grows slides with its viewport)
+rt64 a364829           past-8bd2cf1: main merged in at 6789ffc (rects looked up by their tiles)
 N64ModernRuntime       wait_for_resumed throws thread_terminated itself, not through osDestroyThread: built with
 ce47018                /EHsc (CMake's default for MSVC and clang-cl), a call to an extern "C" function is taken never
                        to throw, so clang-cl dropped _thread_func's catch around its first wait, and a thread destroyed
