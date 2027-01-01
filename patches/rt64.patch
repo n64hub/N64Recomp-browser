@@ -1,4 +1,4 @@
-rt64: https://github.com/n64hub/rt64-web 3d991a3b2f0f862ae5572319e92a0f8bb870fe5f
+rt64: https://github.com/n64hub/rt64-web fccf57432a44c6bc1dc409940034d8057d65aa49
 on upstream 5473732a822a4423b5696e7cb18fecc425a59875 (tools/export_patches.sh)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
@@ -16712,7 +16712,7 @@ index 69a82ac..1dd31f7 100644
              dstNorm = builder.addReadWriteStructuredBuffer(9);
              dstVel = builder.addReadWriteStructuredBuffer(10);
 diff --git a/src/render/rt64_framebuffer_renderer.cpp b/src/render/rt64_framebuffer_renderer.cpp
-index 9fae0d4..599f83d 100644
+index 9fae0d4..a5de9db 100644
 --- a/src/render/rt64_framebuffer_renderer.cpp
 +++ b/src/render/rt64_framebuffer_renderer.cpp
 @@ -10,6 +10,8 @@
@@ -16787,16 +16787,10 @@ index 9fae0d4..599f83d 100644
              }
              else {
                  return coord;
-@@ -134,6 +167,72 @@ namespace RT64 {
+@@ -134,6 +167,88 @@ namespace RT64 {
          };
      }
  
-+    // Whether a pass whose scissors have this shape is fitted to the picture's aspect ratio, as one of the screen is.
-+    static bool fitsAspectRatio(float scissorRatio, float aspectRatioSource) {
-+        const float SimilarityPercentage = 0.1f; // TODO: Make more strict once VI ratios are in.
-+        return abs((scissorRatio / aspectRatioSource) - 1.0f) < SimilarityPercentage;
-+    }
-+
 +#if RT64_INTERPOLATE_SCISSORS
 +    // Slides the edges of a rect in the target's pixels to where they are in a frame drawn between the game frame before,
 +    // which had them at prev, and this one, which has them at cur. Edges that moved by the same stay as far apart.
@@ -16812,14 +16806,19 @@ index 9fae0d4..599f83d 100644
 +    }
 +
 +    // The ratio scale the frame before drew what slid by this move at, where this frame draws it at invRatioScale in a pair
-+    // fitted by aspectRatioScale: the same, but for one placed by its origins, by whether its pair was fitted then.
-+    static float invRatioScaleBefore(const GameFrameMap::WorkloadMap::ScissorShift &move, const FramebufferRenderer::DrawParams &p, float invRatioScale, float aspectRatioScale) {
++    // of this shape, fitted by aspectRatioScale: the same, but for one placed by its origins, where one of the two pairs was
++    // fitted to the picture's aspect ratio and the other not, by addFramebuffer()'s rule for one of the screen's shape.
++    static float invRatioScaleBefore(const GameFrameMap::WorkloadMap::ScissorShift &move, const FramebufferRenderer::DrawParams &p, float invRatioScale, float pairRatio, float aspectRatioScale) {
++        auto fitted = [&p](float ratio) {
++            return abs((ratio / p.aspectRatioSource) - 1.0f) < 0.1f;
++        };
++
 +        const bool stretched = (invRatioScale == 1.0f) && (aspectRatioScale != 1.0f);
-+        if ((move.prevPairRatio <= 0.0f) || stretched) {
++        if ((move.prevPairRatio <= 0.0f) || stretched || (fitted(move.prevPairRatio) == fitted(pairRatio))) {
 +            return invRatioScale;
 +        }
 +
-+        return fitsAspectRatio(move.prevPairRatio, p.aspectRatioSource) ? (p.aspectRatioSource / p.aspectRatioTarget) : 1.0f;
++        return fitted(move.prevPairRatio) ? (p.aspectRatioSource / p.aspectRatioTarget) : 1.0f;
 +    }
 +
 +    // Slides a rect by the move of a scissor, from prev to cur. The left and right edges of one placed by its origins are
@@ -16842,7 +16841,7 @@ index 9fae0d4..599f83d 100644
 +    }
 +
 +    // Slides the scissor a call is drawn under, already converted to the target's pixels, by the call's move.
-+    static void slideScissor(RenderRect &rect, const FramebufferRenderer::DrawParams &p, const DrawCall &callDesc, float invRatioScale, float aspectRatioScale, float extOriginPercentage, int32_t horizontalMisalignment) {
++    static void slideScissor(RenderRect &rect, const FramebufferRenderer::DrawParams &p, const DrawCall &callDesc, float invRatioScale, float pairRatio, float aspectRatioScale, float extOriginPercentage, int32_t horizontalMisalignment) {
 +        if ((p.scissorMoves == nullptr) || (callDesc.callIndex >= p.scissorMoves->size())) {
 +            return;
 +        }
@@ -16851,16 +16850,33 @@ index 9fae0d4..599f83d 100644
 +        const FixedRect &scissor = callDesc.scissorRect;
 +        const FixedRect prevScissor(scissor.ulx + move.edges[0], scissor.uly + move.edges[1], scissor.lrx + move.edges[2], scissor.lry + move.edges[3]);
 +        slideMoved(rect,
-+            convertFixedRect(prevScissor, p.resolutionScale, p.fbWidth, invRatioScaleBefore(move, p, invRatioScale, aspectRatioScale), extOriginPercentage, horizontalMisalignment, uint16_t(callDesc.scissorLeftOrigin + move.leftOrigin), uint16_t(callDesc.scissorRightOrigin + move.rightOrigin)),
++            convertFixedRect(prevScissor, p.resolutionScale, p.fbWidth, invRatioScaleBefore(move, p, invRatioScale, pairRatio, aspectRatioScale), extOriginPercentage, horizontalMisalignment, uint16_t(callDesc.scissorLeftOrigin + move.leftOrigin), uint16_t(callDesc.scissorRightOrigin + move.rightOrigin)),
 +            convertFixedRect(scissor, p.resolutionScale, p.fbWidth, invRatioScale, extOriginPercentage, horizontalMisalignment, callDesc.scissorLeftOrigin, callDesc.scissorRightOrigin),
 +            move, p);
++    }
++
++    // The clip of a viewport that slid is where the viewport is drawn (ProjectionProcessor::process()), on whole pixels.
++    static RenderViewport slideViewportClip(const RenderViewport &viewportClip, const FramebufferRenderer::DrawParams &p, uint32_t transformsIndex, const int16_t *viewportClipRatios, float invRatioScale, float extOriginPercentage, uint16_t viewportOrigin) {
++        const interop::RSPViewport *viewportBefore = (p.viewportMoves != nullptr) ? p.viewportMoves->viewportBefore(transformsIndex) : nullptr;
++        if (viewportBefore == nullptr) {
++            return viewportClip;
++        }
++
++        auto edges = [](const RenderViewport &v) {
++            return RenderRect(int32_t(std::lround(v.x)), int32_t(std::lround(v.y)), int32_t(std::lround(v.x + v.width)), int32_t(std::lround(v.y + v.height)));
++        };
++
++        const RenderViewport clipBefore = convertViewportRect(viewportBefore->rect(viewportClipRatios), p.resolutionScale, p.fbWidth, invRatioScale, extOriginPercentage, 0.0f, viewportOrigin, viewportOrigin);
++        RenderRect clip = edges(viewportClip);
++        slideRect(clip, edges(clipBefore), edges(viewportClip), p.curFrameWeight);
++        return RenderViewport(float(clip.left), float(clip.top), float(clip.right - clip.left), float(clip.bottom - clip.top));
 +    }
 +#endif
 +
      // RasterScene
  
      RasterScene::RasterScene() { }
-@@ -148,9 +247,13 @@ namespace RT64 {
+@@ -148,9 +263,13 @@ namespace RT64 {
          frameParams.frameCount = 0;
          frameParams.viewUbershaders = false;
          frameParams.ditherNoiseStrength = 1.0f;
@@ -16874,7 +16890,7 @@ index 9fae0d4..599f83d 100644
  
  #   if RT_ENABLED
          if (rtSupport) {
-@@ -161,6 +264,8 @@ namespace RT64 {
+@@ -161,6 +280,8 @@ namespace RT64 {
      }
  
      FramebufferRenderer::~FramebufferRenderer() {
@@ -16883,7 +16899,7 @@ index 9fae0d4..599f83d 100644
          dummyColorTargetView.reset();
          dummyDepthTargetView.reset();
          dummyColorTarget.reset();
-@@ -187,7 +292,7 @@ namespace RT64 {
+@@ -187,7 +308,7 @@ namespace RT64 {
  
          // Create dummy depth target if it hasn't been created yet.
          if (dummyDepthTarget == nullptr) {
@@ -16892,7 +16908,7 @@ index 9fae0d4..599f83d 100644
              dummyDepthTarget = worker->device->createTexture(dummyDepthDesc);
              dummyDepthTarget->setName("Framebuffer Renderer Depth Dummy");
              dummyDepthTargetView = dummyDepthTarget->createTextureView(RenderTextureViewDesc::Texture2D(dummyDepthDesc.format));
-@@ -310,12 +415,12 @@ namespace RT64 {
+@@ -310,12 +431,12 @@ namespace RT64 {
          assert(worker != nullptr);
          assert(drawBuffers != nullptr);
          
@@ -16907,7 +16923,7 @@ index 9fae0d4..599f83d 100644
              descriptorTextureVersions.clear();
              descriptorTextureGlobalVersion = 0;
              descriptorTextureReplacementMapEnabled = textureCacheReplacementMapEnabled;
-@@ -373,10 +478,36 @@ namespace RT64 {
+@@ -373,10 +494,36 @@ namespace RT64 {
  
          descCommonSet->setBuffer(descCommonSet->FrParams, frameParamsBuffer.get(), sizeof(interop::FrameParams));
          descCommonSet->setBuffer(descCommonSet->instanceRenderIndices, renderIndicesBuffer.get(), RenderBufferStructuredView(sizeof(interop::RenderIndices)));
@@ -16944,7 +16960,7 @@ index 9fae0d4..599f83d 100644
  
          // Make sure the versions vector matches the texture cache size.
          descriptorTextureVersions.resize(textureCacheSize, 0);
-@@ -473,16 +604,30 @@ namespace RT64 {
+@@ -473,16 +620,30 @@ namespace RT64 {
          interop::RasterParams rasterParams;
          RenderDescriptorSet *descRealFbSet = framebuffer.descRealFbSet->get();
          RenderDescriptorSet *descDummyFbSet = framebuffer.descDummyFbSet->get();
@@ -16977,7 +16993,7 @@ index 9fae0d4..599f83d 100644
              worker->commandList->setGraphicsDescriptorSet(depthState ? descRealFbSet : descDummyFbSet, 3);
              worker->commandList->setViewports(framebuffer.viewport);
          };
-@@ -499,12 +644,45 @@ namespace RT64 {
+@@ -499,12 +660,45 @@ namespace RT64 {
              }
          };
  
@@ -17025,7 +17041,7 @@ index 9fae0d4..599f83d 100644
              }
          };
  
-@@ -551,13 +729,14 @@ namespace RT64 {
+@@ -551,13 +745,14 @@ namespace RT64 {
                  }
  
                  // A new pass must be started if decals are required and something wrote to the depth buffer before this call.
@@ -17042,7 +17058,7 @@ index 9fae0d4..599f83d 100644
                      switchToDepthWrite();
                  }
  
-@@ -570,12 +749,70 @@ namespace RT64 {
+@@ -570,12 +765,70 @@ namespace RT64 {
                      worker->commandList->setPipeline(triangles.pipeline);
                      previousPipeline = triangles.pipeline;
                  }
@@ -17113,7 +17129,7 @@ index 9fae0d4..599f83d 100644
                  drawCallTriangles(drawCall);
  
                  // Simulate dither noise.
-@@ -594,6 +831,13 @@ namespace RT64 {
+@@ -594,6 +847,13 @@ namespace RT64 {
                      previousPipeline = nullptr;
                  }
  
@@ -17127,7 +17143,7 @@ index 9fae0d4..599f83d 100644
                  break;
              };
              case InstanceDrawCall::Type::FillRect: {
-@@ -618,7 +862,12 @@ namespace RT64 {
+@@ -618,7 +878,12 @@ namespace RT64 {
                  const interop::RSPVertexTestZCB &testZCB = drawCall.vertexTestZ;
                  switchToDepthRead();
  
@@ -17140,7 +17156,7 @@ index 9fae0d4..599f83d 100644
                  const auto &rspVertexTestZ = useMSAA ? shaderLibrary->rspVertexTestZMS : shaderLibrary->rspVertexTestZ;
                  worker->commandList->barriers(RenderBarrierStage::COMPUTE, RenderBufferBarrier(testZIndexBuffer, RenderBufferAccess::WRITE));
                  worker->commandList->setPipeline(rspVertexTestZ.pipeline.get());
-@@ -632,6 +881,55 @@ namespace RT64 {
+@@ -632,6 +897,55 @@ namespace RT64 {
                  switchToGraphicsPipeline();
                  break;
              };
@@ -17196,7 +17212,7 @@ index 9fae0d4..599f83d 100644
              default:
                  // Do nothing.
                  break;
-@@ -1335,12 +1633,22 @@ namespace RT64 {
+@@ -1335,12 +1649,22 @@ namespace RT64 {
          }
  
          Framebuffer &framebuffer = framebufferVector[framebufferCount - 1];
@@ -17221,7 +17237,7 @@ index 9fae0d4..599f83d 100644
          framebuffer.descRealFbSet->setBuffer(framebuffer.descRealFbSet->FbParams, framebuffer.paramsBuffer.get(), sizeof(interop::FramebufferParams));
          framebuffer.descRealFbSet->setTexture(framebuffer.descRealFbSet->gBackgroundColor, backgroundColorTexture, RenderTextureLayout::SHADER_READ, backgroundColorTextureView);
          framebuffer.descRealFbSet->setTexture(framebuffer.descRealFbSet->gBackgroundDepth, p.fbStorage->depthTarget->texture.get(), RenderTextureLayout::DEPTH_READ, p.fbStorage->depthTarget->textureView.get());
-@@ -1379,6 +1687,15 @@ namespace RT64 {
+@@ -1379,6 +1703,15 @@ namespace RT64 {
          const uint32_t vertexCount = drawData.vertexCount();
          const uint32_t indexCount = uint32_t(drawData.faceIndices.size());
          const uint32_t rawTriVertexCount = drawData.rawTriVertexCount();
@@ -17237,7 +17253,7 @@ index 9fae0d4..599f83d 100644
          vertexInputSlots[0] = RenderInputSlot(0, PosStride);
          vertexInputSlots[1] = RenderInputSlot(1, TcStride);
          vertexInputSlots[2] = RenderInputSlot(2, ColStride);
-@@ -1393,7 +1710,157 @@ namespace RT64 {
+@@ -1393,7 +1726,157 @@ namespace RT64 {
          testZIndexBufferView = RenderIndexBufferView(testZIndexBuffer, uint32_t(outputBuffers.testZIndexBuffer.allocatedSize), RenderFormat::R32_UINT);
  
          RasterScene rasterScene;
@@ -17395,18 +17411,7 @@ index 9fae0d4..599f83d 100644
              if (!rasterScene.instanceIndices.empty()) {
                  uint32_t sceneIndex = static_cast<uint32_t>(targetDrawCall.rasterScenes.size());
                  targetDrawCall.rasterScenes.push_back(rasterScene);
-@@ -1431,9 +1898,8 @@ namespace RT64 {
-         targetDrawCall.fbStorage = p.fbStorage;
-         targetDrawCall.sceneIndices.clear();
- 
--        const float SimilarityPercentage = 0.1f; // TODO: Make more strict once VI ratios are in.
-         const float scissorRatio = static_cast<float>(fbPair.scissorRect.width(false, true)) / static_cast<float>(fbPair.scissorRect.height(false, true));
--        const bool adjustRatio = (abs((scissorRatio / p.aspectRatioSource) - 1.0f) < SimilarityPercentage);
-+        const bool adjustRatio = fitsAspectRatio(scissorRatio, p.aspectRatioSource);
-         const float aspectRatioScale = adjustRatio ? (p.aspectRatioTarget / p.aspectRatioSource) : 1.0f;
-         InstanceDrawCall instanceDrawCall;
-         interop::RenderIndices renderIndices;
-@@ -1447,6 +1913,16 @@ namespace RT64 {
+@@ -1447,6 +1930,16 @@ namespace RT64 {
          const interop::float2 halfPixelOffset = { 1.0f / framebuffer.viewport.width, -1.0f / framebuffer.viewport.height };
          const float middleViewport = (wideWidth / 2.0f) - (originalWidth / 2.0f);
          const float extOriginPercentage = p.extAspectPercentage;
@@ -17423,29 +17428,7 @@ index 9fae0d4..599f83d 100644
          uint32_t vertexTestZFaceIndicesStart = 0;
          int32_t vertexTestZCallIndex = -1;
          RenderViewport viewportClip;
-@@ -1504,6 +1980,21 @@ namespace RT64 {
-                 }
- 
-                 viewportClip = convertViewportRect(viewport.rect(viewportClipRatios), p.resolutionScale, p.fbWidth, projInvRatioScale, extOriginPercentage, 0.0f, viewportOrigin, viewportOrigin);
-+#           if RT64_INTERPOLATE_SCISSORS
-+                // One that slid clips where it is drawn (ProjectionProcessor::process()), on whole pixels as it is above.
-+                const interop::RSPViewport *viewportBefore = (p.viewportMoves != nullptr) ? p.viewportMoves->viewportBefore(proj.transformsIndex) : nullptr;
-+                if (viewportBefore != nullptr) {
-+                    const RenderViewport clipBefore = convertViewportRect(viewportBefore->rect(viewportClipRatios), p.resolutionScale, p.fbWidth, projInvRatioScale, extOriginPercentage, 0.0f, viewportOrigin, viewportOrigin);
-+                    auto edges = [](const RenderViewport &v) {
-+                        return RenderRect(int32_t(std::lround(v.x)), int32_t(std::lround(v.y)), int32_t(std::lround(v.x + v.width)), int32_t(std::lround(v.y + v.height)));
-+                    };
-+
-+                    const RenderRect clipAfter = edges(viewportClip);
-+                    RenderRect clip = clipAfter;
-+                    slideRect(clip, edges(clipBefore), clipAfter, p.curFrameWeight);
-+                    viewportClip = RenderViewport(float(clip.left), float(clip.top), float(clip.right - clip.left), float(clip.bottom - clip.top));
-+                }
-+#           endif
-             }
- 
-             for (uint32_t d = 0; (d < proj.gameCallCount) && (globalCallIndex < p.maxGameCall); d++) {
-@@ -1608,8 +2099,28 @@ namespace RT64 {
+@@ -1608,8 +2101,28 @@ namespace RT64 {
                          triangles.shaderDesc = call.shaderDesc;
  
                          RasterShader *gpuShader = p.ubershadersOnly ? nullptr : p.rasterShaderCache->getGPUShader(call.shaderDesc);
@@ -17474,7 +17457,7 @@ index 9fae0d4..599f83d 100644
                          }
                          else {
                              const bool copyMode = (call.shaderDesc.otherMode.cycleType() == G_CYC_COPY);
-@@ -1619,7 +2130,8 @@ namespace RT64 {
+@@ -1619,7 +2132,8 @@ namespace RT64 {
                                  (call.shaderDesc.otherMode.cvgDst() == CVG_DST_WRAP) || (call.shaderDesc.otherMode.cvgDst() == CVG_DST_SAVE));
                          }
                          
@@ -17484,7 +17467,7 @@ index 9fae0d4..599f83d 100644
                          triangles.vertexTestZ = (vertexTestZCallIndex >= 0);
                          triangles.postBlendDitherNoise = false;
  
-@@ -1628,6 +2140,24 @@ namespace RT64 {
+@@ -1628,6 +2142,24 @@ namespace RT64 {
                          switch (proj.type) {
                          case Projection::Type::Perspective:
                          case Projection::Type::Orthographic: {
@@ -17509,7 +17492,7 @@ index 9fae0d4..599f83d 100644
                              instanceDrawCall.type = InstanceDrawCall::Type::IndexedTriangles;
                              triangles.indexStart = triangles.vertexTestZ ? vertexTestZFaceIndicesStart : call.meshDesc.faceIndicesStart;
                              invRatioScale = projInvRatioScale;
-@@ -1656,13 +2186,110 @@ namespace RT64 {
+@@ -1656,13 +2188,110 @@ namespace RT64 {
                              triangles.screenScale = { viewportRect.width / framebuffer.viewport.width, viewportRect.height / framebuffer.viewport.height };
                              triangles.screenOffset.x = halfPixelOffset.x + ((viewportRect.x + viewportRect.width / 2.0f) - halfViewportSize.x) / halfViewportSize.x;
                              triangles.screenOffset.y = halfPixelOffset.y + (halfViewportSize.y - (viewportRect.y + viewportRect.height / 2.0f)) / halfViewportSize.y;
@@ -17626,19 +17609,21 @@ index 9fae0d4..599f83d 100644
  
                              break;
                          }
-@@ -1680,9 +2307,29 @@ namespace RT64 {
+@@ -1680,9 +2309,31 @@ namespace RT64 {
  
                          bool usesViewport = (proj.type == Projection::Type::Perspective) || (proj.type == Projection::Type::Orthographic);
                          if (usesViewport) {
 +#                       if RT64_INTERPOLATE_SCISSORS
-+                            slideScissor(triangles.scissor, p, call.callDesc, invRatioScale, aspectRatioScale, extOriginPercentage, int32_t(horizontalMisalignment));
-+#                       endif
++                            slideScissor(triangles.scissor, p, call.callDesc, invRatioScale, scissorRatio, aspectRatioScale, extOriginPercentage, int32_t(horizontalMisalignment));
++                            triangles.scissor = viewportScissorIntersection(slideViewportClip(viewportClip, p, proj.transformsIndex, viewportClipRatios, projInvRatioScale, extOriginPercentage, viewportOrigin), triangles.scissor);
++#                       else
                              triangles.scissor = viewportScissorIntersection(viewportClip, triangles.scissor);
++#                       endif
                          }
                          
 +#                   if RT64_INTERPOLATE_SCISSORS
 +                        if (!usesViewport) {
-+                            slideScissor(triangles.scissor, p, call.callDesc, invRatioScale, aspectRatioScale, extOriginPercentage, int32_t(horizontalMisalignment));
++                            slideScissor(triangles.scissor, p, call.callDesc, invRatioScale, scissorRatio, aspectRatioScale, extOriginPercentage, int32_t(horizontalMisalignment));
 +                        }
 +#                   endif
 +
@@ -17656,7 +17641,7 @@ index 9fae0d4..599f83d 100644
                          if (triangles.vertexTestZ && usesViewport) {
                              instanceDrawCallVector[vertexTestZCallIndex].vertexTestZ.indexCount += call.callDesc.triangleCount * 3;
                              vertexTestZFaceIndicesStart += call.callDesc.triangleCount * 3;
-@@ -1690,6 +2337,34 @@ namespace RT64 {
+@@ -1690,6 +2341,34 @@ namespace RT64 {
                      }
                  }
  
@@ -17682,7 +17667,7 @@ index 9fae0d4..599f83d 100644
 +                    const bool acrossPair = (rect.ulx <= fbPair.scissorRect.ulx) && (rect.lrx >= fbPair.scissorRect.lrx);
 +                    const float invRatioScale = acrossPair ? 1.0f : (1.0f / aspectRatioScale);
 +                    slideMoved(instanceDrawCall.clearRect.rect,
-+                        convertFixedRect(prevRect, p.resolutionScale, p.fbWidth, invRatioScaleBefore(move, p, invRatioScale, aspectRatioScale), extOriginPercentage, 0, prevLeftOrigin, prevRightOrigin),
++                        convertFixedRect(prevRect, p.resolutionScale, p.fbWidth, invRatioScaleBefore(move, p, invRatioScale, scissorRatio, aspectRatioScale), extOriginPercentage, 0, prevLeftOrigin, prevRightOrigin),
 +                        convertFixedRect(rect, p.resolutionScale, p.fbWidth, invRatioScale, extOriginPercentage, 0, call.callDesc.rectLeftOrigin, call.callDesc.rectRightOrigin),
 +                        move, p);
 +                }
@@ -17691,7 +17676,7 @@ index 9fae0d4..599f83d 100644
                  // Determine to use the draw call either in the RT scene or the raster scene.
                  const uint32_t instanceIndex = static_cast<uint32_t>(instanceDrawCallVector.size());
  #           if RT_ENABLED
-@@ -1749,6 +2424,16 @@ namespace RT64 {
+@@ -1749,6 +2428,16 @@ namespace RT64 {
                      rasterScene.instanceIndices.push_back(instanceIndex);
                  }
  
@@ -17708,7 +17693,7 @@ index 9fae0d4..599f83d 100644
                  instanceDrawCallVector.push_back(instanceDrawCall);
                  globalCallIndex++;
              }
-@@ -1760,7 +2445,215 @@ namespace RT64 {
+@@ -1760,7 +2449,215 @@ namespace RT64 {
          checkRasterScene(rasterScene);
      }
  
@@ -17925,7 +17910,7 @@ index 9fae0d4..599f83d 100644
          bool shaderViewRtEnabled = false;
          std::vector<BufferUploader::Upload> shaderUploads = {
              { renderIndicesVector.data(), { 0, renderIndicesVector.size() }, sizeof(interop::RenderIndices), RenderBufferFlag::STORAGE, { }, &renderIndicesBuffer},
-@@ -1816,8 +2709,16 @@ namespace RT64 {
+@@ -1816,8 +2713,16 @@ namespace RT64 {
          }
  #   endif
  

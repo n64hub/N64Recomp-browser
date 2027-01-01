@@ -20,7 +20,7 @@ c7a0ac4, 54e47fb, 2d2db0c, d798d28, a17b46a, 952d327, 1ac724a, 0571b69, 55cb360,
 55f42a3, e102336, 602dcd2, 9a1d37a, cf8bba7, ea78fc1, 12aa560, 84d36bd, 1d1a0ee, 3a0fdea,
 53ce431, fbf407f, a75df38, 1a688aa, db68b9d, 28e2fca, 690a188, 7b31af4, fccca93, 547f3ed, bf04670, 97c5521, a14f6f1, a5f65cb, feafb9d, 7d2a331, 04b4dd1, 09fc5c7,
 954f5a9, 850ed55, 73e28b1, 14f58c5, dbdbc66, which it turns on
-too, as Mario Party 2's desktop build does), `RT64_INTERPOLATE_SCISSORS` (rt64 2f23d96, 3d991a3, which the Mario Party
+too, as Mario Party 2's desktop build does), `RT64_INTERPOLATE_SCISSORS` (rt64 2f23d96, fccf574, which the Mario Party
 Trinity's desktop build turns on),
 `RT64_EXPAND_SCREEN_VERTICES` (rt64 91a3cca, e81b6e4, 1682468, which it turns on too), `RT64_INTERPOLATE_SCREEN_VERTICES`
 (rt64 9ef2024, a86c053, ff78e32, which it turns on too), `RT64_TILE_COPY_TMEM_FALLBACK` (rt64 5e93849, which it turns on
@@ -2297,7 +2297,7 @@ rt64 dbdbc66           RT64_INTERPOLATE_RECT_SCROLLS: a rect without a pair that
                        scale pairs with the one whose edges are within two pixels of where that picture's change takes
                        them: the arrow on Mario Party 2's speech boxes stood at its next place in the frames between,
                        outside the box as it opened (n64hub/mario-party-trinity-recomp#977)
-rt64 3d991a3           RT64_INTERPOLATE_SCISSORS: a viewport that moved with its scissor slides too, within the same 16
+rt64 fccf574           RT64_INTERPOLATE_SCISSORS: a viewport that moved with its scissor slides too, within the same 16
                        pixels, by the matrix its vertices take and its clip (ProjectionProcessor::process()), and so
                        does a scissor edge placed by a gEXSetScissor origin, judged where it is drawn and not by its
                        numbers, as the game's patch may place it from another origin in the next frame. 2f23d96 left
