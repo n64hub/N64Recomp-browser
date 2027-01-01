@@ -1,4 +1,4 @@
-N64ModernRuntime: https://github.com/n64hub/N64ModernRuntime-web 7eef8a96d31d06ac7f949b2c245a5e9bd1421cd8
+N64ModernRuntime: https://github.com/n64hub/N64ModernRuntime-web ece557312106fcc1954d097d76c6066fabf66548
 on upstream cdf5abbd5026fef5c364c676e4667c45e42b6863 (tools/export_patches.sh)
 
 diff --git a/librecomp/CMakeLists.txt b/librecomp/CMakeLists.txt
@@ -22239,7 +22239,7 @@ index 0000000..be6c588
 +
 +#endif
 diff --git a/ultramodern/src/events.cpp b/ultramodern/src/events.cpp
-index 17d7a47..439de50 100644
+index 17d7a47..d6d6364 100644
 --- a/ultramodern/src/events.cpp
 +++ b/ultramodern/src/events.cpp
 @@ -17,6 +17,8 @@
@@ -22609,10 +22609,19 @@ index 17d7a47..439de50 100644
  
          // If the game has started, handle sending VI and AI events.
          if (ultramodern::is_game_started()) {
-@@ -257,16 +551,33 @@ void vi_thread_func() {
+@@ -257,16 +551,42 @@ void vi_thread_func() {
          if (events_callbacks.vi_callback != nullptr) {
              events_callbacks.vi_callback();
          }
++
++        // Before the game starts, the next VI waits until the graphics thread has taken this one's dummy frame. That thread
++        // can be slower than the VIs (a busy graphics card), and nothing else holds them back here as a game's own frames
++        // do: the frames piled up, and a change of the settings, queued behind them, came later the longer the launcher had
++        // been open (17 s after the press, in a launcher open for half a minute). It waits here, not where the frame is
++        // sent or the VI timed, so that the recomps' own patches to those lines still apply.
++        while (!ultramodern::is_game_started() && (events_context.action_queue.size_approx() != 0) && !exited) {
++            std::this_thread::sleep_for(1ms);
++        }
 +
 +        // This VI's count on the clock delay_vis() moved: the next one's time, and its count, with it.
 +        total_vis = ultramodern::vi_delay_count(total_vis);
@@ -22643,7 +22652,7 @@ index 17d7a47..439de50 100644
      uint8_t* rdram = events_context.rdram;
      std::lock_guard lock{ events_context.message_mutex };
      ultramodern::enqueue_external_message_src(events_context.dp.mq, events_context.dp.msg, false, ultramodern::EventMessageSource::Dp);
-@@ -287,6 +598,18 @@ void task_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_r
+@@ -287,6 +607,18 @@ void task_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_r
          if (task == nullptr) {
              return;
          }
@@ -22662,7 +22671,7 @@ index 17d7a47..439de50 100644
  
          if (!ultramodern::rsp::run_task(PASS_RDRAM task)) {
              fprintf(stderr, "Failed to execute task type: %" PRIu32 "\n", task->t.type);
-@@ -327,6 +650,15 @@ void ultramodern::trigger_config_action() {
+@@ -327,6 +659,15 @@ void ultramodern::trigger_config_action() {
      events_context.action_queue.enqueue(UpdateConfigAction{});
  }
  
@@ -22678,7 +22687,7 @@ index 17d7a47..439de50 100644
  std::atomic<ultramodern::renderer::SetupResult> renderer_setup_result = ultramodern::renderer::SetupResult::Success;
  std::atomic<ultramodern::renderer::GraphicsApi> renderer_chosen_api = ultramodern::renderer::GraphicsApi::Auto;
  
-@@ -361,6 +693,9 @@ void gfx_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_re
+@@ -361,6 +702,9 @@ void gfx_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_re
      while (!exited) {
          // Try to pull an action from the queue
          Action action;
@@ -22688,7 +22697,7 @@ index 17d7a47..439de50 100644
          if (events_context.action_queue.wait_dequeue_timed(action, 1ms)) {
              // Determine the action type and act on it
              if (const auto* task_action = std::get_if<SpTaskAction>(&action)) {
-@@ -383,6 +718,7 @@ void gfx_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_re
+@@ -383,6 +727,7 @@ void gfx_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_re
                  ultramodern::extensions::on_displaylist_parsed(displaylist);
                  ultramodern::extensions::on_displaylist_completed(displaylist);
                  // printf("Renderer ProcessDList time: %d us\n", static_cast<u32>(std::chrono::duration_cast<std::chrono::microseconds>(renderer_end - renderer_start).count()));
@@ -22696,7 +22705,7 @@ index 17d7a47..439de50 100644
              }
              else if (const auto* screen_update_action = std::get_if<ScreenUpdateAction>(&action)) {
                  events_context.vi.update_screen_regs = screen_update_action->regs;
-@@ -400,6 +736,16 @@ void gfx_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_re
+@@ -400,6 +745,16 @@ void gfx_thread_func(uint8_t* rdram, moodycamel::LightweightSemaphore* thread_re
              else if (const auto* dummy_workload_action = std::get_if<DummyWorkloadAction>(&action)) {
                  renderer_context->send_dummy_workload(dummy_workload_action->fb_address);
              }
@@ -22713,7 +22722,7 @@ index 17d7a47..439de50 100644
          }
      }
  
-@@ -459,9 +805,162 @@ void set_dummy_vi(bool odd) {
+@@ -459,9 +814,162 @@ void set_dummy_vi(bool odd) {
      }
  }
  

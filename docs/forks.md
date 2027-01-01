@@ -2459,4 +2459,8 @@ N64ModernRuntime       RendererContext::rdram_put_back(), which does nothing by 
                        draws or shows, with the two framebuffers the VI shows now and next
 N64ModernRuntime       past-pfs: main merged in at 7eef8a9 (the same)
 e6b714f
+N64ModernRuntime       before a game starts, no VI until the graphics thread has taken the last one's dummy frame. Where
+ece5573                that thread was slower than the VIs the frames piled up, and a change of the settings came after them
+                       all: 17.3 s for the full screen key on a desktop whose graphics card was busy, under 1 s now.
+                       It waits at the end of the loop, clear of the lines recomps' own patches to the VI thread change
 ```
