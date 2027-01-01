@@ -1,4 +1,4 @@
-RecompFrontend: https://github.com/n64hub/RecompFrontend-web f4ae4d534ff35710c6eb0a070d344e3193065841
+RecompFrontend: https://github.com/n64hub/RecompFrontend-web 3b75029b321e9122fddd37f87f7d2e9470b1f30e
 on upstream b2c5c18d73054416c844486611fd2c2b9d8a4927 (tools/export_patches.sh)
 
 diff --git a/recompinput/CMakeLists.txt b/recompinput/CMakeLists.txt
@@ -1669,6 +1669,21 @@ index e99229a..d732a2b 100644
  #include "slot_map.h"
  #include "RmlUi/Core/StreamMemory.h"
  #include "RmlUi/../../Source/Core/DocumentHeader.h"
+diff --git a/recompui/src/elements/ui_document.cpp b/recompui/src/elements/ui_document.cpp
+index a60c585..96d76eb 100644
+--- a/recompui/src/elements/ui_document.cpp
++++ b/recompui/src/elements/ui_document.cpp
+@@ -198,7 +198,9 @@ namespace recompui {
+ 
+             int cur_element_index = get_element_index(this_element, nav_parent->nav_children);
+             if (cur_element_index == -1) {
+-                throw std::runtime_error("This should never ever ever happen. Element not found in its parent's nav children.");
++                // The focused element is in a menu that isn't shown yet (build_navigation leaves those out): opened in
++                // this same frame, by a key that came with this one after a stall. The press is ignored.
++                return nullptr;
+             }
+ 
+             // Process grid navigation if retained_grid_index is valid and grid navs are different.
 diff --git a/recompui/src/renderer/rt64_render_context.cpp b/recompui/src/renderer/rt64_render_context.cpp
 index a7954c7..db8f19f 100644
 --- a/recompui/src/renderer/rt64_render_context.cpp

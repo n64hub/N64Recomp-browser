@@ -2446,6 +2446,9 @@ RecompFrontend f4ae4d5 A rewind's steps and a loaded state are shown: rdram_put_
                        that the game's memory was put back (rt64 2247dbe), drops the framebuffers whose RDRAM the copy
                        changed, and has the next screen shown whatever its VI registers. With Rewind held the Mario
                        Parties showed 0 to 8 new pictures a second; 52 to 60 after
+RecompFrontend 3b75029 An arrow key in the same frame as the key that opens a menu is ignored: the menu has the focus
+                       before it is shown, navigation leaves out what isn't shown, and the focused element missing from
+                       it was an exception that ended the program. Both keys reach one frame after a stall
 N64ModernRuntime       where a timed wait ends late, no VI comes less than half a VI after the last, on a frame or on the
 eaf4276, 0123a6e       timer: one could end late on the timer's tick and the next on a frame 0-2 ms behind it, and a game
                        that looks for a sound task once a retrace started none at the second. Mario Party 3 in headless
