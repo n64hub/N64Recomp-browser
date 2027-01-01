@@ -2286,6 +2286,13 @@ rt64 b0cdb20, 64876db  a pair of framebuffers that draws only left of the image,
                        Line and Sinker crashed so in a 4:3 window, as the S of its START came in over the picture's top
                        left corner (n64hub/mario-party-trinity-recomp#1011). 64876db keeps the lines 1080 Snowboarding,
                        Rogue Squadron and Jet Force Gemini patch as they were
+rt64 983e3f1           a desktop build's 64 workload slots trim their framebuffer pairs, projections and game calls too, as
+                       971496a does on the web, and their vertex, tile and transform lists and framebuffer copies with
+                       them (Workload::trimDrawData()), one use of a slot in 8: kept at the most any frame made them,
+                       each scene with a longer list added up to 64 times that for the rest of the run. Mario Party
+                       Trinity, a party of 22 minutes: 441 to 499 MB held, up and down with the scene, where it was 669
+                       (n64hub/mario-party-trinity-recomp#1011). A shader's compile and link release DXC's result,
+                       about 7 MB over 500 shaders
 rt64 2f3b66e,          on rt64-web's branch past-8bd2cf1, for a recomp on rt64 at or past 8bd2cf1, which takes
 42bbd40                rt64-shared.patch (patches/moved.txt): upstream merged into the web at 8dea777, rt64 main at
                        d9817c6 (a5e23b0's message says what it brought: a 16-bit fill rect's coverage, #260;
@@ -2317,6 +2324,7 @@ rt64 6d488b6           past-8bd2cf1: main merged in at 5546928 (a draw's tiles h
 rt64 6cac684           past-8bd2cf1: main merged in at 2f23d96 (a slid scissor drawn between its places, and rects
                        paired at another scale)
 rt64 2d47473           past-8bd2cf1: main merged in at 64876db (a pair drawn left of the image alone)
+rt64 3682ded           past-8bd2cf1: main merged in at 983e3f1 (a desktop's workload slots trimmed)
 N64ModernRuntime       wait_for_resumed throws thread_terminated itself, not through osDestroyThread: built with
 ce47018                /EHsc (CMake's default for MSVC and clang-cl), a call to an extern "C" function is taken never
                        to throw, so clang-cl dropped _thread_func's catch around its first wait, and a thread destroyed
