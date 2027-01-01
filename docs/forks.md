@@ -2293,6 +2293,16 @@ rt64 983e3f1           a desktop build's 64 workload slots trim their framebuffe
                        Trinity, a party of 22 minutes: 441 to 499 MB held, up and down with the scene, where it was 669
                        (n64hub/mario-party-trinity-recomp#1011). A shader's compile and link release DXC's result,
                        about 7 MB over 500 shaders
+rt64 dbdbc66, 874cc7b  a rect left without a pair that lies on a picture paired at another scale pairs with the rect of
+                       the frame before whose edges are where that picture's change takes them, within two pixels, however
+                       far it moved: Mario Party 2's speech boxes open with a small arrow in the corner, which was drawn at
+                       its next place outside the box (n64hub/mario-party-trinity-recomp#977)
+rt64 db14898, a405fb7  interpolated frames are not skipped for time a frame only waited: the waits for the present queue are
+                       left out of a frame's draw time (waitForPresents()), on a page too. On a desktop, a game frame's last
+                       present left out because the plan ran ahead is settled before the sleep, not at the refresh, which the
+                       next frame then missed, and a present that waits for workloadMutex goes before the workload thread's
+                       next frame. Mario Party 2 at 120 Hz on an RTX 2070: 115 presents a second, where it was 89
+                       (n64hub/mario-party-trinity-recomp#988)
 rt64 2f3b66e,          on rt64-web's branch past-8bd2cf1, for a recomp on rt64 at or past 8bd2cf1, which takes
 42bbd40                rt64-shared.patch (patches/moved.txt): upstream merged into the web at 8dea777, rt64 main at
                        d9817c6 (a5e23b0's message says what it brought: a 16-bit fill rect's coverage, #260;
@@ -2325,6 +2335,8 @@ rt64 6cac684           past-8bd2cf1: main merged in at 2f23d96 (a slid scissor d
                        paired at another scale)
 rt64 2d47473           past-8bd2cf1: main merged in at 64876db (a pair drawn left of the image alone)
 rt64 3682ded           past-8bd2cf1: main merged in at 983e3f1 (a desktop's workload slots trimmed)
+rt64 6d5d67d           past-8bd2cf1: main merged in at a405fb7 (interpolated frames not skipped for a wait, and a rect on a
+                       scaled picture)
 N64ModernRuntime       wait_for_resumed throws thread_terminated itself, not through osDestroyThread: built with
 ce47018                /EHsc (CMake's default for MSVC and clang-cl), a call to an extern "C" function is taken never
                        to throw, so clang-cl dropped _thread_func's catch around its first wait, and a thread destroyed
