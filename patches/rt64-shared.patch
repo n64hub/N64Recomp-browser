@@ -1,8 +1,8 @@
-rt64-shared: https://github.com/n64hub/rt64-web 6d5d67dfa3ab396cf2c52fb0dad38f40bef09e2a
+rt64-shared: https://github.com/n64hub/rt64-web 826bb9435338a58558b76d1bf7281a1bec86bf66
 on upstream 7efd61060adeef40875e2a0fc956f0238403d587 (tools/export_patches.sh)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 55b5d67..b8795c0 100644
+index 55b5d67..d2b2c9f 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -11,7 +11,46 @@ endif()
@@ -39,7 +39,7 @@ index 55b5d67..b8795c0 100644
 +option(RT64_DROP_CPU_WRITTEN_FRAMEBUFFERS "Without render to RAM, drop a framebuffer once the CPU has changed a quarter of its bytes since a display list last drew into it, as render to RAM does, so that a texture a game decodes into memory it once drew a framebuffer in is drawn from that memory, not from RT64's old picture of the framebuffer. Off unless a game turns it on, on the desktop and with Emscripten alike" OFF)
 +option(RT64_SKIP_PLACE_SWAPS "Never pair a transform with one of the game frame before at another place when both frames drew something at both places, nor one whose vertices are others than its pair's when that one's held still or had just come, so that a model the game draws at many places, in another order or with another call each frame, is not interpolated from one of its places to another, nor a block of a level that came into view from one that left it (always on with Emscripten)" OFF)
 +option(RT64_INTERPOLATE_RECT_SCROLLS "Pair a texrect with one of the game frame before that drew the same place with the same textures, and when its texture only scrolled inside it, by less than a quarter of what it spans, slide the texture there in the frames between, as a scroll on a 3D draw is; one with none there pairs with the nearest that drew the same textures at the same size less than its longer side away, and is drawn between where it stood and where it is, so that a background the game draws as 2D strips, scrolls as the camera turns and moves as it pitches (a horizon panorama) moves on every frame with the world in front of it, not a step a game frame (always on with Emscripten)" OFF)
-+option(RT64_INTERPOLATE_SCISSORS "Draw a scissor that slid between two game frames under a viewport that stayed (a split screen that opens as the line between its views comes down) between its two places in the frames between, not a step a game frame, each paired in the order its scene draws under them (always on with Emscripten)" OFF)
++option(RT64_INTERPOLATE_SCISSORS "Draw a scissor that slid between two game frames under a viewport that stayed (a split screen that opens as the line between its views comes down), or with a viewport that slid too (a view that grows to the whole screen), between its two places in the frames between, not a step a game frame, its edges or the origins that place them, each paired in the order its scene draws under them (always on with Emscripten)" OFF)
 +option(RT64_INTERPOLATE_SCREEN_VERTICES "Draw a screen position a game writes into a vertex itself (G_MODIFYVTX's XYSCREEN) between the game frame before's and its own in the frames between, paired in the order the game wrote them through each projection, so that a game that projects its own geometry (a pin's flagstick) moves on every frame with the world drawn around it, not a step a game frame (always on with Emscripten)" OFF)
 +option(RT64_TILE_COPY_TMEM_FALLBACK "Sample the texture a tile loaded into TMEM when the texcoords of the call that uses it reach past the framebuffer tile copy found for it, not an empty texture: a tile loaded from a framebuffer whose rows were drawn only in part in the list before draws black where it should draw what RAM holds (always on with Emscripten)" OFF)
 +option(RT64_REJ_WITHOUT_NEAR_CLIP "Draw what a Rej microcode (F3DLX2.Rej, F3DEX2.Rej...) sends past the near plane as a NoN one does, its depth clamped, not discard it: a Rej microcode rejects instead of clipping, and its reject box has a far plane but no near one, so the console draws it (always on with Emscripten)" OFF)
@@ -4587,7 +4587,7 @@ index 5c3c4d2..cba893c 100644
  
          uint32_t rdramUsed;
 diff --git a/src/hle/rt64_game_frame.cpp b/src/hle/rt64_game_frame.cpp
-index 87392d0..8d0a8b8 100644
+index 87392d0..a5b2b83 100644
 --- a/src/hle/rt64_game_frame.cpp
 +++ b/src/hle/rt64_game_frame.cpp
 @@ -2,6 +2,12 @@
@@ -5136,7 +5136,7 @@ index 87392d0..8d0a8b8 100644
          // Compute the difference between the screen-space position of both transforms on their respective projections.
          hlslpp::float4 prevScreenPos = hlslpp::mul(prevTransform[3], prevViewProj);
          hlslpp::float4 curScreenPos = hlslpp::mul(curTransform[3], curViewProj);
-@@ -252,25 +745,3503 @@ namespace RT64 {
+@@ -252,25 +745,3583 @@ namespace RT64 {
          return matchResult;
      }
  
@@ -5194,8 +5194,12 @@ index 87392d0..8d0a8b8 100644
 +            }
 +            else if (curProj->type != prevProj->type) {
 +                return 1e12;
-+            }
-+
+             }
+ 
+-            // We assume the workloads will be detected in the same order between frames.
+-            GameFrameMap::WorkloadMap &workloadMap = frameMap.workloads[workloads[w]];
+-            workloadMap.prevWorkloadIndex = prevFrame.workloads[w];
+-            workloadMap.mapped = true;
 +            // A camera that isn't finite (one a game draws a shadow into a texture with can have a projection of NaNs)
 +            // would make every cost after it NaN: it differs as much as cameras of two types do.
 +            const Workload &curWorkload = workloadQueue.workloads[curIndex];
@@ -5561,8 +5565,8 @@ index 87392d0..8d0a8b8 100644
 +                else if ((ta.uls != tb.uls) || (ta.ult != tb.ult) || (ta.lrs != tb.lrs) || (ta.lrt != tb.lrt)) {
 +                    return false;
 +                }
-             }
- 
++            }
++
 +            return true;
 +        };
 +
@@ -5587,7 +5591,8 @@ index 87392d0..8d0a8b8 100644
 +        auto sameRect = [&](const DrawCall &a, const DrawCall &b) {
 +            return (a.gameRect.ulx == b.gameRect.ulx) && (a.gameRect.uly == b.gameRect.uly) && sameTextures(a, b);
 +        };
-+
+ 
+-            Workload &curWorkload = workloadQueue.workloads[workloads[w]];
 +        // Moved by less than half the scissor each way: a rect that crossed half the picture in a game frame is one
 +        // gone at one edge and a look-alike come in at the other, not one rect moved. Mario Party 3's Parasol Plummet
 +        // draws its wall as strips the width of the screen and 6 rows high, the wall's texture repeating down it, and
@@ -8453,15 +8458,26 @@ index 87392d0..8d0a8b8 100644
 +    // them comes down from the top of the screen, 2 pixels of 240 a tick: at 120 Hz it held for four frames and jumped a
 +    // hundredth of the screen's height.
 +    // The scissors a scene draws under are listed in the order it first draws under each, for this frame and the one
-+    // before. Those in both hold still, and where as many are left of each, they pair in order. A view whose viewport
-+    // changed is drawn at its new one in the frames between (viewports aren't interpolated), so its scissor is left where
-+    // the game put it, and so is one with an edge that moved more than ScissorSlide: a screen that splits or joins at once,
-+    // or a cut to another layout, which has nothing between.
++    // before. Those in both hold still, and where as many are left of each, they pair in order. One with an edge that moved
++    // more than ScissorSlide is left where the game put it: a screen that splits or joins at once, or a cut to another
++    // layout, which has nothing between.
++    // A view can move whole, its viewport with its scissor: Mario Party 2's Shell Shocked ends with the winner's quarter
++    // growing over the other three to the whole screen in a second. Its viewport is then drawn between its two places as
++    // the scissor is (viewportMoves), by the same limit, so the picture in the view keeps its place inside the edges.
++    // An edge may be placed by its origin (gEXSetScissor), as a game patched for a wide window places a view's inner edge,
++    // the origin as far across the window as the edge is: it then moves by its origin, and its move takes that along.
++    // Such a patch may also place one edge in two ways, by the shape its view has: from the window's centre in a pass the
++    // renderer fits to 4:3 and from its side in one it does not, as Shell Shocked's view beside the winner's changes over
++    // early in its slide. Its numbers then leap while it is drawn a step further on, so whether the left and right edges
++    // of a scissor placed by its origins, in a viewport placed by one, slid is judged where they are drawn (slideScissor()
++    // in rt64_framebuffer_renderer.cpp), not by ScissorSlide and OriginSlide here.
 +    static void matchSceneScissors(WorkloadQueue &workloadQueue, const GameScene &curScene, const GameScene &prevScene, GameFrameMap &frameMap) {
 +        const int32_t ScissorSlide = 16 * 4;
++        const int32_t OriginSlide = G_EX_ORIGIN_RIGHT / 20; // As far across a screen 320 wide.
 +        struct SceneScissor {
 +            const DrawCall *call;
 +            const DrawData *drawData;
++            const FixedRect *pairScissor;
 +            uint32_t transformsIndex;
 +            uint32_t workloadIndex;
 +        };
@@ -8475,7 +8491,8 @@ index 87392d0..8d0a8b8 100644
 +            scissors.clear();
 +            for (const GameIndices::Projection &indices : scene.projections) {
 +                const Workload &workload = workloadQueue.workloads[indices.workloadIndex];
-+                const Projection &proj = workload.fbPairs[indices.fbPairIndex].projections[indices.projectionIndex];
++                const FramebufferPair &fbPair = workload.fbPairs[indices.fbPairIndex];
++                const Projection &proj = fbPair.projections[indices.projectionIndex];
 +                for (uint32_t c = 0; c < proj.gameCallCount; c++) {
 +                    const DrawCall &call = proj.gameCalls[c].callDesc;
 +                    if (call.scissorRect.isEmpty()) {
@@ -8487,7 +8504,7 @@ index 87392d0..8d0a8b8 100644
 +                    });
 +
 +                    if (!listed) {
-+                        scissors.emplace_back(SceneScissor{ &call, &workload.drawData, proj.transformsIndex, indices.workloadIndex });
++                        scissors.emplace_back(SceneScissor{ &call, &workload.drawData, &fbPair.scissorRect, proj.transformsIndex, indices.workloadIndex });
 +                    }
 +                }
 +            }
@@ -8500,7 +8517,7 @@ index 87392d0..8d0a8b8 100644
 +        collect(curScene, curScissors);
 +        collect(prevScene, prevScissors);
 +
-+        auto addMove = [&](const SceneScissor &scissor, const std::array<int32_t, 4> &move) {
++        auto addMove = [&](const SceneScissor &scissor, const GameFrameMap::WorkloadMap::ScissorShift &move) {
 +            GameFrameMap::WorkloadMap &workloadMap = frameMap.workloads[scissor.workloadIndex];
 +            GameFrameMap::WorkloadMap::ScissorMove scissorMove;
 +            scissorMove.rect = scissor.call->scissorRect;
@@ -8527,25 +8544,47 @@ index 87392d0..8d0a8b8 100644
 +            }
 +        }
 +
++        // How far an edge's origin moved back to the frame before's, past any limit between an edge with one and one without.
++        auto originMove = [](uint16_t prevOrigin, uint16_t curOrigin) {
++            const bool placed = (prevOrigin < G_EX_ORIGIN_NONE) && (curOrigin < G_EX_ORIGIN_NONE);
++            return (placed || (prevOrigin == curOrigin)) ? (int32_t(prevOrigin) - int32_t(curOrigin)) : int32_t(G_EX_ORIGIN_NONE);
++        };
++
 +        const bool pairs = (curLeft.size() == prevLeft.size());
 +        for (size_t i = 0; i < curLeft.size(); i++) {
-+            std::array<int32_t, 4> move = {};
++            GameFrameMap::WorkloadMap::ScissorShift move;
 +            if (pairs) {
 +                const SceneScissor &cur = curLeft[i];
 +                const SceneScissor &prev = prevLeft[i];
 +                const interop::RSPViewport &curViewport = cur.drawData->rspViewports[cur.transformsIndex];
 +                const interop::RSPViewport &prevViewport = prev.drawData->rspViewports[prev.transformsIndex];
-+                const FixedRect curView = curViewport.rect(&cur.drawData->viewportClipRatios[cur.transformsIndex * 4]);
-+                const FixedRect prevView = prevViewport.rect(&prev.drawData->viewportClipRatios[prev.transformsIndex * 4]);
-+                const bool sameView = (curView.ulx == prevView.ulx) && (curView.uly == prevView.uly) && (curView.lrx == prevView.lrx) && (curView.lry == prevView.lry) &&
-+                    (cur.drawData->viewportOrigins[cur.transformsIndex] == prev.drawData->viewportOrigins[prev.transformsIndex]);
-+                const bool sameOrigins = (cur.call->scissorLeftOrigin == prev.call->scissorLeftOrigin) && (cur.call->scissorRightOrigin == prev.call->scissorRightOrigin);
++                const FixedRect v = curViewport.rect(&cur.drawData->viewportClipRatios[cur.transformsIndex * 4]);
++                const FixedRect u = prevViewport.rect(&prev.drawData->viewportClipRatios[prev.transformsIndex * 4]);
++                const std::array<int32_t, 4> viewEdges = { u.ulx - v.ulx, u.uly - v.uly, u.lrx - v.lrx, u.lry - v.lry };
++                const uint16_t viewOrigin = cur.drawData->viewportOrigins[cur.transformsIndex];
++                const bool viewSlid = !v.isEmpty() && !u.isEmpty() && (viewOrigin == prev.drawData->viewportOrigins[prev.transformsIndex]) &&
++                    std::all_of(viewEdges.begin(), viewEdges.end(), [&](int32_t edge) { return abs(edge) <= ScissorSlide; });
++                const int32_t leftOrigin = originMove(prev.call->scissorLeftOrigin, cur.call->scissorLeftOrigin);
++                const int32_t rightOrigin = originMove(prev.call->scissorRightOrigin, cur.call->scissorRightOrigin);
++                const bool originsSlid = (abs(leftOrigin) <= OriginSlide) && (abs(rightOrigin) <= OriginSlide);
 +                const FixedRect &c = cur.call->scissorRect;
 +                const FixedRect &p = prev.call->scissorRect;
 +                const std::array<int32_t, 4> edges = { p.ulx - c.ulx, p.uly - c.uly, p.lrx - c.lrx, p.lry - c.lry };
 +                const bool slid = std::all_of(edges.begin(), edges.end(), [&](int32_t edge) { return abs(edge) <= ScissorSlide; });
-+                if (sameView && sameOrigins && slid) {
-+                    move = edges;
++                const FixedRect &prevPair = *prev.pairScissor;
++                const bool placed = (viewOrigin < G_EX_ORIGIN_NONE) && !prevPair.isEmpty() &&
++                    (cur.call->scissorLeftOrigin < G_EX_ORIGIN_NONE) && (cur.call->scissorRightOrigin < G_EX_ORIGIN_NONE) &&
++                    (prev.call->scissorLeftOrigin < G_EX_ORIGIN_NONE) && (prev.call->scissorRightOrigin < G_EX_ORIGIN_NONE);
++                const bool rowsSlid = (abs(edges[1]) <= ScissorSlide) && (abs(edges[3]) <= ScissorSlide);
++                if (viewSlid && (placed ? rowsSlid : (originsSlid && slid))) {
++                    move = { edges, leftOrigin, rightOrigin };
++                    if (placed) {
++                        move.prevPairRatio = float(prevPair.width(false, true)) / float(prevPair.height(false, true));
++                    }
++
++                    if (viewEdges != std::array<int32_t, 4>{}) {
++                        frameMap.workloads[cur.workloadIndex].scenesViewports.emplace_back(GameFrameMap::WorkloadMap::ViewportMove{ curViewport, prevViewport, viewOrigin, true });
++                    }
 +                }
 +            }
 +
@@ -8556,7 +8595,7 @@ index 87392d0..8d0a8b8 100644
 +    // Every call under a scissor that slid takes its move, whatever draws it (a HUD's rects in a view, the fill that clears
 +    // it), but for a scissor that one of the workload's scenes had slide otherwise than another.
 +    static void matchScissorMoves(const Workload &workload, GameFrameMap::WorkloadMap &workloadMap) {
-+        const std::array<int32_t, 4> still = {};
++        const GameFrameMap::WorkloadMap::ScissorShift still;
 +        if (std::none_of(workloadMap.scenesScissors.begin(), workloadMap.scenesScissors.end(), [&](const auto &scissor) { return scissor.move != still; })) {
 +            return;
 +        }
@@ -8567,7 +8606,7 @@ index 87392d0..8d0a8b8 100644
 +                const Projection &proj = fbPair.projections[p];
 +                for (uint32_t c = 0; c < proj.gameCallCount; c++) {
 +                    const DrawCall &call = proj.gameCalls[c].callDesc;
-+                    const std::array<int32_t, 4> *move = nullptr;
++                    const GameFrameMap::WorkloadMap::ScissorShift *move = nullptr;
 +                    bool agreed = true;
 +                    for (const GameFrameMap::WorkloadMap::ScissorMove &scissor : workloadMap.scenesScissors) {
 +                        if ((scissor.rect.ulx == call.scissorRect.ulx) && (scissor.rect.uly == call.scissorRect.uly) && (scissor.rect.lrx == call.scissorRect.lrx) &&
@@ -8588,6 +8627,50 @@ index 87392d0..8d0a8b8 100644
 +
 +                    workloadMap.scissorMoves[call.callIndex] = *move;
 +                }
++            }
++        }
++    }
++
++    // Every projection through a viewport that slid takes its move, whichever scene it is in (a view's 3D and what is laid
++    // over it), but for a viewport that slid from two places.
++    static void matchViewportMoves(const Workload &workload, GameFrameMap::WorkloadMap &workloadMap) {
++        if (workloadMap.scenesViewports.empty()) {
++            return;
++        }
++
++        auto sameViewport = [](const interop::RSPViewport &a, const interop::RSPViewport &b) {
++            return (float(a.scale.x) == float(b.scale.x)) && (float(a.scale.y) == float(b.scale.y)) &&
++                (float(a.translate.x) == float(b.translate.x)) && (float(a.translate.y) == float(b.translate.y));
++        };
++
++        const DrawData &drawData = workload.drawData;
++        for (uint32_t f = 0; f < workload.fbPairCount; f++) {
++            const FramebufferPair &fbPair = workload.fbPairs[f];
++            for (uint32_t p = 0; p < fbPair.projectionCount; p++) {
++                const Projection &proj = fbPair.projections[p];
++                const uint32_t t = proj.transformsIndex;
++                if (!proj.usesViewport()) {
++                    continue;
++                }
++
++                const GameFrameMap::WorkloadMap::ViewportMove *move = nullptr;
++                bool agreed = true;
++                for (const GameFrameMap::WorkloadMap::ViewportMove &viewport : workloadMap.scenesViewports) {
++                    if ((viewport.origin == drawData.viewportOrigins[t]) && sameViewport(viewport.cur, drawData.rspViewports[t])) {
++                        agreed = agreed && ((move == nullptr) || sameViewport(move->prev, viewport.prev));
++                        move = &viewport;
++                    }
++                }
++
++                if ((move == nullptr) || !agreed) {
++                    continue;
++                }
++
++                if (workloadMap.viewportMoves.size() <= t) {
++                    workloadMap.viewportMoves.resize(t + 1);
++                }
++
++                workloadMap.viewportMoves[t] = *move;
 +            }
 +        }
 +    }
@@ -8635,24 +8718,23 @@ index 87392d0..8d0a8b8 100644
 +        for (const std::pair<uint32_t, uint32_t> &drawnPair : drawnPairs) {
 +            const uint32_t curWorkloadIndex = drawnPair.first;
 +
-             // We assume the workloads will be detected in the same order between frames.
--            GameFrameMap::WorkloadMap &workloadMap = frameMap.workloads[workloads[w]];
--            workloadMap.prevWorkloadIndex = prevFrame.workloads[w];
++            // We assume the workloads will be detected in the same order between frames.
 +            GameFrameMap::WorkloadMap &workloadMap = frameMap.workloads[curWorkloadIndex];
 +            workloadMap.prevWorkloadIndex = drawnPair.second;
-             workloadMap.mapped = true;
++            workloadMap.mapped = true;
 +            workloadMap.callsJudged = 0;
 +            workloadMap.callsCut = 0;
 +            workloadMap.cameraCut = false;
 +            workloadMap.scenesScissors.clear();
 +            workloadMap.scissorMoves.clear();
- 
--            Workload &curWorkload = workloadQueue.workloads[workloads[w]];
++            workloadMap.scenesViewports.clear();
++            workloadMap.viewportMoves.clear();
++
 +            Workload &curWorkload = workloadQueue.workloads[curWorkloadIndex];
              const Workload &prevWorkload = workloadQueue.workloads[workloadMap.prevWorkloadIndex];
              workloadMap.viewProjections.clear();
              workloadMap.viewProjections.resize(curWorkload.drawData.viewProjTransforms.size());
-@@ -290,7 +4261,7 @@ namespace RT64 {
+@@ -290,7 +4341,7 @@ namespace RT64 {
              buildTransformIdMap(curWorkload, curWorkload.transformIdMap, curWorkload.transformIgnoredIds);
  
              // Retrieve the matching maps for the current and previous workload.
@@ -8661,7 +8743,7 @@ index 87392d0..8d0a8b8 100644
              const GameFrameMap::WorkloadMap *prevWorkloadMap = nullptr;
              if (prevFrame.matched && prevFrame.frameMap.workloads[workloadMap.prevWorkloadIndex].mapped) {
                  prevWorkloadMap = &prevFrame.frameMap.workloads[workloadMap.prevWorkloadIndex];
-@@ -316,7 +4287,7 @@ namespace RT64 {
+@@ -316,7 +4367,7 @@ namespace RT64 {
              }
  
              if (!modifiedBuffers.empty()) {
@@ -8670,7 +8752,7 @@ index 87392d0..8d0a8b8 100644
              }
  
              // Any transforms tagged with the empty ID will be instantly marked as used and skipped.
-@@ -343,6 +4314,14 @@ namespace RT64 {
+@@ -343,6 +4394,14 @@ namespace RT64 {
                  const hlslpp::float4x4 &curProjTransform = curWorkload.drawData.projTransforms[curProj.transformsIndex];
                  for (uint32_t j = 0; j < prevScenes.size(); j++) {
                      const GameIndices::Projection prevFirstProj = prevScenes[j].projections[0];
@@ -8685,7 +8767,7 @@ index 87392d0..8d0a8b8 100644
                      const Workload &prevWorkload = workloadQueue.workloads[prevFirstProj.workloadIndex];
                      const FramebufferPair &prevFbPair = prevWorkload.fbPairs[prevFirstProj.fbPairIndex];
                      const Projection &prevProj = prevFbPair.projections[prevFirstProj.projectionIndex];
-@@ -356,6 +4335,59 @@ namespace RT64 {
+@@ -356,6 +4415,59 @@ namespace RT64 {
              prevScenesMatched.clear();
              curScenesMatched.resize(curScenes.size());
              prevScenesMatched.resize(prevScenes.size());
@@ -8745,7 +8827,7 @@ index 87392d0..8d0a8b8 100644
              std::stable_sort(matchCandidates.begin(), matchCandidates.end());
              for (const MatchCandidate &candidate : matchCandidates) {
                  if (curScenesMatched[candidate.curIndex]) {
-@@ -375,6 +4407,54 @@ namespace RT64 {
+@@ -375,6 +4487,55 @@ namespace RT64 {
          matchScenes(perspectiveScenes, prevFrame.perspectiveScenes);
          matchScenes(orthographicScenes, prevFrame.orthographicScenes);
  
@@ -8794,13 +8876,14 @@ index 87392d0..8d0a8b8 100644
 +        matchScissors(orthographicScenes, prevFrame.orthographicScenes);
 +        for (const std::pair<uint32_t, uint32_t> &drawnPair : drawnPairs) {
 +            matchScissorMoves(workloadQueue.workloads[drawnPair.first], frameMap.workloads[drawnPair.first]);
++            matchViewportMoves(workloadQueue.workloads[drawnPair.first], frameMap.workloads[drawnPair.first]);
 +        }
 +#endif
 +
          if (!workloadsModified.empty()) {
              thread_local std::vector<BufferUploader::Upload> uploads;
              uploads.clear();
-@@ -396,6 +4476,20 @@ namespace RT64 {
+@@ -396,6 +4557,20 @@ namespace RT64 {
          else {
              velocityUploaderUsed = false;
          }
@@ -8821,7 +8904,7 @@ index 87392d0..8d0a8b8 100644
      }
  
      void GameFrame::matchScene(WorkloadQueue &workloadQueue, const GameFrame &prevFrame, const GameScene &curScene, const GameScene &prevScene, std::unordered_map<uint32_t, ModifiedBuffers> &workloadsModified, bool &tileInterpolationUsed, bool &lookAtInterpolationUsed) {
-@@ -403,8 +4497,10 @@ namespace RT64 {
+@@ -403,8 +4578,10 @@ namespace RT64 {
              return;
          }
  
@@ -8834,7 +8917,7 @@ index 87392d0..8d0a8b8 100644
          curCallHashMap.clear();
          prevCallHashMap.clear();
  
-@@ -423,6 +4519,18 @@ namespace RT64 {
+@@ -423,6 +4600,18 @@ namespace RT64 {
              firstPrevWorkloadMap = &prevFrame.frameMap.workloads[firstPrevProjIndices.workloadIndex];
          }
  
@@ -8853,7 +8936,7 @@ index 87392d0..8d0a8b8 100644
          // Build a multimap with all potential compatibilities between draw calls in the projections.
          uint32_t mappedViewProjIndex = UINT32_MAX;
          for (uint32_t p = 0; p < curScene.projections.size(); p++) {
-@@ -480,6 +4588,56 @@ namespace RT64 {
+@@ -480,6 +4669,56 @@ namespace RT64 {
                      viewProjMap.mapped = (curProjGroup.matrixId == G_EX_ID_AUTO);
                  }
  
@@ -8910,7 +8993,7 @@ index 87392d0..8d0a8b8 100644
                  if (viewProjMap.mapped) {
                      if (firstPrevWorkloadMap != nullptr) {
                          const GameFrameMap::ViewProjectionMap &prevViewProjMap = firstPrevWorkloadMap->viewProjections[prevProj.transformsIndex];
-@@ -509,70 +4667,286 @@ namespace RT64 {
+@@ -509,70 +4748,286 @@ namespace RT64 {
              buildCallHashMap(p, prevWorkload, prevProj, prevCallHashMap);
          }
  
@@ -9243,7 +9326,7 @@ index 87392d0..8d0a8b8 100644
  
          // Compute all the differences between transforms and insert them into a vector that will be sorted according to the differences.
          thread_local std::vector<MatchCandidate> matchCandidates;
-@@ -592,6 +4966,115 @@ namespace RT64 {
+@@ -592,6 +5047,115 @@ namespace RT64 {
              }
          }
  
@@ -9359,7 +9442,7 @@ index 87392d0..8d0a8b8 100644
          ModifiedBuffers modifiedBuffers;
          std::stable_sort(matchCandidates.begin(), matchCandidates.end());
          for (const MatchCandidate candidate : matchCandidates) {
-@@ -606,6 +5089,243 @@ namespace RT64 {
+@@ -606,6 +5170,243 @@ namespace RT64 {
              matchTransform(firstCurWorkload, firstPrevWorkload, firstCurWorkloadMap, firstPrevWorkloadMap, candidate.curIndex, candidate.prevIndex, modifiedBuffers);
          }
  
@@ -9603,7 +9686,7 @@ index 87392d0..8d0a8b8 100644
          if (!modifiedBuffers.empty()) {
              workloadsModified[firstCurProjIndices.workloadIndex].merge(modifiedBuffers);
          }
-@@ -669,17 +5389,160 @@ namespace RT64 {
+@@ -669,17 +5470,160 @@ namespace RT64 {
              const bool wrappedUlt = (curTile.cmt == G_TX_WRAP) && (modulo(integerUlt, curTile.maskt * 4) == modulo(expectedUlt, curTile.maskt * 4));
              const bool wrappedLrs = (curTile.cms == G_TX_WRAP) && (modulo(integerLrs, curTile.masks * 4) == modulo(expectedLrs, curTile.masks * 4));
              const bool wrappedLrt = (curTile.cmt == G_TX_WRAP) && (modulo(integerLrt, curTile.maskt * 4) == modulo(expectedLrt, curTile.maskt * 4));
@@ -9769,7 +9852,7 @@ index 87392d0..8d0a8b8 100644
          }
  
          // Check for look at matches.
-@@ -727,6 +5590,18 @@ namespace RT64 {
+@@ -727,6 +5671,18 @@ namespace RT64 {
          curTransformMap.mapped = true;
          curWorkloadMap.prevTransformsMapped[prevTransformIndex] = true;
  
@@ -9788,7 +9871,7 @@ index 87392d0..8d0a8b8 100644
          uint64_t curVertexHash = 0;
          uint64_t prevVertexHash = 0;
          uint32_t curVertexIndex = curWorkload.drawData.worldTransformVertexIndices[curTransformIndex];
-@@ -782,9 +5657,59 @@ namespace RT64 {
+@@ -782,9 +5738,59 @@ namespace RT64 {
  
              modifiedBuffers.texcoordVelocity = true;
          }
@@ -9849,7 +9932,7 @@ index 87392d0..8d0a8b8 100644
          for (uint32_t c = 0; c < proj.gameCallCount; c++) {
              const GameCall &call = proj.gameCalls[c];
              uint32_t matrixIdHash = 0;
-@@ -802,7 +5727,7 @@ namespace RT64 {
+@@ -802,7 +5808,7 @@ namespace RT64 {
                  doTileMatching = doTileMatching || (group.tileInterpolation == G_EX_COMPONENT_AUTO);
              }
  
@@ -9859,10 +9942,10 @@ index 87392d0..8d0a8b8 100644
      }
  
 diff --git a/src/hle/rt64_game_frame.h b/src/hle/rt64_game_frame.h
-index 00a72f6..39d5620 100644
+index 00a72f6..662dce0 100644
 --- a/src/hle/rt64_game_frame.h
 +++ b/src/hle/rt64_game_frame.h
-@@ -4,6 +4,8 @@
+@@ -4,8 +4,11 @@
  
  #pragma once
  
@@ -9870,8 +9953,11 @@ index 00a72f6..39d5620 100644
 +
  #include "preset/rt64_preset_scene.h"
  #include "render/rt64_buffer_uploader.h"
++#include "shared/rt64_rsp_viewport.h"
  
-@@ -47,12 +49,29 @@ namespace RT64 {
+ #include "rt64_projection.h"
+ #include "rt64_rigid_body.h"
+@@ -47,12 +50,29 @@ namespace RT64 {
              RigidBody rigidBody;
              uint32_t prevTransformIndex = 0;
              bool mapped = false;
@@ -9901,7 +9987,7 @@ index 00a72f6..39d5620 100644
          };
  
          struct TileMap {
-@@ -64,7 +83,25 @@ namespace RT64 {
+@@ -64,7 +84,25 @@ namespace RT64 {
              float prevUlt = 0;
              float prevLrs = 0;
              float prevLrt = 0;
@@ -9927,7 +10013,7 @@ index 00a72f6..39d5620 100644
          };
  
          struct LookAtMap {
-@@ -74,6 +111,31 @@ namespace RT64 {
+@@ -74,6 +112,67 @@ namespace RT64 {
          };
  
          struct WorkloadMap {
@@ -9938,16 +10024,52 @@ index 00a72f6..39d5620 100644
 +
 +            // RT64_INTERPOLATE_SCISSORS: the scissors the workload's paired scenes draw under, each with how far from where
 +            // this frame has its edges the frame before had them, in a scissor's quarter pixels (left, top, right, bottom),
-+            // and by a call's index, that move for a call under one that slid; empty past the last such call.
++            // and how far its left and right origins were, where its edges are placed by them; and by a call's index, that
++            // move for a call under one that slid; empty past the last such call. One placed by its origins has the shape
++            // (width over height) of the scissors of the framebuffer pair it was in the frame before, 0 for any other: the
++            // renderer fits a pair to 4:3 by it, and judges there whether such an edge slid, by where it is drawn.
++            struct ScissorShift {
++                std::array<int32_t, 4> edges = {};
++                int32_t leftOrigin = 0;
++                int32_t rightOrigin = 0;
++                float prevPairRatio = 0.0f;
++
++                // Whether they moved alike, whatever pair each was in.
++                bool operator==(const ScissorShift &other) const {
++                    return (edges == other.edges) && (leftOrigin == other.leftOrigin) && (rightOrigin == other.rightOrigin);
++                }
++
++                bool operator!=(const ScissorShift &other) const {
++                    return !(*this == other);
++                }
++            };
++
 +            struct ScissorMove {
 +                FixedRect rect;
 +                uint16_t leftOrigin = 0;
 +                uint16_t rightOrigin = 0;
-+                std::array<int32_t, 4> move = {};
++                ScissorShift move;
 +            };
 +
 +            std::vector<ScissorMove> scenesScissors;
-+            std::vector<std::array<int32_t, 4>> scissorMoves;
++            std::vector<ScissorShift> scissorMoves;
++
++            // And the viewports that slid with such a scissor, each with the one the frame before had in its place, and by a
++            // projection's transform index, that one for a projection through a viewport that slid; empty past the last such.
++            struct ViewportMove {
++                interop::RSPViewport cur;
++                interop::RSPViewport prev;
++                uint16_t origin = 0;
++                bool slid = false;
++            };
++
++            std::vector<ViewportMove> scenesViewports;
++            std::vector<ViewportMove> viewportMoves;
++
++            // The viewport the frame before had for a projection whose viewport slid, or null for any other.
++            const interop::RSPViewport *viewportBefore(uint32_t transformsIndex) const {
++                return ((transformsIndex < viewportMoves.size()) && viewportMoves[transformsIndex].slid) ? &viewportMoves[transformsIndex].prev : nullptr;
++            }
 +
 +            // RT64_SKIP_CAMERA_CUTS: the calls of the workload's scenes whose camera was judged for a cut (isCameraCut())
 +            // and of those whose camera cut, and whether the workload cut to another shot, the scenes that cut drawing
@@ -9959,7 +10081,7 @@ index 00a72f6..39d5620 100644
              std::vector<ViewProjectionMap> viewProjections;
              std::vector<TransformMap> transforms;
              std::vector<TileMap> tiles;
-@@ -126,9 +188,12 @@ namespace RT64 {
+@@ -126,9 +225,12 @@ namespace RT64 {
          bool isSceneCompatible(const WorkloadQueue &workloadQueue, const GameScene &scene, const GameIndices::Projection &proj);
          void set(WorkloadQueue &workloadQueue, const uint32_t *workloadIndices, uint32_t indicesCount);
          void match(RenderWorker *worker, WorkloadQueue &workloadQueue, const GameFrame &prevFrame, BufferUploader *velocityUploader, bool &velocityUploaderUsed, bool &tileInterpolationUsed, bool &lookAtInterpolationUsed);
@@ -13901,7 +14023,7 @@ index fc3a8a8..a33fc50 100644
          void resetDrawDataRanges();
          void resetRSPOutputBuffers();
 diff --git a/src/hle/rt64_workload_queue.cpp b/src/hle/rt64_workload_queue.cpp
-index d4a8dee..ed9d3e2 100644
+index d4a8dee..cab54c7 100644
 --- a/src/hle/rt64_workload_queue.cpp
 +++ b/src/hle/rt64_workload_queue.cpp
 @@ -8,6 +8,13 @@
@@ -14423,7 +14545,7 @@ index d4a8dee..ed9d3e2 100644
                  vertexProcessor->process(vertexParams);
              }
  
-@@ -419,6 +781,72 @@ namespace RT64 {
+@@ -419,6 +781,78 @@ namespace RT64 {
                      nativeColorWidth = colorImg.width;
                      nativeColorHeight = fbPair.drawColorRect.bottom(true);
  
@@ -14471,7 +14593,7 @@ index d4a8dee..ed9d3e2 100644
 +#               if RT64_INTERPOLATE_SCISSORS
 +                    // And so does a call under a scissor that slid (scissorMoves), down to where the frame before had it.
 +                    if (prevFrame.matched && curFrame.frameMap.workloads[curFrame.workloads[w]].mapped && !fbPair.viewportRect.isNull()) {
-+                        const std::vector<std::array<int32_t, 4>> &scissorMoves = curFrame.frameMap.workloads[curFrame.workloads[w]].scissorMoves;
++                        const std::vector<GameFrameMap::WorkloadMap::ScissorShift> &scissorMoves = curFrame.frameMap.workloads[curFrame.workloads[w]].scissorMoves;
 +                        for (uint32_t p = 0; (p < fbPair.projectionCount) && !scissorMoves.empty(); p++) {
 +                            const Projection &proj = fbPair.projections[p];
 +                            if (!proj.usesViewport()) {
@@ -14479,14 +14601,20 @@ index d4a8dee..ed9d3e2 100644
 +                            }
 +
 +                            const interop::RSPViewport &rspViewport = workload.drawData.rspViewports[proj.transformsIndex];
-+                            const int32_t viewBottom = rspViewport.rect(&workload.drawData.viewportClipRatios[proj.transformsIndex * 4]).bottom(true);
++                            const int16_t *viewportClipRatios = &workload.drawData.viewportClipRatios[proj.transformsIndex * 4];
++                            const interop::RSPViewport *viewportBefore = curFrame.frameMap.workloads[curFrame.workloads[w]].viewportBefore(proj.transformsIndex);
++                            int32_t viewBottom = rspViewport.rect(viewportClipRatios).bottom(true);
++                            if (viewportBefore != nullptr) {
++                                viewBottom = std::max(viewBottom, viewportBefore->rect(viewportClipRatios).bottom(true));
++                            }
++
 +                            for (uint32_t d = 0; d < proj.gameCallCount; d++) {
 +                                const DrawCall &call = proj.gameCalls[d].callDesc;
-+                                if ((call.callIndex >= scissorMoves.size()) || (scissorMoves[call.callIndex][3] <= 0)) {
++                                if ((call.callIndex >= scissorMoves.size()) || (scissorMoves[call.callIndex].edges[3] <= 0)) {
 +                                    continue;
 +                                }
 +
-+                                const FixedRect scissorBefore(0, 0, 0, call.scissorRect.lry + scissorMoves[call.callIndex][3]);
++                                const FixedRect scissorBefore(0, 0, 0, call.scissorRect.lry + scissorMoves[call.callIndex].edges[3]);
 +                                nativeColorHeight = std::max(nativeColorHeight, uint32_t(std::max(0, std::min(scissorBefore.bottom(true), viewBottom))));
 +                            }
 +                        }
@@ -14496,7 +14624,7 @@ index d4a8dee..ed9d3e2 100644
                      // When the target is much bigger than the reference height, we reduce the resolution scaling (but clamped to 1.0).
                      const uint32_t heightThreshold = (workload.viFbSize[1] > 0) ? ((workload.viFbSize[1] * 3) / 2) : 360;
                      uint32_t downsampleMultiplier = workloadConfig.downsampleMultiplier;
-@@ -537,8 +965,10 @@ namespace RT64 {
+@@ -537,8 +971,10 @@ namespace RT64 {
                          colorFb->readHeight = 0;
                      }
  
@@ -14508,7 +14636,7 @@ index d4a8dee..ed9d3e2 100644
                          if (dummyDepthTarget == nullptr) {
                              dummyDepthTarget = std::make_unique<RenderTarget>(0, Framebuffer::Type::Depth, targetManager.multisampling, targetManager.usesHDR);
                              dummyDepthTarget->setupDepth(ext.workloadGraphicsWorker, rtWidth, rtHeight);
-@@ -551,6 +981,7 @@ namespace RT64 {
+@@ -551,6 +987,7 @@ namespace RT64 {
                          if (colorTarget != nullptr) {
                              colorDepthPairs.emplace_back(colorTarget, dummyDepthTarget.get());
                          }
@@ -14516,7 +14644,7 @@ index d4a8dee..ed9d3e2 100644
                      }
                      else if (depthTarget != nullptr) {
                          if (colorTarget != nullptr) {
-@@ -575,6 +1006,10 @@ namespace RT64 {
+@@ -575,6 +1012,10 @@ namespace RT64 {
                  }
              }
  
@@ -14527,7 +14655,7 @@ index d4a8dee..ed9d3e2 100644
              for (RenderTarget *renderTarget : resizedTargets) {
                  renderFramebufferManager->destroyAllWithRenderTarget(renderTarget);
              }
-@@ -593,6 +1028,9 @@ namespace RT64 {
+@@ -593,6 +1034,9 @@ namespace RT64 {
              for (uint32_t f = 0; f < fbPairCount; f++) {
                  const FramebufferPair &fbPair = workload.fbPairs[f];
                  fbManager.performDiscards(fbPair.startFbDiscards);
@@ -14537,7 +14665,7 @@ index d4a8dee..ed9d3e2 100644
              }
              
              // Add all framebuffer pairs to the framebuffer renderer and setup the operations.
-@@ -609,7 +1047,12 @@ namespace RT64 {
+@@ -609,7 +1053,12 @@ namespace RT64 {
              for (uint32_t f = 0; f < fbPairCount; f++) {
                  const FramebufferPair &fbPair = workload.fbPairs[f];
                  if (getTargetsFromPair(f)) {
@@ -14551,7 +14679,7 @@ index d4a8dee..ed9d3e2 100644
                      FramebufferRenderer::DrawParams drawParams;
                      drawParams.worker = ext.workloadGraphicsWorker;
                      drawParams.fbStorage = &fbStorage;
-@@ -629,10 +1072,16 @@ namespace RT64 {
+@@ -629,10 +1078,17 @@ namespace RT64 {
                      drawParams.rtEnabled = workloadConfig.raytracingEnabled;
                      drawParams.submissionFrame = workload.submissionFrame;
                      drawParams.deltaTimeMs = deltaTimeMs;
@@ -14564,12 +14692,13 @@ index d4a8dee..ed9d3e2 100644
 +                    if (prevFrame.matched && curFrame.frameMap.workloads[curFrame.workloads[w]].mapped) {
 +                        drawParams.rectMoves = &curFrame.frameMap.workloads[curFrame.workloads[w]].rectMoves;
 +                        drawParams.scissorMoves = &curFrame.frameMap.workloads[curFrame.workloads[w]].scissorMoves;
++                        drawParams.viewportMoves = &curFrame.frameMap.workloads[curFrame.workloads[w]];
 +                        drawParams.curFrameWeight = curFrameWeight;
 +                    }
                      framebufferRenderer->addFramebuffer(drawParams);
                  }
                  
-@@ -695,7 +1144,7 @@ namespace RT64 {
+@@ -695,7 +1151,7 @@ namespace RT64 {
              ext.workloadGraphicsWorker->commandList->begin();
              ext.workloadGraphicsWorker->commandList->resetQueryPool(queryPool.get(), 0, 2);
              ext.workloadGraphicsWorker->commandList->writeTimestamp(queryPool.get(), 0);
@@ -14578,7 +14707,7 @@ index d4a8dee..ed9d3e2 100644
              framebufferRenderer->recordSetup(ext.workloadGraphicsWorker, bufferUploaders, processRSP ? rspProcessor.get() : nullptr, processWorldVertices ? vertexProcessor.get() : nullptr, &workload.outputBuffers, workloadConfig.raytracingEnabled);
              
              // Record all framebuffer pairs.
-@@ -800,7 +1249,7 @@ namespace RT64 {
+@@ -800,7 +1256,7 @@ namespace RT64 {
                      }
  
                      // Do the resolve if using MSAA while target override is active and we're on the correct framebuffer pair index.
@@ -14587,7 +14716,7 @@ index d4a8dee..ed9d3e2 100644
                          overrideTarget->resize(ext.workloadGraphicsWorker, colorTarget->width, colorTarget->height);
                          overrideTarget->resolveFromTarget(ext.workloadGraphicsWorker, colorTarget, ext.shaderLibrary);
                      }
-@@ -836,15 +1285,30 @@ namespace RT64 {
+@@ -836,15 +1292,30 @@ namespace RT64 {
              framebufferRenderer->waitForUploaders();
              ext.workloadGraphicsWorker->execute();
              ext.workloadGraphicsWorker->wait();
@@ -14618,7 +14747,7 @@ index d4a8dee..ed9d3e2 100644
          }
  
          if ((overrideTarget != nullptr) && !usingMSAA) {
-@@ -872,6 +1336,28 @@ namespace RT64 {
+@@ -872,6 +1343,28 @@ namespace RT64 {
          workloadIdCondition.notify_all();
      }
  
@@ -14647,7 +14776,7 @@ index d4a8dee..ed9d3e2 100644
      void WorkloadQueue::renderThreadLoop() {
          Thread::setCurrentThreadName("RT64 Workload");
  
-@@ -882,56 +1368,260 @@ namespace RT64 {
+@@ -882,56 +1375,260 @@ namespace RT64 {
          uint32_t displayRateForTicks = 0;
          int processCursor = -1;
          bool frameReduction = false;
@@ -14921,7 +15050,7 @@ index d4a8dee..ed9d3e2 100644
                          bool interpolationCandidate = fbPair.earlyPresentCandidate();
                          if (fbPair.drawColorRect.isEmpty()) {
                              continue;
-@@ -953,17 +1643,32 @@ namespace RT64 {
+@@ -953,17 +1650,32 @@ namespace RT64 {
                              continue;
                          }
  
@@ -14954,7 +15083,7 @@ index d4a8dee..ed9d3e2 100644
                  float prevFrameWeight = 0.0f;
                  float curFrameWeight = 1.0f;
                  float deltaTimeMs = 1.0f / 30.0f;
-@@ -973,6 +1678,11 @@ namespace RT64 {
+@@ -973,6 +1685,11 @@ namespace RT64 {
                  bool tileInterpolationUsed = false;
                  bool lookAtInterpolationUsed = false;
                  if (requiresFrameMatching) {
@@ -14966,7 +15095,7 @@ index d4a8dee..ed9d3e2 100644
                      matchingProfiler.reset();
                      matchingProfiler.start();
                      curFrame.match(ext.workloadGraphicsWorker, *this, prevFrame, ext.workloadVelocityUploader, velocityUploaderUsed, tileInterpolationUsed, lookAtInterpolationUsed);
-@@ -981,6 +1691,16 @@ namespace RT64 {
+@@ -981,6 +1698,16 @@ namespace RT64 {
  
                      const bool displayRateAboveOriginal = (workload.viOriginalRate > 0) && (workloadConfig.targetRate > workload.viOriginalRate);
                      generateInterpolatedFrames = !workload.paused && displayRateAboveOriginal && !interpolationTargetKey.isEmpty();
@@ -14983,7 +15112,7 @@ index d4a8dee..ed9d3e2 100644
  
                      const bool resetTicks = !generateInterpolatedFrames || (originalRateForTicks != workload.viOriginalRate) || (displayRateForTicks != workloadConfig.targetRate) || !displayRateAboveOriginal;
                      if (resetTicks) {
-@@ -995,29 +1715,32 @@ namespace RT64 {
+@@ -995,29 +1722,32 @@ namespace RT64 {
                  uint32_t displayFrames = 1;
                  if (generateInterpolatedFrames) {
                      logicalTicks += workloadConfig.targetRate;
@@ -15022,7 +15151,7 @@ index d4a8dee..ed9d3e2 100644
                      ext.sharedResources->interpolatedFramesIndex = ext.sharedResources->interpolatedFramesIndex ^ 1;
                      lastPresentId = workload.presentId;
                  }
-@@ -1025,23 +1748,54 @@ namespace RT64 {
+@@ -1025,23 +1755,54 @@ namespace RT64 {
                  // if the frame counter has never presented anything yet, as it'll only be a valid value if the previous present event actually did something.
                  else if (generateInterpolatedFrames) {
                      std::unique_lock<std::mutex> interpolatedLock(ext.sharedResources->interpolatedMutex);
@@ -15078,7 +15207,7 @@ index d4a8dee..ed9d3e2 100644
                      uint32_t previousSize = uint32_t(interpolatedTargets.size());
                      interpolatedTargets.resize(requiredFrames);
                      for (uint32_t i = previousSize; i < requiredFrames; i++) {
-@@ -1049,7 +1803,7 @@ namespace RT64 {
+@@ -1049,7 +1810,7 @@ namespace RT64 {
                      }
                  }
                  
@@ -15087,7 +15216,7 @@ index d4a8dee..ed9d3e2 100644
                  const int64_t setupTimeMicro = workloadTimer.elapsedMicroseconds();
                  const int64_t adjustedTimeWindowMicro = originalTimeMicro - setupTimeMicro;
                  const int64_t maxTimePerFrameMicro = adjustedTimeWindowMicro / displayFrames;
-@@ -1057,6 +1811,27 @@ namespace RT64 {
+@@ -1057,6 +1818,27 @@ namespace RT64 {
                  bool skipWorkloadNow = false;
                  uint32_t targetIndex = 0;
                  uint32_t framesRendered = 0;
@@ -15115,7 +15244,7 @@ index d4a8dee..ed9d3e2 100644
                  int64_t renderTimeTotalMicro = 0;
                  for (uint32_t frame = 0; (frame < displayFrames) && !skipWorkloadNow; frame++) {
                      // Evaluate if this frame should be skipped. Measure the current time and compare it to what frame is estimated should be have been rendered by now.
-@@ -1065,7 +1840,7 @@ namespace RT64 {
+@@ -1065,7 +1847,7 @@ namespace RT64 {
                          const int64_t expectedTimeMicro = frame * maxTimePerFrameMicro;
                          const int64_t measuredFrameMicro = renderTimeTotalMicro / framesRendered;
                          if ((currentTimeMicro > expectedTimeMicro) || ((currentTimeMicro + measuredFrameMicro) > adjustedTimeWindowMicro)) {
@@ -15124,7 +15253,7 @@ index d4a8dee..ed9d3e2 100644
                              skippedFrames = true;
                              continue;
                          }
-@@ -1075,20 +1850,55 @@ namespace RT64 {
+@@ -1075,20 +1857,55 @@ namespace RT64 {
                      uint32_t overrideModifier = 0;
                      if (generateInterpolatedFrames) {
                          prevFrameWeight = std::clamp((workloadConfig.targetRate + displayTicks - logicalTicks) / float(workloadConfig.targetRate), 0.0f, 1.0f);
@@ -15187,7 +15316,7 @@ index d4a8dee..ed9d3e2 100644
                                  });
                              }
  
-@@ -1096,7 +1906,7 @@ namespace RT64 {
+@@ -1096,7 +1913,7 @@ namespace RT64 {
                          }
                      }
                      else if (workload.paused) {
@@ -15196,7 +15325,7 @@ index d4a8dee..ed9d3e2 100644
                          prevFrameWeight = 1.0f - curFrameWeight;
                      }
                      else {
-@@ -1106,28 +1916,32 @@ namespace RT64 {
+@@ -1106,28 +1923,32 @@ namespace RT64 {
  
                      const bool uploadExtras = (frame == 0) && workloadConfig.raytracingEnabled;
                      if (uploadExtras) {
@@ -15238,7 +15367,7 @@ index d4a8dee..ed9d3e2 100644
  
                          {
                              std::scoped_lock<std::mutex> managerLock(ext.sharedResources->interpolatedMutex);
-@@ -1137,12 +1951,30 @@ namespace RT64 {
+@@ -1137,12 +1958,30 @@ namespace RT64 {
  
                          // Add the amount of display ticks that correspond to the remaining frames.
                          if (skipWorkloadNow) {
@@ -15270,7 +15399,7 @@ index d4a8dee..ed9d3e2 100644
                      framesRendered++;
                  }
  
-@@ -1158,8 +1990,45 @@ namespace RT64 {
+@@ -1158,8 +1997,45 @@ namespace RT64 {
  
                  threadConfigurationValidate();
  
@@ -16708,7 +16837,7 @@ index 69a82ac..1dd31f7 100644
              dstNorm = builder.addReadWriteStructuredBuffer(9);
              dstVel = builder.addReadWriteStructuredBuffer(10);
 diff --git a/src/render/rt64_framebuffer_renderer.cpp b/src/render/rt64_framebuffer_renderer.cpp
-index cb21695..8148197 100644
+index cb21695..ad35f65 100644
 --- a/src/render/rt64_framebuffer_renderer.cpp
 +++ b/src/render/rt64_framebuffer_renderer.cpp
 @@ -10,6 +10,8 @@
@@ -16783,7 +16912,7 @@ index cb21695..8148197 100644
              }
              else {
                  return coord;
-@@ -134,6 +167,36 @@ namespace RT64 {
+@@ -134,6 +167,89 @@ namespace RT64 {
          };
      }
  
@@ -16801,26 +16930,79 @@ index cb21695..8148197 100644
 +        rect.bottom += slide(prev.bottom, cur.bottom);
 +    }
 +
++    // The ratio scale the frame before drew what slid by this move at, where this frame draws it at invRatioScale in this
++    // pair, fitted by aspectRatioScale: the same, but for one placed by its origins, where one of the two pairs was
++    // fitted to the picture's aspect ratio and the other not, by addFramebuffer()'s rule for one of the screen's shape.
++    static float invRatioScaleBefore(const GameFrameMap::WorkloadMap::ScissorShift &move, const FramebufferRenderer::DrawParams &p, float invRatioScale, const FramebufferPair &fbPair, float aspectRatioScale) {
++        auto fitted = [&p](float ratio) {
++            return abs((ratio / p.aspectRatioSource) - 1.0f) < 0.1f;
++        };
++
++        const float pairRatio = static_cast<float>(fbPair.scissorRect.width(false, true)) / static_cast<float>(fbPair.scissorRect.height(false, true));
++        const bool stretched = (invRatioScale == 1.0f) && (aspectRatioScale != 1.0f);
++        if ((move.prevPairRatio <= 0.0f) || stretched || (fitted(move.prevPairRatio) == fitted(pairRatio))) {
++            return invRatioScale;
++        }
++
++        return fitted(move.prevPairRatio) ? (p.aspectRatioSource / p.aspectRatioTarget) : 1.0f;
++    }
++
++    // Slides a rect by the move of a scissor, from prev to cur. The left and right edges of one placed by its origins are
++    // judged here, where they are drawn, by the limit GameFrame's matchSceneScissors() has for any other, 16 of the
++    // screen's pixels: past the picture's side an edge is as good as on it.
++    static void slideMoved(RenderRect &rect, RenderRect prev, RenderRect cur, const GameFrameMap::WorkloadMap::ScissorShift &move, const FramebufferRenderer::DrawParams &p) {
++        if (move.prevPairRatio > 0.0f) {
++            const int32_t pictureWidth = int32_t(std::lround(p.fbWidth * p.resolutionScale.x));
++            const int32_t limit = int32_t(std::lround(16.0f * p.resolutionScale.x));
++            for (int32_t *edge : { &prev.left, &prev.right, &cur.left, &cur.right }) {
++                *edge = std::clamp(*edge, 0, pictureWidth);
++            }
++
++            if ((abs(prev.left - cur.left) > limit) || (abs(prev.right - cur.right) > limit)) {
++                return;
++            }
++        }
++
++        slideRect(rect, prev, cur, p.curFrameWeight);
++    }
++
 +    // Slides the scissor a call is drawn under, already converted to the target's pixels, by the call's move.
-+    static void slideScissor(RenderRect &rect, const FramebufferRenderer::DrawParams &p, const DrawCall &callDesc, float invRatioScale, float extOriginPercentage, int32_t horizontalMisalignment) {
++    static void slideScissor(RenderRect &rect, const FramebufferRenderer::DrawParams &p, const DrawCall &callDesc, float invRatioScale, const FramebufferPair &fbPair, float aspectRatioScale, float extOriginPercentage, int32_t horizontalMisalignment) {
 +        if ((p.scissorMoves == nullptr) || (callDesc.callIndex >= p.scissorMoves->size())) {
 +            return;
 +        }
 +
-+        const std::array<int32_t, 4> &move = (*p.scissorMoves)[callDesc.callIndex];
++        const GameFrameMap::WorkloadMap::ScissorShift &move = (*p.scissorMoves)[callDesc.callIndex];
 +        const FixedRect &scissor = callDesc.scissorRect;
-+        const FixedRect prevScissor(scissor.ulx + move[0], scissor.uly + move[1], scissor.lrx + move[2], scissor.lry + move[3]);
-+        slideRect(rect,
-+            convertFixedRect(prevScissor, p.resolutionScale, p.fbWidth, invRatioScale, extOriginPercentage, horizontalMisalignment, callDesc.scissorLeftOrigin, callDesc.scissorRightOrigin),
++        const FixedRect prevScissor(scissor.ulx + move.edges[0], scissor.uly + move.edges[1], scissor.lrx + move.edges[2], scissor.lry + move.edges[3]);
++        slideMoved(rect,
++            convertFixedRect(prevScissor, p.resolutionScale, p.fbWidth, invRatioScaleBefore(move, p, invRatioScale, fbPair, aspectRatioScale), extOriginPercentage, horizontalMisalignment, uint16_t(callDesc.scissorLeftOrigin + move.leftOrigin), uint16_t(callDesc.scissorRightOrigin + move.rightOrigin)),
 +            convertFixedRect(scissor, p.resolutionScale, p.fbWidth, invRatioScale, extOriginPercentage, horizontalMisalignment, callDesc.scissorLeftOrigin, callDesc.scissorRightOrigin),
-+            p.curFrameWeight);
++            move, p);
++    }
++
++    // The clip of a viewport that slid is where the viewport is drawn (ProjectionProcessor::process()), on whole pixels.
++    static RenderViewport slideViewportClip(const RenderViewport &viewportClip, const FramebufferRenderer::DrawParams &p, uint32_t transformsIndex, const int16_t *viewportClipRatios, float invRatioScale, float extOriginPercentage, uint16_t viewportOrigin) {
++        const interop::RSPViewport *viewportBefore = (p.viewportMoves != nullptr) ? p.viewportMoves->viewportBefore(transformsIndex) : nullptr;
++        if (viewportBefore == nullptr) {
++            return viewportClip;
++        }
++
++        auto edges = [](const RenderViewport &v) {
++            return RenderRect(int32_t(std::lround(v.x)), int32_t(std::lround(v.y)), int32_t(std::lround(v.x + v.width)), int32_t(std::lround(v.y + v.height)));
++        };
++
++        const RenderViewport clipBefore = convertViewportRect(viewportBefore->rect(viewportClipRatios), p.resolutionScale, p.fbWidth, invRatioScale, extOriginPercentage, 0.0f, viewportOrigin, viewportOrigin);
++        RenderRect clip = edges(viewportClip);
++        slideRect(clip, edges(clipBefore), edges(viewportClip), p.curFrameWeight);
++        return RenderViewport(float(clip.left), float(clip.top), float(clip.right - clip.left), float(clip.bottom - clip.top));
 +    }
 +#endif
 +
      // RasterScene
  
      RasterScene::RasterScene() { }
-@@ -148,9 +211,13 @@ namespace RT64 {
+@@ -148,9 +264,13 @@ namespace RT64 {
          frameParams.frameCount = 0;
          frameParams.viewUbershaders = false;
          frameParams.ditherNoiseStrength = 1.0f;
@@ -16834,7 +17016,7 @@ index cb21695..8148197 100644
  
  #   if RT_ENABLED
          if (rtSupport) {
-@@ -161,6 +228,8 @@ namespace RT64 {
+@@ -161,6 +281,8 @@ namespace RT64 {
      }
  
      FramebufferRenderer::~FramebufferRenderer() {
@@ -16843,7 +17025,7 @@ index cb21695..8148197 100644
          dummyColorTargetView.reset();
          dummyDepthTargetView.reset();
          dummyColorTarget.reset();
-@@ -187,7 +256,7 @@ namespace RT64 {
+@@ -187,7 +309,7 @@ namespace RT64 {
  
          // Create dummy depth target if it hasn't been created yet.
          if (dummyDepthTarget == nullptr) {
@@ -16852,7 +17034,7 @@ index cb21695..8148197 100644
              dummyDepthTarget = worker->device->createTexture(dummyDepthDesc);
              dummyDepthTarget->setName("Framebuffer Renderer Depth Dummy");
              dummyDepthTargetView = dummyDepthTarget->createTextureView(RenderTextureViewDesc::Texture2D(dummyDepthDesc.format));
-@@ -310,12 +379,12 @@ namespace RT64 {
+@@ -310,12 +432,12 @@ namespace RT64 {
          assert(worker != nullptr);
          assert(drawBuffers != nullptr);
          
@@ -16867,7 +17049,7 @@ index cb21695..8148197 100644
              descriptorTextureVersions.clear();
              descriptorTextureGlobalVersion = 0;
              descriptorTextureReplacementMapEnabled = textureCacheReplacementMapEnabled;
-@@ -373,10 +442,36 @@ namespace RT64 {
+@@ -373,10 +495,36 @@ namespace RT64 {
  
          descCommonSet->setBuffer(descCommonSet->FrParams, frameParamsBuffer.get(), sizeof(interop::FrameParams));
          descCommonSet->setBuffer(descCommonSet->instanceRenderIndices, renderIndicesBuffer.get(), RenderBufferStructuredView(sizeof(interop::RenderIndices)));
@@ -16904,7 +17086,7 @@ index cb21695..8148197 100644
  
          // Make sure the versions vector matches the texture cache size.
          descriptorTextureVersions.resize(textureCacheSize, 0);
-@@ -473,16 +568,30 @@ namespace RT64 {
+@@ -473,16 +621,30 @@ namespace RT64 {
          interop::RasterParams rasterParams;
          RenderDescriptorSet *descRealFbSet = framebuffer.descRealFbSet->get();
          RenderDescriptorSet *descDummyFbSet = framebuffer.descDummyFbSet->get();
@@ -16937,7 +17119,7 @@ index cb21695..8148197 100644
              worker->commandList->setGraphicsDescriptorSet(depthState ? descRealFbSet : descDummyFbSet, 3);
              worker->commandList->setViewports(framebuffer.viewport);
          };
-@@ -499,12 +608,45 @@ namespace RT64 {
+@@ -499,12 +661,45 @@ namespace RT64 {
              }
          };
  
@@ -16985,7 +17167,7 @@ index cb21695..8148197 100644
              }
          };
  
-@@ -551,13 +693,14 @@ namespace RT64 {
+@@ -551,13 +746,14 @@ namespace RT64 {
                  }
  
                  // A new pass must be started if decals are required and something wrote to the depth buffer before this call.
@@ -17002,7 +17184,7 @@ index cb21695..8148197 100644
                      switchToDepthWrite();
                  }
  
-@@ -570,12 +713,70 @@ namespace RT64 {
+@@ -570,12 +766,70 @@ namespace RT64 {
                      worker->commandList->setPipeline(triangles.pipeline);
                      previousPipeline = triangles.pipeline;
                  }
@@ -17073,7 +17255,7 @@ index cb21695..8148197 100644
                  drawCallTriangles(drawCall);
  
                  // Simulate dither noise.
-@@ -594,6 +795,13 @@ namespace RT64 {
+@@ -594,6 +848,13 @@ namespace RT64 {
                      previousPipeline = nullptr;
                  }
  
@@ -17087,7 +17269,7 @@ index cb21695..8148197 100644
                  break;
              };
              case InstanceDrawCall::Type::FillRect: {
-@@ -618,7 +826,12 @@ namespace RT64 {
+@@ -618,7 +879,12 @@ namespace RT64 {
                  const interop::RSPVertexTestZCB &testZCB = drawCall.vertexTestZ;
                  switchToDepthRead();
  
@@ -17100,7 +17282,7 @@ index cb21695..8148197 100644
                  const auto &rspVertexTestZ = useMSAA ? shaderLibrary->rspVertexTestZMS : shaderLibrary->rspVertexTestZ;
                  worker->commandList->barriers(RenderBarrierStage::COMPUTE, RenderBufferBarrier(testZIndexBuffer, RenderBufferAccess::WRITE));
                  worker->commandList->setPipeline(rspVertexTestZ.pipeline.get());
-@@ -632,6 +845,55 @@ namespace RT64 {
+@@ -632,6 +898,55 @@ namespace RT64 {
                  switchToGraphicsPipeline();
                  break;
              };
@@ -17156,7 +17338,7 @@ index cb21695..8148197 100644
              default:
                  // Do nothing.
                  break;
-@@ -1335,12 +1597,22 @@ namespace RT64 {
+@@ -1335,12 +1650,22 @@ namespace RT64 {
          }
  
          Framebuffer &framebuffer = framebufferVector[framebufferCount - 1];
@@ -17181,7 +17363,7 @@ index cb21695..8148197 100644
          framebuffer.descRealFbSet->setBuffer(framebuffer.descRealFbSet->FbParams, framebuffer.paramsBuffer.get(), sizeof(interop::FramebufferParams));
          framebuffer.descRealFbSet->setTexture(framebuffer.descRealFbSet->gBackgroundColor, backgroundColorTexture, RenderTextureLayout::SHADER_READ, backgroundColorTextureView);
          framebuffer.descRealFbSet->setTexture(framebuffer.descRealFbSet->gBackgroundDepth, p.fbStorage->depthTarget->texture.get(), RenderTextureLayout::DEPTH_READ, p.fbStorage->depthTarget->textureView.get());
-@@ -1379,6 +1651,15 @@ namespace RT64 {
+@@ -1379,6 +1704,15 @@ namespace RT64 {
          const uint32_t vertexCount = drawData.vertexCount();
          const uint32_t indexCount = uint32_t(drawData.faceIndices.size());
          const uint32_t rawTriVertexCount = drawData.rawTriVertexCount();
@@ -17197,7 +17379,7 @@ index cb21695..8148197 100644
          vertexInputSlots[0] = RenderInputSlot(0, PosStride);
          vertexInputSlots[1] = RenderInputSlot(1, TcStride);
          vertexInputSlots[2] = RenderInputSlot(2, ColStride);
-@@ -1393,7 +1674,157 @@ namespace RT64 {
+@@ -1393,7 +1727,157 @@ namespace RT64 {
          testZIndexBufferView = RenderIndexBufferView(testZIndexBuffer, uint32_t(outputBuffers.testZIndexBuffer.allocatedSize), RenderFormat::R32_UINT);
  
          RasterScene rasterScene;
@@ -17355,7 +17537,7 @@ index cb21695..8148197 100644
              if (!rasterScene.instanceIndices.empty()) {
                  uint32_t sceneIndex = static_cast<uint32_t>(targetDrawCall.rasterScenes.size());
                  targetDrawCall.rasterScenes.push_back(rasterScene);
-@@ -1443,6 +1874,16 @@ namespace RT64 {
+@@ -1443,6 +1927,16 @@ namespace RT64 {
  
          const interop::float2 halfViewportSize = { framebuffer.viewport.width / 2.0f, framebuffer.viewport.height / 2.0f };
          const interop::float2 halfPixelOffset = { 1.0f / framebuffer.viewport.width, -1.0f / framebuffer.viewport.height };
@@ -17372,7 +17554,7 @@ index cb21695..8148197 100644
          uint32_t vertexTestZFaceIndicesStart = 0;
          int32_t vertexTestZCallIndex = -1;
          RenderViewport viewportClip;
-@@ -1621,8 +2062,28 @@ namespace RT64 {
+@@ -1621,8 +2115,28 @@ namespace RT64 {
                          triangles.shaderDesc = call.shaderDesc;
  
                          RasterShader *gpuShader = p.ubershadersOnly ? nullptr : p.rasterShaderCache->getGPUShader(call.shaderDesc);
@@ -17401,7 +17583,7 @@ index cb21695..8148197 100644
                          }
                          else {
                              const bool copyMode = (call.shaderDesc.otherMode.cycleType() == G_CYC_COPY);
-@@ -1632,7 +2093,8 @@ namespace RT64 {
+@@ -1632,7 +2146,8 @@ namespace RT64 {
                                  (call.shaderDesc.otherMode.cvgDst() == CVG_DST_WRAP) || (call.shaderDesc.otherMode.cvgDst() == CVG_DST_SAVE));
                          }
                          
@@ -17411,7 +17593,7 @@ index cb21695..8148197 100644
                          triangles.vertexTestZ = (vertexTestZCallIndex >= 0);
                          triangles.postBlendDitherNoise = false;
  
-@@ -1641,6 +2103,24 @@ namespace RT64 {
+@@ -1641,6 +2156,24 @@ namespace RT64 {
                          switch (proj.type) {
                          case Projection::Type::Perspective:
                          case Projection::Type::Orthographic: {
@@ -17436,7 +17618,7 @@ index cb21695..8148197 100644
                              instanceDrawCall.type = InstanceDrawCall::Type::IndexedTriangles;
                              triangles.indexStart = triangles.vertexTestZ ? vertexTestZFaceIndicesStart : call.meshDesc.faceIndicesStart;
                              invRatioScale = projInvRatioScale;
-@@ -1669,13 +2149,110 @@ namespace RT64 {
+@@ -1669,13 +2202,110 @@ namespace RT64 {
                              triangles.screenScale = { viewportRect.width / framebuffer.viewport.width, viewportRect.height / framebuffer.viewport.height };
                              triangles.screenOffset.x = halfPixelOffset.x + ((viewportRect.x + viewportRect.width / 2.0f) - halfViewportSize.x) / halfViewportSize.x;
                              triangles.screenOffset.y = halfPixelOffset.y + (halfViewportSize.y - (viewportRect.y + viewportRect.height / 2.0f)) / halfViewportSize.y;
@@ -17465,7 +17647,7 @@ index cb21695..8148197 100644
 +                                triangles.screenOffset.y -= ((edgeT + edgeB) * 0.5f * scaleY) / halfViewportSize.y;
 +                                triangles.screenScale.x += ((edgeR - edgeL) * scaleX) / framebuffer.viewport.width;
 +                                triangles.screenScale.y += ((edgeB - edgeT) * scaleY) / framebuffer.viewport.height;
-                             }
++                            }
 +#                       endif
 +#                       if RT64_INTERPOLATE_RECT_SCROLLS
 +                            // A rect the game frame before drew elsewhere with the same textures has each edge drawn between
@@ -17548,24 +17730,26 @@ index cb21695..8148197 100644
 +                                indices.rectTexelMinV = std::min(rectTc[1], lastV);
 +                                indices.rectTexelMaxU = std::max(rectTc[0], lastU);
 +                                indices.rectTexelMaxV = std::max(rectTc[1], lastV);
-+                            }
+                             }
 +#                       endif
  
                              break;
                          }
-@@ -1705,9 +2282,29 @@ namespace RT64 {
+@@ -1705,9 +2335,31 @@ namespace RT64 {
  
                          bool usesViewport = (proj.type == Projection::Type::Perspective) || (proj.type == Projection::Type::Orthographic);
                          if (usesViewport) {
 +#                       if RT64_INTERPOLATE_SCISSORS
-+                            slideScissor(triangles.scissor, p, call.callDesc, invRatioScale, extOriginPercentage, int32_t(horizontalMisalignment));
-+#                       endif
++                            slideScissor(triangles.scissor, p, call.callDesc, invRatioScale, fbPair, aspectRatioScale, extOriginPercentage, int32_t(horizontalMisalignment));
++                            triangles.scissor = viewportScissorIntersection(slideViewportClip(viewportClip, p, proj.transformsIndex, viewportClipRatios, projInvRatioScale, extOriginPercentage, viewportOrigin), triangles.scissor);
++#                       else
                              triangles.scissor = viewportScissorIntersection(viewportClip, triangles.scissor);
++#                       endif
                          }
                          
 +#                   if RT64_INTERPOLATE_SCISSORS
 +                        if (!usesViewport) {
-+                            slideScissor(triangles.scissor, p, call.callDesc, invRatioScale, extOriginPercentage, int32_t(horizontalMisalignment));
++                            slideScissor(triangles.scissor, p, call.callDesc, invRatioScale, fbPair, aspectRatioScale, extOriginPercentage, int32_t(horizontalMisalignment));
 +                        }
 +#                   endif
 +
@@ -17583,36 +17767,42 @@ index cb21695..8148197 100644
                          if (triangles.vertexTestZ && usesViewport) {
                              instanceDrawCallVector[vertexTestZCallIndex].vertexTestZ.indexCount += call.callDesc.triangleCount * 3;
                              vertexTestZFaceIndicesStart += call.callDesc.triangleCount * 3;
-@@ -1715,6 +2312,28 @@ namespace RT64 {
+@@ -1715,6 +2367,34 @@ namespace RT64 {
                      }
                  }
  
 +#           if RT64_INTERPOLATE_SCISSORS
 +                // A fill isn't cut by its scissor here, so each edge of it on (or a pixel from) one that slid moves with it.
 +                if ((instanceDrawCall.type == InstanceDrawCall::Type::FillRect) && (p.scissorMoves != nullptr) && (call.callDesc.callIndex < p.scissorMoves->size())) {
-+                    const std::array<int32_t, 4> &move = (*p.scissorMoves)[call.callDesc.callIndex];
++                    const GameFrameMap::WorkloadMap::ScissorShift &move = (*p.scissorMoves)[call.callDesc.callIndex];
 +                    const FixedRect &scissor = call.callDesc.scissorRect;
 +                    const FixedRect &rect = call.callDesc.rect;
 +                    FixedRect prevRect = rect;
-+                    prevRect.ulx += (abs(rect.ulx - scissor.ulx) <= 4) ? move[0] : 0;
-+                    prevRect.uly += (abs(rect.uly - scissor.uly) <= 4) ? move[1] : 0;
-+                    prevRect.lrx += (abs(rect.lrx - scissor.lrx) <= 4) ? move[2] : 0;
-+                    prevRect.lry += (abs(rect.lry - scissor.lry) <= 4) ? move[3] : 0;
++                    prevRect.ulx += (abs(rect.ulx - scissor.ulx) <= 4) ? move.edges[0] : 0;
++                    prevRect.uly += (abs(rect.uly - scissor.uly) <= 4) ? move.edges[1] : 0;
++                    prevRect.lrx += (abs(rect.lrx - scissor.lrx) <= 4) ? move.edges[2] : 0;
++                    prevRect.lry += (abs(rect.lry - scissor.lry) <= 4) ? move.edges[3] : 0;
++
++                    // And with its origin, where the fill's edge is placed by the same one.
++                    const bool leftPlaced = (abs(rect.ulx - scissor.ulx) <= 4) && (call.callDesc.rectLeftOrigin == call.callDesc.scissorLeftOrigin);
++                    const bool rightPlaced = (abs(rect.lrx - scissor.lrx) <= 4) && (call.callDesc.rectRightOrigin == call.callDesc.scissorRightOrigin);
++                    const uint16_t prevLeftOrigin = uint16_t(call.callDesc.rectLeftOrigin + (leftPlaced ? move.leftOrigin : 0));
++                    const uint16_t prevRightOrigin = uint16_t(call.callDesc.rectRightOrigin + (rightPlaced ? move.rightOrigin : 0));
 +
 +                    // At the ratio the fill was placed at above.
 +                    const bool acrossPair = (rect.ulx <= fbPair.scissorRect.ulx) && (rect.lrx >= fbPair.scissorRect.lrx);
 +                    const float invRatioScale = acrossPair ? 1.0f : (1.0f / aspectRatioScale);
-+                    slideRect(instanceDrawCall.clearRect.rect,
-+                        convertFixedRect(prevRect, p.resolutionScale, p.fbWidth, invRatioScale, extOriginPercentage, 0, call.callDesc.rectLeftOrigin, call.callDesc.rectRightOrigin),
++                    slideMoved(instanceDrawCall.clearRect.rect,
++                        convertFixedRect(prevRect, p.resolutionScale, p.fbWidth, invRatioScaleBefore(move, p, invRatioScale, fbPair, aspectRatioScale), extOriginPercentage, 0, prevLeftOrigin, prevRightOrigin),
 +                        convertFixedRect(rect, p.resolutionScale, p.fbWidth, invRatioScale, extOriginPercentage, 0, call.callDesc.rectLeftOrigin, call.callDesc.rectRightOrigin),
-+                        p.curFrameWeight);
++                        move, p);
 +                }
 +#           endif
 +
                  // Determine to use the draw call either in the RT scene or the raster scene.
                  const uint32_t instanceIndex = static_cast<uint32_t>(instanceDrawCallVector.size());
  #           if RT_ENABLED
-@@ -1774,6 +2393,16 @@ namespace RT64 {
+@@ -1774,6 +2454,16 @@ namespace RT64 {
                      rasterScene.instanceIndices.push_back(instanceIndex);
                  }
  
@@ -17629,7 +17819,7 @@ index cb21695..8148197 100644
                  instanceDrawCallVector.push_back(instanceDrawCall);
                  globalCallIndex++;
              }
-@@ -1785,7 +2414,215 @@ namespace RT64 {
+@@ -1785,7 +2475,215 @@ namespace RT64 {
          checkRasterScene(rasterScene);
      }
  
@@ -17846,7 +18036,7 @@ index cb21695..8148197 100644
          bool shaderViewRtEnabled = false;
          std::vector<BufferUploader::Upload> shaderUploads = {
              { renderIndicesVector.data(), { 0, renderIndicesVector.size() }, sizeof(interop::RenderIndices), RenderBufferFlag::STORAGE, { }, &renderIndicesBuffer},
-@@ -1841,8 +2678,16 @@ namespace RT64 {
+@@ -1841,8 +2739,16 @@ namespace RT64 {
          }
  #   endif
  
@@ -17864,10 +18054,18 @@ index cb21695..8148197 100644
  
      void FramebufferRenderer::advanceFrame(bool rtEnabled) {
 diff --git a/src/render/rt64_framebuffer_renderer.h b/src/render/rt64_framebuffer_renderer.h
-index f0a4292..92d1a3e 100644
+index f0a4292..0e3a93e 100644
 --- a/src/render/rt64_framebuffer_renderer.h
 +++ b/src/render/rt64_framebuffer_renderer.h
-@@ -98,6 +98,50 @@ namespace RT64 {
+@@ -9,6 +9,7 @@
+ #include "common/rt64_emulator_configuration.h"
+ #include "common/rt64_user_configuration.h"
+ #include "hle/rt64_framebuffer_manager.h"
++#include "hle/rt64_game_frame.h"
+ #include "hle/rt64_workload.h"
+ #include "preset/rt64_preset_scene.h"
+ #include "shared/rt64_frame_params.h"
+@@ -98,6 +99,50 @@ namespace RT64 {
          std::vector<uint32_t> descriptorTextureVersions;
          uint32_t descriptorTextureGlobalVersion = 0;
          bool descriptorTextureReplacementMapEnabled = false;
@@ -17918,17 +18116,18 @@ index f0a4292..92d1a3e 100644
          std::unique_ptr<RSPSmoothNormalDescriptorSet> smoothDescSet;
          std::unique_ptr<RSPVertexTestZDescriptorSet> vertexTestZSet;
          interop::FrameParams frameParams;
-@@ -128,6 +172,9 @@ namespace RT64 {
+@@ -128,6 +173,10 @@ namespace RT64 {
              RenderWorker *worker;
              RenderFramebufferStorage *fbStorage;
              const Workload *curWorkload;
 +            const std::vector<hlslpp::float4> *rectMoves = nullptr; // RT64_INTERPOLATE_RECT_SCROLLS (GameFrameMap::WorkloadMap).
-+            const std::vector<std::array<int32_t, 4>> *scissorMoves = nullptr; // RT64_INTERPOLATE_SCISSORS (GameFrameMap::WorkloadMap).
++            const std::vector<GameFrameMap::WorkloadMap::ScissorShift> *scissorMoves = nullptr; // RT64_INTERPOLATE_SCISSORS (GameFrameMap::WorkloadMap).
++            const GameFrameMap::WorkloadMap *viewportMoves = nullptr; // RT64_INTERPOLATE_SCISSORS, for its viewportBefore().
 +            float curFrameWeight = 1.0f;
              uint32_t fbPairIndex;
              uint32_t fbWidth;
              uint32_t fbHeight;
-@@ -144,6 +191,7 @@ namespace RT64 {
+@@ -144,6 +193,7 @@ namespace RT64 {
              uint64_t submissionFrame;
              float deltaTimeMs;
              bool ubershadersOnly;
@@ -17936,7 +18135,7 @@ index f0a4292..92d1a3e 100644
              bool postBlendNoise;
              bool postBlendNoiseNegative;
              uint32_t maxGameCall;
-@@ -166,7 +214,9 @@ namespace RT64 {
+@@ -166,7 +216,9 @@ namespace RT64 {
          bool submitDepthAccess(RenderWorker *worker, RenderFramebufferStorage *fbStorage, bool readOnly, bool &depthState);
          void submitRasterScene(RenderWorker *worker, const Framebuffer &framebuffer, RenderFramebufferStorage *fbStorage, const RasterScene &rasterScene, bool &depthState);
          void addFramebuffer(const DrawParams &p);
@@ -18340,7 +18539,7 @@ index 0000000..9984c41
 +}
 +#endif
 diff --git a/src/render/rt64_projection_processor.cpp b/src/render/rt64_projection_processor.cpp
-index ad9f18f..47de60d 100644
+index ad9f18f..4c91f3c 100644
 --- a/src/render/rt64_projection_processor.cpp
 +++ b/src/render/rt64_projection_processor.cpp
 @@ -8,6 +8,250 @@
@@ -18594,7 +18793,52 @@ index ad9f18f..47de60d 100644
      inline void adjustProjectionMatrix(interop::float4x4 &matrix, const float aspectRatioScale) {
          matrix[0][0] *= aspectRatioScale;
          matrix[1][0] *= aspectRatioScale;
-@@ -140,6 +384,35 @@ namespace RT64 {
+@@ -48,6 +292,44 @@ namespace RT64 {
+         for (size_t s = 0; s < p.curFrame->orthographicScenes.size(); s++) {
+             processScene(p, p.curFrame->orthographicScenes[s], s);
+         }
++
++#   if RT64_INTERPOLATE_SCISSORS
++        // A viewport that slid (viewportMoves) is drawn between its two places. What it does to a vertex is a scale and an
++        // offset after the projection, so the difference from the game frame's own, which RSPProcessCS applies, goes into
++        // the matrix it takes with it, y down there and up here. The depth range stays the game frame's.
++        for (uint32_t w : p.curFrame->workloads) {
++            const GameFrameMap::WorkloadMap &workloadMap = p.curFrame->frameMap.workloads[w];
++            if ((p.prevFrame == nullptr) || !workloadMap.mapped) {
++                continue;
++            }
++
++            DrawData &drawData = p.workloadQueue->workloads[w].drawData;
++            for (uint32_t t = 0; t < workloadMap.viewportMoves.size(); t++) {
++                const interop::RSPViewport *before = workloadMap.viewportBefore(t);
++                if (before == nullptr) {
++                    continue;
++                }
++
++                const interop::RSPViewport &cur = drawData.rspViewports[t];
++                auto moveMatrix = [&](interop::float4x4 &matrix, float weight) {
++                    const float back = 1.0f - weight;
++                    const float curX = cur.scale.x, curY = cur.scale.y;
++                    const float scaleX = 1.0f + (float(before->scale.x) - curX) * back / curX;
++                    const float scaleY = 1.0f + (float(before->scale.y) - curY) * back / curY;
++                    const float offsetX = (float(before->translate.x) - float(cur.translate.x)) * back / curX;
++                    const float offsetY = -(float(before->translate.y) - float(cur.translate.y)) * back / curY;
++                    for (int r = 0; r < 4; r++) {
++                        const float wOut = matrix[r][3];
++                        matrix[r][0] = float(matrix[r][0]) * scaleX + wOut * offsetX;
++                        matrix[r][1] = float(matrix[r][1]) * scaleY + wOut * offsetY;
++                    }
++                };
++
++                moveMatrix(drawData.modViewProjTransforms[t], p.curFrameWeight);
++                moveMatrix(drawData.prevViewProjTransforms[t], p.prevFrameWeight);
++            }
++        }
++#   endif
+     }
+ 
+     void ProjectionProcessor::processScene(const ProcessParams &p, const GameScene &scene, size_t sceneIndex) {
+@@ -140,6 +422,35 @@ namespace RT64 {
  
                  // We only interpolate the projection if the view matrix has been interpolated.
                  const bool interpolateProjection = rigidBody->lerpTranslation || rigidBody->lerpRotation;
@@ -18630,7 +18874,7 @@ index ad9f18f..47de60d 100644
                  if (interpolateProjection) {
                      projMatrix = lerpMatrix(adjustedPrevProj, curProjTransform, p.curFrameWeight);
                      prevProjTransform = lerpMatrix(adjustedPrevProj, curProjTransform, p.prevFrameWeight);
-@@ -163,6 +436,90 @@ namespace RT64 {
+@@ -163,6 +474,90 @@ namespace RT64 {
  
      void ProjectionProcessor::upload(const ProcessParams &p) {
          uploads.clear();

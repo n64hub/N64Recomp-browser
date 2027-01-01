@@ -19,8 +19,8 @@ eda3964, 8314128, 21ed4b9, 97d8455, c138024, which it turns on too), `RT64_INTER
 c7a0ac4, 54e47fb, 2d2db0c, d798d28, a17b46a, 952d327, 1ac724a, 0571b69, 55cb360, c8742c7, 8868f0d,
 55f42a3, e102336, 602dcd2, 9a1d37a, cf8bba7, ea78fc1, 12aa560, 84d36bd, 1d1a0ee, 3a0fdea,
 53ce431, fbf407f, a75df38, 1a688aa, db68b9d, 28e2fca, 690a188, 7b31af4, fccca93, 547f3ed, bf04670, 97c5521, a14f6f1, a5f65cb, feafb9d, 7d2a331, 04b4dd1, 09fc5c7,
-954f5a9, 850ed55, 73e28b1, 14f58c5, which it turns on
-too, as Mario Party 2's desktop build does), `RT64_INTERPOLATE_SCISSORS` (rt64 2f23d96, which the Mario Party
+954f5a9, 850ed55, 73e28b1, 14f58c5, dbdbc66, which it turns on
+too, as Mario Party 2's desktop build does), `RT64_INTERPOLATE_SCISSORS` (rt64 2f23d96, dd060f9, which the Mario Party
 Trinity's desktop build turns on),
 `RT64_EXPAND_SCREEN_VERTICES` (rt64 91a3cca, e81b6e4, 1682468, which it turns on too), `RT64_INTERPOLATE_SCREEN_VERTICES`
 (rt64 9ef2024, a86c053, ff78e32, which it turns on too), `RT64_TILE_COPY_TMEM_FALLBACK` (rt64 5e93849, which it turns on
@@ -2303,6 +2303,14 @@ rt64 db14898, a405fb7  interpolated frames are not skipped for time a frame only
                        next frame then missed, and a present that waits for workloadMutex goes before the workload thread's
                        next frame. Mario Party 2 at 120 Hz on an RTX 2070: 115 presents a second, where it was 89
                        (n64hub/mario-party-trinity-recomp#988)
+rt64 dd060f9           RT64_INTERPOLATE_SCISSORS: a viewport that moved with its scissor slides too, within the same 16
+                       pixels, by the matrix its vertices take and its clip (ProjectionProcessor::process()), and so
+                       does a scissor edge placed by a gEXSetScissor origin, judged where it is drawn and not by its
+                       numbers, as the game's patch may place it from another origin in the next frame. 2f23d96 left
+                       both where the game put them: Mario Party 2's Shell Shocked ends with the winner's quarter
+                       growing to the whole screen, its viewport with its scissor in 4:3 and its inner edges by their
+                       origins in a wide window, and the lines between the views stepped once a game frame
+                       (n64hub/mario-party-trinity-recomp#978)
 rt64 2f3b66e,          on rt64-web's branch past-8bd2cf1, for a recomp on rt64 at or past 8bd2cf1, which takes
 42bbd40                rt64-shared.patch (patches/moved.txt): upstream merged into the web at 8dea777, rt64 main at
                        d9817c6 (a5e23b0's message says what it brought: a 16-bit fill rect's coverage, #260;
@@ -2337,6 +2345,7 @@ rt64 2d47473           past-8bd2cf1: main merged in at 64876db (a pair drawn lef
 rt64 3682ded           past-8bd2cf1: main merged in at 983e3f1 (a desktop's workload slots trimmed)
 rt64 6d5d67d           past-8bd2cf1: main merged in at a405fb7 (interpolated frames not skipped for a wait, and a rect on a
                        scaled picture)
+rt64 826bb94           past-8bd2cf1: main merged in at dd060f9 (a view that grows slides with its viewport)
 N64ModernRuntime       wait_for_resumed throws thread_terminated itself, not through osDestroyThread: built with
 ce47018                /EHsc (CMake's default for MSVC and clang-cl), a call to an extern "C" function is taken never
                        to throw, so clang-cl dropped _thread_func's catch around its first wait, and a thread destroyed
