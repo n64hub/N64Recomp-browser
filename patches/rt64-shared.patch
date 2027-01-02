@@ -1,4 +1,4 @@
-rt64-shared: https://github.com/n64hub/rt64-web a364829f8577c9c7295d8b336747530c66d9044e
+rt64-shared: https://github.com/n64hub/rt64-web 4f9bd6eb011a97a011245a3d251b4cb28a41a0f7
 on upstream 7efd61060adeef40875e2a0fc956f0238403d587 (tools/export_patches.sh)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
@@ -1051,6 +1051,38 @@ index 8c6af2b..d80053d 100644
          }
  
          static bool requiresRawTMEM(const LoadTile &loadTile, uint16_t width, uint16_t height, uint32_t tlutFormat) {
+diff --git a/src/common/rt64_user_paths.cpp b/src/common/rt64_user_paths.cpp
+index f38d8eb..27363e0 100644
+--- a/src/common/rt64_user_paths.cpp
++++ b/src/common/rt64_user_paths.cpp
+@@ -20,6 +20,7 @@ namespace RT64 {
+     const std::filesystem::path ConfigurationFile = "rt64.json";
+     const std::filesystem::path ImGuiFile = "rt64-imgui.ini";
+     const std::filesystem::path LogFile = "rt64.log";
++    const std::filesystem::path LostD3D12File = "rt64-d3d12-lost.txt";
+ 
+     std::filesystem::path UserPaths::detectDataPath(const std::filesystem::path &appId) {
+         std::filesystem::path resultPath;
+@@ -67,6 +68,7 @@ namespace RT64 {
+             configurationPath = dataPath / ConfigurationFile;
+             imguiPath = dataPath / ImGuiFile;
+             logPath = dataPath / LogFile;
++            lostD3D12Path = dataPath / LostD3D12File;
+         }
+     }
+ 
+diff --git a/src/common/rt64_user_paths.h b/src/common/rt64_user_paths.h
+index df9e0b7..b5a4c4c 100644
+--- a/src/common/rt64_user_paths.h
++++ b/src/common/rt64_user_paths.h
+@@ -14,6 +14,7 @@ namespace RT64 {
+         std::filesystem::path configurationPath;
+         std::filesystem::path imguiPath;
+         std::filesystem::path logPath;
++        std::filesystem::path lostD3D12Path;
+ 
+         std::filesystem::path detectDataPath(const std::filesystem::path &appId);
+         void setupPaths(const std::filesystem::path &dataPath);
 diff --git a/src/gbi/rt64_gbi.cpp b/src/gbi/rt64_gbi.cpp
 index 7006549..d9500cc 100644
 --- a/src/gbi/rt64_gbi.cpp
@@ -1828,7 +1860,7 @@ index 558f1ee..40a2e09 100644
      };
  };
 diff --git a/src/hle/rt64_application.cpp b/src/hle/rt64_application.cpp
-index 162b00a..7f2c2c6 100644
+index 162b00a..33a4c6c 100644
 --- a/src/hle/rt64_application.cpp
 +++ b/src/hle/rt64_application.cpp
 @@ -16,12 +16,18 @@
@@ -1901,7 +1933,19 @@ index 162b00a..7f2c2c6 100644
          }
  
          // Detect refresh rate from the display the window is located at.
-@@ -139,6 +153,18 @@ namespace RT64 {
+@@ -132,6 +146,11 @@ namespace RT64 {
+         // Resolve the graphics API option in case it's automatic.
+         chosenGraphicsAPI = UserConfiguration::resolveGraphicsAPI(userConfig.graphicsAPI);
+ 
++        // Direct3D 12 was left for Vulkan in this run (replaceLostDevice()).
++        if (d3d12Left && (chosenGraphicsAPI == UserConfiguration::GraphicsAPI::D3D12)) {
++            chosenGraphicsAPI = UserConfiguration::GraphicsAPI::Vulkan;
++        }
++
+ #   ifdef _WIN64
+         // Windows can try falling back to the other API option in case of failure.
+         const uint32_t CreationAttempts = (userConfig.graphicsAPI == UserConfiguration::GraphicsAPI::Automatic) ? 2 : 1;
+@@ -139,6 +158,18 @@ namespace RT64 {
          const uint32_t CreationAttempts = 1;
  #   endif
  
@@ -1920,7 +1964,7 @@ index 162b00a..7f2c2c6 100644
          for (uint32_t creationAttempt = 0; (creationAttempt < CreationAttempts) && (device == nullptr); creationAttempt++) {
  #       ifdef _WIN64
              if (creationAttempt == 1) {
-@@ -160,6 +186,12 @@ namespace RT64 {
+@@ -160,6 +191,12 @@ namespace RT64 {
              case UserConfiguration::GraphicsAPI::D3D12:
  #       ifdef _WIN64
                  renderInterface = CreateD3D12Interface();
@@ -1933,7 +1977,30 @@ index 162b00a..7f2c2c6 100644
                  break;
  #       else
                  fprintf(stderr, "D3D12 is not supported on this platform. Please select a different Graphics API.\n");
-@@ -303,10 +335,40 @@ namespace RT64 {
+@@ -288,6 +325,22 @@ namespace RT64 {
+             deviceDescription = device->getDescription();
+         }
+ 
++        // A GPU that lost its Direct3D 12 device soon after an earlier run made it, with the driver it still has, gets Vulkan
++        // from the start (rememberLostD3D12()), and Direct3D 12 again if there is no Vulkan device.
++        if ((userConfig.graphicsAPI == UserConfiguration::GraphicsAPI::Automatic) && (chosenGraphicsAPI == UserConfiguration::GraphicsAPI::D3D12) &&
++            !d3d12Left && d3d12LostBefore(deviceDescription))
++        {
++            std::unique_ptr<RenderInterface> vulkanInterface = CreateVulkanInterfaceWrapper(appWindow->windowHandle);
++            std::unique_ptr<RenderDevice> vulkanDevice = (vulkanInterface != nullptr) ? vulkanInterface->createDevice() : nullptr;
++            if (vulkanDevice != nullptr) {
++                fprintf(stderr, "RT64: Direct3D 12 lost its device on this GPU and driver in an earlier run (rt64-d3d12-lost.txt); using Vulkan.\n");
++                device = std::move(vulkanDevice);
++                renderInterface = std::move(vulkanInterface);
++                chosenGraphicsAPI = UserConfiguration::GraphicsAPI::Vulkan;
++                deviceDescription = device->getDescription();
++            }
++        }
++
+         // Detect if the application should use HDR framebuffers or not.
+         bool usesHDR;
+         switch (userConfig.internalColorFormat) {
+@@ -303,10 +356,40 @@ namespace RT64 {
              break;
          }
  
@@ -1977,7 +2044,7 @@ index 162b00a..7f2c2c6 100644
          }
  
          // Create all the render workers.
-@@ -325,7 +387,7 @@ namespace RT64 {
+@@ -325,7 +408,7 @@ namespace RT64 {
          // Create the swap chain with the texture count specified from the configuration.
          RenderSwapChainDesc swapChainDesc;
          swapChainDesc.renderWindow = appWindow->windowHandle;
@@ -1986,7 +2053,7 @@ index 162b00a..7f2c2c6 100644
          swapChainDesc.textureCount = (userConfig.displayBuffering == UserConfiguration::DisplayBuffering::Triple) ? 3 : 2;
  
          if (device->getCapabilities().presentWait) {
-@@ -337,6 +399,13 @@ namespace RT64 {
+@@ -337,6 +420,13 @@ namespace RT64 {
              // where the wait() will take far more time than expected and cause stuttering. While this seems to work fine everywhere else,
              // we stick to the pre-plume approach to be safe.
              bool usesPresentWait;
@@ -2000,7 +2067,7 @@ index 162b00a..7f2c2c6 100644
              switch (userConfig.presentWait) {
              case UserConfiguration::PresentWait::Enabled:
                  usesPresentWait = true;
-@@ -357,6 +426,7 @@ namespace RT64 {
+@@ -357,6 +447,7 @@ namespace RT64 {
                  usesPresentWait = false;
                  break;
              }
@@ -2008,7 +2075,7 @@ index 162b00a..7f2c2c6 100644
  
              if (usesPresentWait) {
                  swapChainDesc.maxFrameLatency = (chosenGraphicsAPI == UserConfiguration::GraphicsAPI::Vulkan) ? 2 : 1;
-@@ -383,7 +453,14 @@ namespace RT64 {
+@@ -383,7 +474,14 @@ namespace RT64 {
          // Create the shader caches.
          // Estimate the amount of shader compiler threads by trying to use about half of the system's available threads.
          // We need the ubershader pipelines done as soon as possible, so we use a different thread count that demands more of the system.
@@ -2023,7 +2090,7 @@ index 162b00a..7f2c2c6 100644
          const uint32_t ubershaderThreads = uint32_t(std::max(int(threadsAvailable) - 2, 1));
          rasterShaderCache = std::make_unique<RasterShaderCache>(rasterShaderThreads, ubershaderThreads);
          rasterShaderCache->setup(device.get(), renderInterface->getCapabilities().shaderFormat, shaderLibrary.get(), multisampling);
-@@ -424,7 +501,13 @@ namespace RT64 {
+@@ -424,7 +522,13 @@ namespace RT64 {
          sharedQueueResources->setEmulatorConfig(emulatorConfig);
          sharedQueueResources->setEnhancementConfig(enhancementConfig);
          sharedQueueResources->setSwapChainSize(swapChain->getWidth(), swapChain->getHeight());
@@ -2037,7 +2104,7 @@ index 162b00a..7f2c2c6 100644
          sharedQueueResources->renderTargetManager.setMultisampling(multisampling);
          sharedQueueResources->renderTargetManager.setUsesHDR(usesHDR);
  
-@@ -489,6 +572,20 @@ namespace RT64 {
+@@ -489,6 +593,22 @@ namespace RT64 {
          // Set up the RDP
          state->rdp->setGBI();
  
@@ -2055,10 +2122,12 @@ index 162b00a..7f2c2c6 100644
 +        workloadQueue->waitForWorkloadId(state->workloadId);
 +#   endif
 +
++        deviceMadeTime = std::chrono::steady_clock::now();
++        deviceReplacedLost = replacingDevice;
          return SetupResult::Success;
      }
  
-@@ -543,7 +640,35 @@ namespace RT64 {
+@@ -543,7 +663,35 @@ namespace RT64 {
          }
      }
  
@@ -2094,7 +2163,7 @@ index 162b00a..7f2c2c6 100644
          appWindow->sdlCheckFilterInstallation();
          screenApiProfiler.logAndRestart();
          state->updateScreen(core.decodeVI(), false);
-@@ -696,6 +821,26 @@ namespace RT64 {
+@@ -696,6 +844,26 @@ namespace RT64 {
          };
      }
  
@@ -2121,7 +2190,7 @@ index 162b00a..7f2c2c6 100644
      void Application::end() {
  #   if SCRIPT_ENABLED
          if (currentScript != nullptr) {
-@@ -703,14 +848,43 @@ namespace RT64 {
+@@ -703,14 +871,43 @@ namespace RT64 {
          }
  #   endif
  
@@ -2168,7 +2237,7 @@ index 162b00a..7f2c2c6 100644
          }
  
          drawDataUploader.reset();
-@@ -720,6 +894,14 @@ namespace RT64 {
+@@ -720,6 +917,14 @@ namespace RT64 {
          workloadVelocityUploader.reset();
          workloadTilesUploader.reset();
          sharedQueueResources.reset();
@@ -2183,7 +2252,7 @@ index 162b00a..7f2c2c6 100644
          rasterShaderCache.reset();
  #   if RT_ENABLED
          rtShaderCache.reset();
-@@ -736,7 +918,106 @@ namespace RT64 {
+@@ -736,7 +941,142 @@ namespace RT64 {
          device.reset();
          renderInterface.reset();
  
@@ -2213,7 +2282,38 @@ index 162b00a..7f2c2c6 100644
 +    // GPU hung in a race, lost each replacement within seconds and showed a frozen picture, which the window's close,
 +    // asking first in a prompt drawn on it, couldn't end. The game ends instead, with a message box saying why and what
 +    // may help. A page's browser decides this for itself (plume's plume_webgpu_device.js).
++    //
++    // With the graphics API on Automatic, a Direct3D 12 device lost that soon after it was made, the first one included,
++    // is replaced by a Vulkan one instead: a Windows player's Mario Party Trinity hung an AMD GPU (DXGI_ERROR_DEVICE_HUNG)
++    // in its first frames, at every start. The GPU and its driver are remembered first, so the next start goes to Vulkan
++    // without a hang, even if Vulkan can't draw in a window Direct3D 12 has drawn in. Another driver version gets
++    // Direct3D 12 again.
 +    static const int ReplacedDeviceLostForGoodSeconds = 60;
++
++    static std::string lostD3D12Record(const RenderDeviceDescription &description) {
++        char driverVersion[32];
++        snprintf(driverVersion, sizeof(driverVersion), " 0x%" PRIx64, description.driverVersion);
++        return description.name + driverVersion;
++    }
++
++    void Application::rememberLostD3D12(const RenderDeviceDescription &description) {
++        if (userPaths.isEmpty() || !checkDirectoryCreated(userPaths.dataPath)) {
++            return;
++        }
++
++        std::ofstream recordStream(userPaths.lostD3D12Path, std::ios_base::out);
++        recordStream << lostD3D12Record(description) << "\n";
++    }
++
++    bool Application::d3d12LostBefore(const RenderDeviceDescription &description) const {
++        if (userPaths.isEmpty()) {
++            return false;
++        }
++
++        std::ifstream recordStream(userPaths.lostD3D12Path, std::ios_base::in);
++        std::string record;
++        return std::getline(recordStream, record) && (record == lostD3D12Record(description));
++    }
 +
 +    void Application::endForLostDevice(const char *reason) {
 +        fprintf(stderr, "RT64: %s; the game ends.\n", reason);
@@ -2260,9 +2360,15 @@ index 162b00a..7f2c2c6 100644
 +
 +    void Application::replaceLostDevice() {
 +#   ifndef __EMSCRIPTEN__
-+        if (lostDeviceReplacedTime.has_value()) {
-+            const auto age = std::chrono::steady_clock::now() - *lostDeviceReplacedTime;
-+            if (age < std::chrono::seconds(ReplacedDeviceLostForGoodSeconds)) {
++        const auto age = std::chrono::steady_clock::now() - deviceMadeTime;
++        if (age < std::chrono::seconds(ReplacedDeviceLostForGoodSeconds)) {
++            if ((userConfig.graphicsAPI == UserConfiguration::GraphicsAPI::Automatic) && (chosenGraphicsAPI == UserConfiguration::GraphicsAPI::D3D12) && !d3d12Left) {
++                fprintf(stderr, "RT64: the Direct3D 12 device was lost %d s after it was made; going on with Vulkan.\n",
++                    int(std::chrono::duration_cast<std::chrono::seconds>(age).count()));
++                rememberLostD3D12(device->getDescription());
++                d3d12Left = true;
++            }
++            else if (deviceReplacedLost) {
 +                char reason[128];
 +                snprintf(reason, sizeof(reason), "the graphics device that replaced a lost one was lost too, %d s after it was made",
 +                    int(std::chrono::duration_cast<std::chrono::seconds>(age).count()));
@@ -2286,13 +2392,12 @@ index 162b00a..7f2c2c6 100644
 +        }
 +
 +        state->displayListReads = displayListReads;
-+        lostDeviceReplacedTime = std::chrono::steady_clock::now();
 +        fprintf(stderr, "RT64: going on with the new device.\n");
      }
  
      bool Application::loadConfiguration() {
 diff --git a/src/hle/rt64_application.h b/src/hle/rt64_application.h
-index 6c83fe0..0b61b54 100644
+index 6c83fe0..f235a19 100644
 --- a/src/hle/rt64_application.h
 +++ b/src/hle/rt64_application.h
 @@ -4,6 +4,8 @@
@@ -2316,18 +2421,21 @@ index 6c83fe0..0b61b54 100644
              VI decodeVI() const;
          };
  
-@@ -136,6 +143,10 @@ namespace RT64 {
+@@ -136,6 +143,13 @@ namespace RT64 {
          std::atomic<bool> debuggerPaused;
          uint64_t frameCounter;
          uint32_t threadsAvailable;
 +        uint32_t setupThreadId = 0;
 +        bool replacingDevice = false;
-+        // When replaceLostDevice() last set up a device in place of a lost one; nothing until it first does.
-+        std::optional<std::chrono::steady_clock::time_point> lostDeviceReplacedTime;
++        // When setup() last made the device, and whether it replaced a lost one.
++        std::chrono::steady_clock::time_point deviceMadeTime;
++        bool deviceReplacedLost = false;
++        // With the graphics API on Automatic, Direct3D 12 was left for Vulkan (replaceLostDevice()).
++        bool d3d12Left = false;
          ProfilingTimer dlApiProfiler = ProfilingTimer(120);
          ProfilingTimer screenApiProfiler = ProfilingTimer(120);
  
-@@ -156,9 +167,16 @@ namespace RT64 {
+@@ -156,9 +170,18 @@ namespace RT64 {
          SetupResult setup(uint32_t threadId);
          void processDisplayLists(uint8_t *memory, uint32_t dlStartAddress, uint32_t dlEndAddress, bool isHLE);
          void updateScreen();
@@ -2338,6 +2446,8 @@ index 6c83fe0..0b61b54 100644
          void updateMultisampling();
          void end();
 +        void replaceLostDevice();
++        void rememberLostD3D12(const RenderDeviceDescription &description);
++        bool d3d12LostBefore(const RenderDeviceDescription &description) const;
 +        [[noreturn]] void endForLostDevice(const char *reason);
 +        void memoryPutBack(const std::vector<uint32_t> &droppedFramebuffers);
 +        void presentNextScreen();
