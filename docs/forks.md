@@ -1221,6 +1221,18 @@ rt64 49684c3           A desktop build's device lost within 60 s of replacing a 
 plume e653ee2          D3D12: ae6b16e's allocator release in ~D3D12Device(), before release(): Pokemon Snap's own plume
                        releases its pipeline library at the top of release(), and didn't apply over ae6b16e's there
 rt64 ba8d2cc           plume-web e653ee2
+plume 0234289          D3D12: a clear of a target whose texture couldn't be made is skipped, and a draw, dispatch or ray
+                       dispatch with a pipeline that couldn't (027a043's list lacked both): AMD's driver reads the
+                       texture of the view it clears, and a Windows player's Mario Party Trinity crashed in amdxc64.dll,
+                       reading address 8, before its hung device (DXGI_ERROR_DEVICE_HUNG) could be replaced
+rt64 1f58190           With the graphics API on Automatic, a D3D12 device lost within 60 s of being made, the first
+                       included, is replaced by a Vulkan one, and the GPU and its driver version are written to
+                       rt64-d3d12-lost.txt in the user folder: the next start takes Vulkan from the beginning, until the
+                       driver changes. That player's GPU hung in the first frames of every run, and a second D3D12
+                       device would have ended in 49684c3's message box. D3D12 chosen in the settings is kept, and a
+                       replacement lost within 60 s still ends the game. A test with PLUME_LOSE_DEVICE_AFTER under 60 on
+                       Automatic writes the file too: delete it after; plume-web 0234289. 62eb1a2, 123247b and 92f8dc6
+                       move its lines clear of game forks' own rt64 lines (PaxDino's, Snap's, Rogue Squadron's)
 rt64 54e7fe3, 408b560  RT64_FREE_DISCARDED_TARGETS (rt64 51c3fdd) on by default on the desktop too, still settable:
                        a desktop build kept a target for every framebuffer address its game drew to, Perfect Dark's
                        about 65-120 MB of memory and as much video memory a mission, never given back. 54e7fe3 also
@@ -2354,6 +2366,7 @@ rt64 6d5d67d           past-8bd2cf1: main merged in at a405fb7 (interpolated fra
                        scaled picture)
 rt64 826bb94           past-8bd2cf1: main merged in at dd060f9 (a view that grows slides with its viewport)
 rt64 a364829           past-8bd2cf1: main merged in at 6789ffc (rects looked up by their tiles)
+rt64 146d329           past-8bd2cf1: main merged in at 92f8dc6 (an early D3D12 loss goes on with Vulkan)
 N64ModernRuntime       wait_for_resumed throws thread_terminated itself, not through osDestroyThread: built with
 ce47018                /EHsc (CMake's default for MSVC and clang-cl), a call to an extern "C" function is taken never
                        to throw, so clang-cl dropped _thread_func's catch around its first wait, and a thread destroyed
