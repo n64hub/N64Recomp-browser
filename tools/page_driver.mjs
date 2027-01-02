@@ -315,28 +315,22 @@ const storedFiles = (sizes) => `(() => {
 })()`;
 
 // RDRAM in the wasm heap, found by the boot globals every game has at 0x80000300: osTvType, osRomBase and osMemSize.
-// The first place that has them, looked for again at each read until 3 s after the first find: a page that plays several
-// games (Mario Party Trinity) swaps the one that runs into the one RDRAM and keeps the others' copies after it, so a
-// read while a game boots there, its globals not written yet, finds a parked copy, which nothing writes to.
+// librecomp maps RDRAM, so it starts on a wasm page (64 KB), and only those starts are looked at. A page that plays
+// several games (Mario Party Trinity) has more places with these globals: it swaps the game that runs into the one
+// RDRAM, zeroed while the next one boots, and keeps the others' copies in allocations, which start between pages. RDRAM
+// never moves, so the first find is kept, and a read while a game boots gives that game's zeros, not another's copy.
 export const rdramHelpers = `(() => {
   if (window.n64r) return;
-  let base = null, foundAt = null;
+  let base = null;
   const find = () => {
     const h = HEAPU32;
-    for (let i = 2; i < h.length - 8; i++) {
-      if (h[i] === 0xB0000000 && h[i - 2] <= 2 && (h[i + 4] === 0x400000 || h[i + 4] === 0x800000)) return i * 4 - 0x308;
+    for (let start = 0; start < h.length; start += 0x10000 / 4) {
+      const i = start + 0x308 / 4;
+      if (h[i] === 0xB0000000 && h[i - 2] <= 2 && (h[i + 4] === 0x400000 || h[i + 4] === 0x800000)) return start * 4;
     }
     throw new Error('RDRAM not found');
   };
-  const at = (a) => {
-    let i = base;
-    if (i === null) {
-      i = find();
-      foundAt ??= performance.now();
-      if (performance.now() - foundAt > 3000) base = i;
-    }
-    return (i + (a - 0x80000000)) >>> 2;
-  };
+  const at = (a) => ((base ??= find()) + (a - 0x80000000)) >>> 2;
   window.n64r = (a) => HEAPU32[at(a)];
   window.n64w = (a, v) => { HEAPU32[at(a)] = v >>> 0; };
   // Waits for the clock read gives to move ticks on from from (from where it is when from is null), polling on a timer,
