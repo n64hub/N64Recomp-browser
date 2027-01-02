@@ -1,4 +1,4 @@
-rt64: https://github.com/n64hub/rt64-web 1f581906ca76a4479704410f55fa20870ca3c073
+rt64: https://github.com/n64hub/rt64-web 92f8dc674ab4ffa4782e70c5208e080b7da953b8
 on upstream 5473732a822a4423b5696e7cb18fecc425a59875 (tools/export_patches.sh)
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
@@ -1051,38 +1051,6 @@ index 8c6af2b..d80053d 100644
          }
  
          static bool requiresRawTMEM(const LoadTile &loadTile, uint16_t width, uint16_t height, uint32_t tlutFormat) {
-diff --git a/src/common/rt64_user_paths.cpp b/src/common/rt64_user_paths.cpp
-index f38d8eb..27363e0 100644
---- a/src/common/rt64_user_paths.cpp
-+++ b/src/common/rt64_user_paths.cpp
-@@ -20,6 +20,7 @@ namespace RT64 {
-     const std::filesystem::path ConfigurationFile = "rt64.json";
-     const std::filesystem::path ImGuiFile = "rt64-imgui.ini";
-     const std::filesystem::path LogFile = "rt64.log";
-+    const std::filesystem::path LostD3D12File = "rt64-d3d12-lost.txt";
- 
-     std::filesystem::path UserPaths::detectDataPath(const std::filesystem::path &appId) {
-         std::filesystem::path resultPath;
-@@ -67,6 +68,7 @@ namespace RT64 {
-             configurationPath = dataPath / ConfigurationFile;
-             imguiPath = dataPath / ImGuiFile;
-             logPath = dataPath / LogFile;
-+            lostD3D12Path = dataPath / LostD3D12File;
-         }
-     }
- 
-diff --git a/src/common/rt64_user_paths.h b/src/common/rt64_user_paths.h
-index df9e0b7..b5a4c4c 100644
---- a/src/common/rt64_user_paths.h
-+++ b/src/common/rt64_user_paths.h
-@@ -14,6 +14,7 @@ namespace RT64 {
-         std::filesystem::path configurationPath;
-         std::filesystem::path imguiPath;
-         std::filesystem::path logPath;
-+        std::filesystem::path lostD3D12Path;
- 
-         std::filesystem::path detectDataPath(const std::filesystem::path &appId);
-         void setupPaths(const std::filesystem::path &dataPath);
 diff --git a/src/gbi/rt64_gbi.cpp b/src/gbi/rt64_gbi.cpp
 index 7006549..d9500cc 100644
 --- a/src/gbi/rt64_gbi.cpp
@@ -1863,7 +1831,7 @@ index 558f1ee..40a2e09 100644
      };
  };
 diff --git a/src/hle/rt64_application.cpp b/src/hle/rt64_application.cpp
-index 785de27..7e53eda 100644
+index 785de27..0e8bde5 100644
 --- a/src/hle/rt64_application.cpp
 +++ b/src/hle/rt64_application.cpp
 @@ -16,12 +16,18 @@
@@ -1936,22 +1904,15 @@ index 785de27..7e53eda 100644
          }
  
          // Detect refresh rate from the display the window is located at.
-@@ -132,6 +146,11 @@ namespace RT64 {
-         // Resolve the graphics API option in case it's automatic.
-         chosenGraphicsAPI = UserConfiguration::resolveGraphicsAPI(userConfig.graphicsAPI);
+@@ -139,6 +153,23 @@ namespace RT64 {
+         const uint32_t CreationAttempts = 1;
+ #   endif
  
 +        // Direct3D 12 was left for Vulkan in this run (replaceLostDevice()).
 +        if (d3d12Left && (chosenGraphicsAPI == UserConfiguration::GraphicsAPI::D3D12)) {
 +            chosenGraphicsAPI = UserConfiguration::GraphicsAPI::Vulkan;
 +        }
 +
- #   ifdef _WIN64
-         // Windows can try falling back to the other API option in case of failure.
-         const uint32_t CreationAttempts = (userConfig.graphicsAPI == UserConfiguration::GraphicsAPI::Automatic) ? 2 : 1;
-@@ -139,6 +158,18 @@ namespace RT64 {
-         const uint32_t CreationAttempts = 1;
- #   endif
- 
 +#   if defined(__EMSCRIPTEN__)
 +        // A page has one graphics API, WebGPU, whatever the configuration says. Its device belongs to the page's main thread,
 +        // so every call RT64's threads make is run there (plume_device_thread.h); this thread needn't be that one.
@@ -1980,14 +1941,15 @@ index 785de27..7e53eda 100644
                  break;
  #       else
                  fprintf(stderr, "D3D12 is not supported on this platform. Please select a different Graphics API.\n");
-@@ -279,6 +316,22 @@ namespace RT64 {
-             deviceDescription = device->getDescription();
+@@ -256,6 +293,22 @@ namespace RT64 {
+                 }
+             }
          }
- 
++
 +        // A GPU that lost its Direct3D 12 device soon after an earlier run made it, with the driver it still has, gets Vulkan
 +        // from the start (rememberLostD3D12()), and Direct3D 12 again if there is no Vulkan device.
 +        if ((userConfig.graphicsAPI == UserConfiguration::GraphicsAPI::Automatic) && (chosenGraphicsAPI == UserConfiguration::GraphicsAPI::D3D12) &&
-+            !d3d12Left && d3d12LostBefore(deviceDescription))
++            !forceVulkanForCompatibility && !d3d12Left && d3d12LostBefore(deviceDescription))
 +        {
 +            std::unique_ptr<RenderInterface> vulkanInterface = CreateVulkanInterfaceWrapper(appWindow->windowHandle);
 +            std::unique_ptr<RenderDevice> vulkanDevice = (vulkanInterface != nullptr) ? vulkanInterface->createDevice() : nullptr;
@@ -1999,10 +1961,9 @@ index 785de27..7e53eda 100644
 +                deviceDescription = device->getDescription();
 +            }
 +        }
-+
-         // Detect if the application should use HDR framebuffers or not.
-         bool usesHDR;
-         switch (userConfig.internalColorFormat) {
+         
+         if (forceVulkanForCompatibility) {
+             fprintf(stdout, "Falling back to Vulkan due to device workaround.\n");
 @@ -294,10 +347,40 @@ namespace RT64 {
              break;
          }
@@ -2233,7 +2194,7 @@ index 785de27..7e53eda 100644
          rasterShaderCache.reset();
  #   if RT_ENABLED
          rtShaderCache.reset();
-@@ -702,7 +899,142 @@ namespace RT64 {
+@@ -702,7 +899,143 @@ namespace RT64 {
          device.reset();
          renderInterface.reset();
  
@@ -2270,6 +2231,7 @@ index 785de27..7e53eda 100644
 +    // without a hang, even if Vulkan can't draw in a window Direct3D 12 has drawn in. Another driver version gets
 +    // Direct3D 12 again.
 +    static const int ReplacedDeviceLostForGoodSeconds = 60;
++    static const char *LostD3D12File = "rt64-d3d12-lost.txt";
 +
 +    static std::string lostD3D12Record(const RenderDeviceDescription &description) {
 +        char driverVersion[32];
@@ -2282,7 +2244,7 @@ index 785de27..7e53eda 100644
 +            return;
 +        }
 +
-+        std::ofstream recordStream(userPaths.lostD3D12Path, std::ios_base::out);
++        std::ofstream recordStream(userPaths.dataPath / LostD3D12File, std::ios_base::out);
 +        recordStream << lostD3D12Record(description) << "\n";
 +    }
 +
@@ -2291,7 +2253,7 @@ index 785de27..7e53eda 100644
 +            return false;
 +        }
 +
-+        std::ifstream recordStream(userPaths.lostD3D12Path, std::ios_base::in);
++        std::ifstream recordStream(userPaths.dataPath / LostD3D12File, std::ios_base::in);
 +        std::string record;
 +        return std::getline(recordStream, record) && (record == lostD3D12Record(description));
 +    }

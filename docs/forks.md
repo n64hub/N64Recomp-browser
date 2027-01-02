@@ -1231,7 +1231,8 @@ rt64 1f58190           With the graphics API on Automatic, a D3D12 device lost w
                        driver changes. That player's GPU hung in the first frames of every run, and a second D3D12
                        device would have ended in 49684c3's message box. D3D12 chosen in the settings is kept, and a
                        replacement lost within 60 s still ends the game. A test with PLUME_LOSE_DEVICE_AFTER under 60 on
-                       Automatic writes the file too: delete it after; plume-web 0234289
+                       Automatic writes the file too: delete it after; plume-web 0234289. 62eb1a2, 123247b and 92f8dc6
+                       move its lines clear of game forks' own rt64 lines (PaxDino's, Snap's, Rogue Squadron's)
 rt64 54e7fe3, 408b560  RT64_FREE_DISCARDED_TARGETS (rt64 51c3fdd) on by default on the desktop too, still settable:
                        a desktop build kept a target for every framebuffer address its game drew to, Perfect Dark's
                        about 65-120 MB of memory and as much video memory a mission, never given back. 54e7fe3 also
@@ -2365,7 +2366,7 @@ rt64 6d5d67d           past-8bd2cf1: main merged in at a405fb7 (interpolated fra
                        scaled picture)
 rt64 826bb94           past-8bd2cf1: main merged in at dd060f9 (a view that grows slides with its viewport)
 rt64 a364829           past-8bd2cf1: main merged in at 6789ffc (rects looked up by their tiles)
-rt64 4f9bd6e           past-8bd2cf1: main merged in at 1f58190 (an early D3D12 loss goes on with Vulkan)
+rt64 146d329           past-8bd2cf1: main merged in at 92f8dc6 (an early D3D12 loss goes on with Vulkan)
 N64ModernRuntime       wait_for_resumed throws thread_terminated itself, not through osDestroyThread: built with
 ce47018                /EHsc (CMake's default for MSVC and clang-cl), a call to an extern "C" function is taken never
                        to throw, so clang-cl dropped _thread_func's catch around its first wait, and a thread destroyed
